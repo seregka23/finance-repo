@@ -1,6 +1,4 @@
-import { HttpException, Inject, Injectable } from '@nestjs/common';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
+import { HttpException, Injectable } from '@nestjs/common';
 import { validateRequest } from '../validation/request-dto.js';
 import { CredentialsDto } from './auth.dto.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -43,10 +41,7 @@ interface UserRow {
 }
 @Injectable()
 export class AuthService {
-  constructor(
-    @Inject(DATABASE) private readonly db: Database,
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
   async verify(token: string): Promise<Identity> {
     if (!/^[a-f0-9]{64}$/.test(token)) throw unauthenticated();
     try {
@@ -74,24 +69,24 @@ export class AuthService {
     const keys = [`ip:${await digest(ip)}`, `email:${await digest(email)}`];
     try {
       const update = (key: string) =>
-        this.db
+        this.prisma
           .prepare(
-            'INSERT INTO auth_throttles (key, window_start, attempts) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN window_start<=? THEN 1 ELSE attempts+1 END, window_start=CASE WHEN window_start<=? THEN ? ELSE window_start END',
+            'INSERT INTO auth_throttles (key, window_start, attempts) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN auth_throttles.window_start<=? THEN 1 ELSE auth_throttles.attempts+1 END, window_start=CASE WHEN auth_throttles.window_start<=? THEN ? ELSE auth_throttles.window_start END',
           )
           .bind(key, now, now - 900, now - 900, now);
-      const results = await this.db.batch([
+      const results = await this.prisma.batch([
         ...keys.map(update),
         ...keys.map((key) =>
-          this.db
+          this.prisma
             .prepare('SELECT attempts FROM auth_throttles WHERE key=?')
             .bind(key),
         ),
-        this.db
+        this.prisma
           .prepare(
             'DELETE FROM auth_throttles WHERE key IN (SELECT key FROM auth_throttles WHERE window_start<=? LIMIT 100)',
           )
           .bind(now - 900),
-        this.db
+        this.prisma
           .prepare(
             'DELETE FROM auth_sessions WHERE token_hash IN (SELECT token_hash FROM auth_sessions WHERE expires_at<=? LIMIT 100)',
           )
@@ -162,25 +157,25 @@ export class AuthService {
       const statements = [];
       if (register)
         statements.push(
-          this.db
+          this.prisma
             .prepare(
               'INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at) VALUES (?,?,?,?,?,?)',
             )
             .bind(id, email, algorithm, salt, computed, now),
         );
       statements.push(
-        this.db
+        this.prisma
           .prepare(
             'INSERT INTO auth_sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)',
           )
           .bind(await digest(token), id, now + lifetime, now),
       );
       statements.push(
-        this.db
+        this.prisma
           .prepare('DELETE FROM auth_throttles WHERE key=?')
           .bind(`email:${await digest(email)}`),
       );
-      await this.db.batch(statements);
+      await this.prisma.batch(statements);
       return { email, token };
     } catch (e) {
       if (e instanceof HttpException) throw e;

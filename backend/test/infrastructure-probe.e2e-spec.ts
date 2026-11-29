@@ -18,11 +18,13 @@ describe('local infrastructure probe', () => {
   }
   async function start(enabled?: boolean) {
     const module = await Test.createTestingModule({
-      imports: [WorkerModule.register({} as D1Database, enabled)],
-    })
-      .overrideProvider(PrismaService)
-      .useValue({ infrastructureProbe })
-      .compile();
+      imports: [
+        WorkerModule.register(
+          { infrastructureProbe } as unknown as PrismaService,
+          enabled,
+        ),
+      ],
+    }).compile();
     app = module.createNestApplication();
     await app.init();
   }

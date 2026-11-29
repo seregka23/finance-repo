@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ImportReviewService } from './import-review.js';
 import type { Identity } from '../auth/auth.types.js';
-import type { Database } from '../database/database.types.js';
 import type { PrismaService } from '../database/prisma.service.js';
 import type { HouseholdAccessService } from '../households/household-access.service.js';
 import type { ExtractionService } from './extraction.js';
@@ -53,7 +52,6 @@ function setup(type: string, status: string, sourceLabel = 'sms') {
     access = { get: vi.fn().mockResolvedValue({}) },
     transactions = { postImport: vi.fn() };
   const service = new ImportReviewService(
-    {} as Database,
     prisma as unknown as PrismaService,
     access as unknown as HouseholdAccessService,
     {} as ExtractionService,

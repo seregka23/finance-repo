@@ -12,11 +12,12 @@ describe('Worker API', () => {
   beforeEach(async () => {
     queryRaw.mockReset();
     const module = await Test.createTestingModule({
-      imports: [WorkerModule.register({} as D1Database)],
-    })
-      .overrideProvider(PrismaService)
-      .useValue({ $queryRaw: queryRaw })
-      .compile();
+      imports: [
+        WorkerModule.register({
+          $queryRaw: queryRaw,
+        } as unknown as PrismaService),
+      ],
+    }).compile();
     app = module.createNestApplication();
     await app.init();
   });

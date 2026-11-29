@@ -1,8 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { Identity } from '../auth/auth.types.js';
-import type { Database } from '../database/database.types.js';
 import { PrismaService } from '../database/prisma.service.js';
-import { DATABASE } from '../database/database.tokens.js';
 import { HouseholdAccessService } from './household-access.service.js';
 import {
   dbError,
@@ -23,7 +21,6 @@ import { encode, hash } from './households.tokens.js';
 @Injectable()
 export class HouseholdsService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
     private readonly access: HouseholdAccessService,
     private readonly prisma: PrismaService,
   ) {}
@@ -70,13 +67,13 @@ export class HouseholdsService {
       memberId = crypto.randomUUID(),
       now = new Date().toISOString();
     try {
-      await this.db.batch([
-        this.db
+      await this.prisma.batch([
+        this.prisma
           .prepare(
             'INSERT INTO households (id,name,time_zone,created_at,updated_at) VALUES (?,?,?,?,?)',
           )
           .bind(id, n, tz, now, now),
-        this.db
+        this.prisma
           .prepare(
             "INSERT INTO household_members (id,household_id,identity_subject,email,role,status,created_at,updated_at) VALUES (?,?,?,?,'owner','active',?,?)",
           )
@@ -102,7 +99,7 @@ export class HouseholdsService {
     const n = b.name === undefined ? current.name : name(b.name),
       tz = b.timeZone === undefined ? current.timeZone : timezone(b.timeZone);
     await this.access.batch(identity, id, 'owner', [
-      this.db
+      this.prisma
         .prepare(
           'UPDATE households SET name=?,time_zone=?,updated_at=? WHERE id=?',
         )
@@ -118,12 +115,12 @@ export class HouseholdsService {
         id,
         'member',
         [
-          this.db
+          this.prisma
             .prepare(
               "SELECT id,email,role,status FROM household_members WHERE household_id=? AND status='active' ORDER BY created_at,id",
             )
             .bind(id),
-          this.db
+          this.prisma
             .prepare(
               "SELECT id,email,status,expires_at AS expiresAt FROM household_invitations WHERE household_id=? AND status='pending' AND expires_at > unixepoch() ORDER BY created_at,id",
             )
@@ -155,12 +152,12 @@ export class HouseholdsService {
       now = new Date().toISOString(),
       expiresAt = Math.floor(Date.now() / 1000) + 48 * 3600;
     await this.access.batch(identity, id, 'owner', [
-      this.db
+      this.prisma
         .prepare(
           "UPDATE household_invitations SET status='revoked',updated_at=? WHERE household_id=? AND status='pending' AND expires_at<=unixepoch()",
         )
         .bind(now, id),
-      this.db
+      this.prisma
         .prepare(
           "INSERT INTO household_invitations (id,household_id,email,token_hash,status,expires_at,created_by_member_id,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?,?,?)",
         )
@@ -190,18 +187,18 @@ export class HouseholdsService {
       now = new Date().toISOString(),
       memberId = crypto.randomUUID();
     try {
-      const result = await this.db.batch([
-        this.db
+      const result = await this.prisma.batch([
+        this.prisma
           .prepare(
             'INSERT INTO invitation_acceptance_checks (token_hash,email) VALUES (?,?)',
           )
           .bind(tokenHash, identity.email),
-        this.db
+        this.prisma
           .prepare(
             "UPDATE household_invitations SET status='accepted',updated_at=? WHERE token_hash=? AND email=? AND status='pending' AND expires_at>unixepoch()",
           )
           .bind(now, tokenHash, identity.email),
-        this.db
+        this.prisma
           .prepare(
             "INSERT INTO household_members (id,household_id,identity_subject,email,role,status,created_at,updated_at) SELECT ?,household_id,?,?,'member','active',?,? FROM household_invitations WHERE token_hash=? ON CONFLICT(household_id,identity_subject) DO UPDATE SET email=excluded.email,status='active',updated_at=excluded.updated_at",
           )
@@ -213,12 +210,12 @@ export class HouseholdsService {
             now,
             tokenHash,
           ),
-        this.db
+        this.prisma
           .prepare(
             'UPDATE household_invitations SET accepted_by_member_id=(SELECT id FROM household_members WHERE household_id=household_invitations.household_id AND identity_subject=?) WHERE token_hash=?',
           )
           .bind(identity.subject, tokenHash),
-        this.db
+        this.prisma
           .prepare(
             'SELECT household_id AS id FROM household_invitations WHERE token_hash=?',
           )
@@ -235,7 +232,7 @@ export class HouseholdsService {
     const h = await this.access.get(identity, id);
     if (h.role !== 'owner') throw ownerRequired();
     const result = await this.access.batch(identity, id, 'owner', [
-      this.db
+      this.prisma
         .prepare(
           "UPDATE household_invitations SET status='revoked',updated_at=? WHERE household_id=? AND id=? AND status='pending'",
         )
@@ -248,7 +245,7 @@ export class HouseholdsService {
     if (h.role !== 'owner') throw ownerRequired();
     if (h.memberId === memberId) throw ownerRequired();
     const result = await this.access.batch(identity, id, 'owner', [
-      this.db
+      this.prisma
         .prepare(
           "UPDATE household_members SET status='revoked',updated_at=? WHERE household_id=? AND id=? AND status='active' AND role<>'owner'",
         )

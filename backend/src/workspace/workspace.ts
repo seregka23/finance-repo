@@ -1,11 +1,8 @@
-import { Controller, Get, Inject, Injectable, Param } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import { Controller, Get, Injectable, Param } from '@nestjs/common';
 import type { Identity } from '../auth/auth.js';
 import { CurrentIdentity } from '../auth/current-identity.decorator.js';
-import { DATABASE } from '../health.controller.js';
-import {
-  HouseholdAccessService,
-  type Database,
-} from '../households/households.js';
+import { HouseholdAccessService } from '../households/households.js';
 
 interface WorkspaceCounts {
   accounts: number;
@@ -18,7 +15,7 @@ interface WorkspaceCounts {
 @Injectable()
 export class WorkspaceService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
+    private readonly prisma: PrismaService,
     private readonly access: HouseholdAccessService,
   ) {}
 
@@ -28,7 +25,7 @@ export class WorkspaceService {
       householdId,
       'member',
       [
-        this.db
+        this.prisma
           .prepare(
             `SELECT
         (SELECT COUNT(*) FROM accounts WHERE household_id=?) AS accounts,

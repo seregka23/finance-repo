@@ -10,7 +10,6 @@ import {
   Body,
   Controller,
   Get,
-  Inject,
   Injectable,
   Param,
   Post,
@@ -18,10 +17,8 @@ import {
 } from '@nestjs/common';
 import { apiError, unavailable } from '../auth/auth.errors.js';
 import type { Identity } from '../auth/auth.types.js';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
 import { PrismaService } from '../database/prisma.service.js';
-import { Prisma } from '../generated/prisma/client.js';
+import { sqltag } from '@prisma/client/runtime/wasm-compiler-edge';
 import { householdDateForInstant, validateDate } from '../finance/calendar.js';
 import { parseMinor } from '../finance/money.js';
 
@@ -49,12 +46,9 @@ function error(e: unknown): never {
 }
 @Injectable()
 export class ReservesService {
-  constructor(
-    @Inject(DATABASE) private readonly db: Database,
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
   private stmt(sql: string, ...v: (string | number | null)[]) {
-    return this.db.prepare(sql).bind(...v);
+    return this.prisma.prepare(sql).bind(...v);
   }
   private access(i: Identity, h: string) {
     return this.stmt(
@@ -118,7 +112,7 @@ export class ReservesService {
   }
   private async batch(s: D1PreparedStatement[]) {
     try {
-      return await this.db.batch(s);
+      return await this.prisma.batch(s);
     } catch (e) {
       return error(e);
     }
@@ -148,7 +142,7 @@ export class ReservesService {
         balanceMinor: string;
       }[]
     >(
-      Prisma.sql`SELECT r.id,r.account_id AS accountId,r.name,r.status,a.currency,CAST(COALESCE((SELECT SUM(m.amount_minor) FROM reserve_movements m WHERE m.household_id=r.household_id AND m.reserve_id=r.id),0) AS TEXT) AS balanceMinor FROM reserves r JOIN accounts a ON a.household_id=r.household_id AND a.id=r.account_id JOIN households h ON h.id=r.household_id WHERE r.household_id=${h} AND (${id ?? null} IS NULL OR r.id=${id ?? null}) AND h.status='active' AND EXISTS(SELECT 1 FROM household_members member WHERE member.household_id=h.id AND member.identity_subject=${i.subject} AND member.status='active') ORDER BY r.name,r.id`,
+      sqltag`SELECT r.id,r.account_id AS accountId,r.name,r.status,a.currency,CAST(COALESCE((SELECT SUM(m.amount_minor) FROM reserve_movements m WHERE m.household_id=r.household_id AND m.reserve_id=r.id),0) AS TEXT) AS balanceMinor FROM reserves r JOIN accounts a ON a.household_id=r.household_id AND a.id=r.account_id JOIN households h ON h.id=r.household_id WHERE r.household_id=${h} AND (${id ?? null} IS NULL OR r.id=${id ?? null}) AND h.status='active' AND EXISTS(SELECT 1 FROM household_members member WHERE member.household_id=h.id AND member.identity_subject=${i.subject} AND member.status='active') ORDER BY r.name,r.id`,
     );
     return result;
   }

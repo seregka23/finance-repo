@@ -9,6 +9,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'wrangler.jsonc'
+      - 'wrangler.supabase.jsonc'
       - 'wrangler.preview-migrations.jsonc'
       - '.github/workflows/prisma.yml'
 
@@ -23,6 +24,19 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: finance_supabase_verify
+          POSTGRES_PASSWORD: local-pg-fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       WRANGLER_SEND_METRICS: 'false'
     steps:
@@ -53,3 +67,6 @@ jobs:
       - run: node scripts/verify-transfers.mjs
       - run: node scripts/verify-refunds.mjs
       - run: node scripts/verify-local-d1.mjs
+      - run: node scripts/verify-postgres.mjs
+        env:
+          FINANCE_POSTGRES_TEST_URL: postgresql://postgres:local-pg-fixture-only@127.0.0.1:5432/finance_supabase_verify

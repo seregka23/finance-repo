@@ -172,12 +172,12 @@ import 'reflect-metadata';
 import {env} from 'cloudflare:workers';
 import worker from '../../dist/worker.js';
 import {AuthService} from '../../dist/auth/auth.js';
-import {PrismaService} from '../../dist/database/prisma.service.js';
+import {createD1PrismaService} from '../../dist/database/prisma-d1.js';
 import {HouseholdAccessService} from '../../dist/households/households.js';
 import {AccountsRepository} from '../../dist/accounts/accounts.repository.js';
 import {AccountsService} from '../../dist/accounts/accounts.service.js';
-const prisma=new PrismaService(env.DB);
-const auth=new AuthService(env.DB,prisma);
+const prisma=createD1PrismaService(env.DB);
+const auth=new AuthService(prisma);
 export default {async fetch(request, bindings, context) {
   const url = new URL(request.url);
   if(url.pathname === '/_verification/sql' && request.method === 'POST') {
@@ -191,11 +191,11 @@ export default {async fetch(request, bindings, context) {
       const {householdId,body}=await request.json();
       // Model revocation after the HTTP guard's preflight. It must be checked
       // again inside the same batch that would make financial changes.
-      await new HouseholdAccessService(env.DB,prisma).get(identity,householdId);
+      await new HouseholdAccessService(prisma).get(identity,householdId);
       const wrapped={prepare:sql=>env.DB.prepare(sql),batch:statements=>env.DB.batch([
         env.DB.prepare("UPDATE household_members SET status='revoked' WHERE household_id=? AND identity_subject=?").bind(householdId,identity.subject),...statements
       ])};
-      const result=await new AccountsService(new AccountsRepository(wrapped)).create(identity,householdId,body);
+      const result=await new AccountsService(new AccountsRepository(createD1PrismaService(env.DB,wrapped))).create(identity,householdId,body);
       return Response.json(result,{status:201});
     } catch(e) {return Response.json(e.getResponse?.()||{error:{code:'FIXTURE_ERROR'}},{status:e.getStatus?.()||500});}
   }

@@ -1,10 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import { Injectable } from '@nestjs/common';
 import type { Identity } from '../auth/auth.js';
-import { DATABASE } from '../health.controller.js';
-import {
-  HouseholdAccessService,
-  type Database,
-} from '../households/households.js';
+import { HouseholdAccessService } from '../households/households.js';
 import { monthDateRange } from './calendar.js';
 import {
   summarizeRecordedMoney,
@@ -15,7 +12,7 @@ import {
 @Injectable()
 export class MonetaryRepository {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
+    private readonly prisma: PrismaService,
     private readonly access: HouseholdAccessService,
   ) {}
 
@@ -32,7 +29,7 @@ export class MonetaryRepository {
       householdId,
       'member',
       [
-        this.db
+        this.prisma
           .prepare(
             `SELECT id, movement_date AS movementDate,
         CAST(amount_minor AS TEXT) AS amountMinor, currency,

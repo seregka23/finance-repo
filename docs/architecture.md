@@ -20,7 +20,7 @@ policy and contracts in separate files:
 | `backend/src/households/households.service.ts` | Household and invitation operations. |
 | `backend/src/households/household-access.service.ts`, `household.guard.ts` | Membership lookup, live batch assertions and route policy. |
 | `backend/src/households/households.types.ts`, `households.errors.ts`, `households.validation.ts`, `households.tokens.ts` | Contracts and existing focused helper functions. |
-| `backend/src/database/database.types.ts`, `database.tokens.ts` | Shared D1 interface and dependency token, independent of controllers. |
+| `backend/src/database/prisma.service.ts` | NestJS database provider for typed queries, raw SQL and atomic batches. |
 
 `auth/auth.ts` and `households/households.ts` remain compatibility entry points
 for existing consumers and verification fixtures. New internal dependencies use

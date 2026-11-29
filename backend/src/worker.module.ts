@@ -50,7 +50,7 @@ import {
   FeedbackController,
   FeedbackService,
 } from './feedback/feedback.js';
-import { DATABASE, HealthController } from './health.controller.js';
+import { HealthController } from './health.controller.js';
 
 @Module({
   imports: [AppModule],
@@ -58,7 +58,7 @@ import { DATABASE, HealthController } from './health.controller.js';
 })
 export class WorkerModule {
   static register(
-    database: D1Database,
+    prisma: PrismaService,
     probeEnabled = false,
     extractionKey: string | null = null,
     decisionConfig: CategoryDecisionConfig = {},
@@ -82,8 +82,7 @@ export class WorkerModule {
         ...(probeEnabled ? [InfrastructureProbeController] : []),
       ],
       providers: [
-        { provide: DATABASE, useValue: database },
-        PrismaService,
+        { provide: PrismaService, useValue: prisma },
         AuthService,
         HouseholdAccessService,
         HouseholdsService,

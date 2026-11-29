@@ -1,8 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import { Injectable } from '@nestjs/common';
 import { apiError, unavailable } from '../auth/auth.errors.js';
 import type { Identity } from '../auth/auth.types.js';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
 import type {
   Account,
   AccountInput,
@@ -60,12 +59,12 @@ function translate(e: unknown): never {
 }
 @Injectable()
 export class AccountsRepository {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(private readonly prisma: PrismaService) {}
   private stmt(
     sql: string,
     ...values: (string | number | null)[]
   ): D1PreparedStatement {
-    return this.db.prepare(sql).bind(...values);
+    return this.prisma.prepare(sql).bind(...values);
   }
   private access(identity: Identity, householdId: string) {
     return this.stmt(
@@ -130,7 +129,7 @@ export class AccountsRepository {
   }
   private async batch(statements: D1PreparedStatement[]): Promise<D1Result[]> {
     try {
-      return await this.db.batch(statements);
+      return await this.prisma.batch(statements);
     } catch (e) {
       return translate(e);
     }

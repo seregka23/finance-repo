@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { AuthService, ApiAuthGuard } from './auth.js';
 import type { Database } from '../households/households.js';
-import { PrismaService } from '../database/prisma.service.js';
+import { createD1PrismaService } from '../database/prisma-d1.js';
 import type { ExecutionContext } from '@nestjs/common';
 
 function database() {
@@ -75,8 +75,7 @@ describe('native authentication', () => {
   it('registers and logs in with a hashed password and revocable opaque session', async () => {
     const { adapter, raw } = database();
     const auth = new AuthService(
-      adapter,
-      new PrismaService(adapter as unknown as D1Database),
+      createD1PrismaService(adapter as unknown as D1Database),
     );
     const registration = await auth.authenticate(
       { email: 'User@example.com', password: 'correct horse battery' },
@@ -137,8 +136,7 @@ describe('native authentication', () => {
         1,
       );
     const result = await new AuthService(
-      adapter,
-      new PrismaService(adapter as unknown as D1Database),
+      createD1PrismaService(adapter as unknown as D1Database),
     ).authenticate(
       { email: 'vector@example.com', password: 'synthetic-runtime-probe' },
       'ip',
@@ -167,8 +165,7 @@ describe('native authentication', () => {
         1,
       );
     const auth = new AuthService(
-      adapter,
-      new PrismaService(adapter as unknown as D1Database),
+      createD1PrismaService(adapter as unknown as D1Database),
     );
     await expect(
       auth.authenticate(
@@ -219,8 +216,7 @@ describe('native authentication', () => {
       );
     await expect(
       new AuthService(
-        adapter,
-        new PrismaService(adapter as unknown as D1Database),
+        createD1PrismaService(adapter as unknown as D1Database),
       ).authenticate(
         { email: 'unknown@example.com', password: 'correct horse battery' },
         'ip',
@@ -231,8 +227,7 @@ describe('native authentication', () => {
   it('limits attempts by IP even across random emails', async () => {
     const { adapter } = database();
     const auth = new AuthService(
-      adapter,
-      new PrismaService(adapter as unknown as D1Database),
+      createD1PrismaService(adapter as unknown as D1Database),
     );
     for (let i = 0; i < 100; i++)
       await auth.throttle(`user${i}@example.com`, '127.0.0.1');
@@ -243,8 +238,7 @@ describe('native authentication', () => {
   it('limits a single email across networks and clears its counter on success', async () => {
     const { adapter, raw } = database();
     const auth = new AuthService(
-      adapter,
-      new PrismaService(adapter as unknown as D1Database),
+      createD1PrismaService(adapter as unknown as D1Database),
     );
     await auth.authenticate(
       { email: 'user@example.com', password: 'correct horse battery' },
@@ -273,10 +267,7 @@ describe('native authentication', () => {
   it('requires the trusted origin for public writes', async () => {
     const { adapter } = database();
     const guard = new ApiAuthGuard(
-      new AuthService(
-        adapter,
-        new PrismaService(adapter as unknown as D1Database),
-      ),
+      new AuthService(createD1PrismaService(adapter as unknown as D1Database)),
     );
     const request = {
       path: '/api/v1/auth/register',

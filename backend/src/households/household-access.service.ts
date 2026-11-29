@@ -1,17 +1,12 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { Identity } from '../auth/auth.types.js';
-import type { Database } from '../database/database.types.js';
 import { PrismaService } from '../database/prisma.service.js';
-import { DATABASE } from '../database/database.tokens.js';
 import { dbError, notFound, ownerRequired } from './households.errors.js';
 import type { Household } from './households.types.js';
 
 @Injectable()
 export class HouseholdAccessService {
-  constructor(
-    @Inject(DATABASE) private readonly db: Database,
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
   async get(identity: Identity, id: string): Promise<Household> {
     try {
       const row = await this.prisma.householdMember.findFirst({
@@ -50,8 +45,8 @@ export class HouseholdAccessService {
     try {
       // The access assertion and dependent statements must share D1's atomic
       // batch. Prisma's D1 adapter does not support transactions.
-      return await this.db.batch([
-        this.db
+      return await this.prisma.batch([
+        this.prisma
           .prepare(
             'INSERT INTO household_access_checks (household_id, identity_subject, required_role) VALUES (?, ?, ?)',
           )

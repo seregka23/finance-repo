@@ -12,6 +12,14 @@
       {
         "include": "generated/prisma/internal/*.wasm",
         "outDir": "dist"
+      },
+      {
+        "include": "generated/postgres/internal/*.js",
+        "outDir": "dist"
+      },
+      {
+        "include": "generated/postgres/internal/*.wasm",
+        "outDir": "dist"
       }
     ]
   }

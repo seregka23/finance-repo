@@ -1,7 +1,7 @@
+import { PrismaService } from '../database/prisma.service.js';
 import {
   Controller,
   Get,
-  Inject,
   Injectable,
   Param,
   Patch,
@@ -21,11 +21,7 @@ import {
 import { apiError } from '../auth/auth.js';
 import type { Identity } from '../auth/auth.js';
 import { CurrentIdentity } from '../auth/current-identity.decorator.js';
-import { DATABASE } from '../health.controller.js';
-import {
-  HouseholdAccessService,
-  type Database,
-} from '../households/households.js';
+import { HouseholdAccessService } from '../households/households.js';
 
 export type CategoryUsage =
   'expense' | 'income' | 'fee' | 'refund' | 'budget' | 'transfer';
@@ -68,7 +64,7 @@ function usageValue(value: unknown): CategoryUsage {
 @Injectable()
 export class CategoryService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
+    private readonly prisma: PrismaService,
     private readonly access: HouseholdAccessService,
   ) {}
 
@@ -78,7 +74,7 @@ export class CategoryService {
     categoryId: string | null,
     usage: CategoryUsage,
   ): D1PreparedStatement {
-    return this.db
+    return this.prisma
       .prepare(
         'INSERT INTO category_selection_checks (household_id,category_id,usage) VALUES (?,?,?)',
       )
@@ -92,7 +88,7 @@ export class CategoryService {
       householdId,
       'member',
       [
-        this.db
+        this.prisma
           .prepare(
             `SELECT ${columns} FROM categories WHERE household_id=? AND (?='all' OR status=?) ORDER BY name,id`,
           )
@@ -114,7 +110,7 @@ export class CategoryService {
       householdId,
       'member',
       [
-        this.db
+        this.prisma
           .prepare(
             `SELECT ${columns} FROM categories WHERE household_id=? AND status='active' AND type=? ORDER BY name,id`,
           )
@@ -148,7 +144,7 @@ export class CategoryService {
       householdId,
       'member',
       [
-        this.db
+        this.prisma
           .prepare(
             `SELECT ${columns} FROM categories WHERE household_id=? AND id=?`,
           )
@@ -177,7 +173,7 @@ export class CategoryService {
     };
     category.updatedAt = category.createdAt;
     await this.access.batch(identity, householdId, 'member', [
-      this.db
+      this.prisma
         .prepare(
           'INSERT INTO categories (id,household_id,name,type,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
         )
@@ -211,7 +207,7 @@ export class CategoryService {
       householdId,
       'member',
       [
-        this.db
+        this.prisma
           .prepare(
             `UPDATE categories SET name=COALESCE(?,name),status=COALESCE(?,status),updated_at=? WHERE household_id=? AND id=? RETURNING ${columns}`,
           )

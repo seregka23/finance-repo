@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../database/prisma.service.js';
-import {
-  HouseholdAccessService,
-  HouseholdsService,
-  type Database,
-} from './households.js';
+import { HouseholdAccessService, HouseholdsService } from './households.js';
 
 const identity = { subject: 'subject', email: 'member@example.com' };
 const member = {
@@ -24,7 +20,7 @@ describe('household access reads', () => {
     const prisma = {
       householdMember: { findFirst },
     } as unknown as PrismaService;
-    const access = new HouseholdAccessService({} as Database, prisma);
+    const access = new HouseholdAccessService(prisma);
     await expect(access.get(identity, 'home')).resolves.toEqual({
       ...member.household,
       role: 'owner',
@@ -51,11 +47,7 @@ describe('household access reads', () => {
     const prisma = {
       householdMember: { findMany },
     } as unknown as PrismaService;
-    const service = new HouseholdsService(
-      {} as Database,
-      {} as HouseholdAccessService,
-      prisma,
-    );
+    const service = new HouseholdsService({} as HouseholdAccessService, prisma);
     await expect(service.session(identity)).resolves.toEqual({
       user: { email: identity.email },
       households: [{ ...member.household, role: 'owner', memberId: 'member' }],
