@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Database } from '../households/households.js';
 import type { PrismaService } from '../database/prisma.service.js';
 import type { Identity } from '../auth/auth.js';
 import { RefundWrite } from './refund-write.js';
@@ -35,8 +34,7 @@ it('replays a stored response without looking up the current purchase', async ()
       { results: [{ responseJson: JSON.stringify(response) }] },
     ]);
   const writer = new RefundWrite(
-    db as unknown as Database,
-    prisma as unknown as PrismaService,
+    { ...db, ...prisma } as unknown as PrismaService,
     run,
   );
   const input = {
@@ -99,8 +97,7 @@ describe('refund replay', () => {
         { results: [{ responseJson: JSON.stringify(response) }] },
       ]);
     const writer = new RefundWrite(
-      db as unknown as Database,
-      prisma as unknown as PrismaService,
+      { ...db, ...prisma } as unknown as PrismaService,
       run,
     );
     const input = {

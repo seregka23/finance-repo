@@ -10,7 +10,6 @@ import {
   Body,
   Controller,
   Get,
-  Inject,
   Injectable,
   Param,
   Post,
@@ -18,12 +17,7 @@ import {
 } from '@nestjs/common';
 import { apiError, unavailable } from '../auth/auth.errors.js';
 import type { Identity } from '../auth/auth.types.js';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
-import {
-  PRISMA_CLIENT,
-  type DatabasePrismaClient,
-} from '../database/prisma-client.js';
+import { PrismaService } from '../database/prisma.service.js';
 import { sqltag } from '@prisma/client/runtime/wasm-compiler-edge';
 import { householdDateForInstant, validateDate } from '../finance/calendar.js';
 import { parseMinor } from '../finance/money.js';
@@ -52,12 +46,9 @@ function error(e: unknown): never {
 }
 @Injectable()
 export class ReservesService {
-  constructor(
-    @Inject(DATABASE) private readonly db: Database,
-    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
   private stmt(sql: string, ...v: (string | number | null)[]) {
-    return this.db.prepare(sql).bind(...v);
+    return this.prisma.prepare(sql).bind(...v);
   }
   private access(i: Identity, h: string) {
     return this.stmt(
@@ -121,7 +112,7 @@ export class ReservesService {
   }
   private async batch(s: D1PreparedStatement[]) {
     try {
-      return await this.db.batch(s);
+      return await this.prisma.batch(s);
     } catch (e) {
       return error(e);
     }

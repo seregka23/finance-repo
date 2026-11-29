@@ -18,11 +18,10 @@ camelCase fields, uses `BigInt` for minor-unit amounts and preserves stored text
 for financial dates, rates and audit timestamps. API money remains string
 encoded. The schema verifier compares models against the actual SQL migrations.
 
-Prisma's D1 adapter does not provide atomic transaction semantics. Therefore:
+Prisma's D1 adapter does not provide atomic transaction semantics. The
+D1 implementation of `PrismaService` delegates compound operations to the
+binding's atomic batch API.
 
-- `PrismaService.$transaction` rejects both explicit transaction forms before
-  they can execute queries. Do not use nested Prisma mutations as a substitute:
-  they can also request implicit transactions that D1's adapter cannot provide.
 - Registration's user/session write, throttle reservations, household creation,
   invitation acceptance and guarded updates retain their native D1 batches.
 - Category, workspace and monetary queries retain same-batch live authorization
@@ -31,10 +30,8 @@ Prisma's D1 adapter does not provide atomic transaction semantics. Therefore:
 - Monetary repository reads retain integer-to-text casts and BigInt accumulation
   to preserve exact values beyond JS-safe and SQLite SUM aggregate ranges.
 
-These native operations are deliberate parts of the database layer. This is a
-hybrid Prisma/D1 migration, not a claim that every SQL statement became an ORM
-call. The shared `DATABASE` token lives in `database/database.tokens.ts` and is
-re-exported by the health module for existing batch consumers.
+NestJS consumers inject `PrismaService` for model queries, raw SQL and atomic
+batches. The D1 factory supplies the binding at the Worker boundary.
 
 ## Build and local development
 

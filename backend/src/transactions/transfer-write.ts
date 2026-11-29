@@ -1,8 +1,8 @@
+import type { PrismaService } from '../database/prisma.service.js';
 import type { PostingHook } from './contracts.js';
 import type { Identity } from '../auth/auth.js';
 import { unavailable } from '../auth/auth.js';
 import { recordConversion } from '../finance/fx.js';
-import type { Database } from '../households/households.js';
 import type { TransferInput, TransferRecord } from './contracts.js';
 
 const member = `(SELECT id FROM household_members WHERE household_id=? AND identity_subject=? AND status='active')`;
@@ -10,11 +10,11 @@ const snapshot = `SELECT json_object('id',t.id,'householdId',t.household_id,'typ
 type Bind = string | number | null;
 export class TransferWrite {
   constructor(
-    private readonly db: Database,
+    private readonly prisma: PrismaService,
     private readonly run: (s: D1PreparedStatement[]) => Promise<D1Result[]>,
   ) {}
   private stmt(sql: string, ...values: Bind[]) {
-    return this.db.prepare(sql).bind(...values);
+    return this.prisma.prepare(sql).bind(...values);
   }
   private check(gate = '1=1') {
     return this.stmt(

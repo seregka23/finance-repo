@@ -1,3 +1,4 @@
+import { PrismaService } from '../database/prisma.service.js';
 import {
   Controller,
   HttpException,
@@ -11,8 +12,6 @@ import { FeedbackDto } from './feedback.dto.js';
 import { apiError } from '../auth/auth.errors.js';
 import { digest } from '../auth/auth.crypto.js';
 import type { AuthRequest, Identity } from '../auth/auth.types.js';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
 import { readProviderBody } from '../finance/provider-transport.js';
 
 export const FEEDBACK_TOKEN = Symbol('FEEDBACK_TOKEN');
@@ -63,7 +62,7 @@ function plain(value: string) {
 @Injectable()
 export class FeedbackService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
+    private readonly prisma: PrismaService,
     @Inject(FEEDBACK_TOKEN) private readonly token: string | null,
   ) {}
   private async throttle(identity: Identity, ip: string) {
@@ -81,22 +80,22 @@ export class FeedbackService {
       guard: string,
       guardKeys: string[],
     ) =>
-      this.db
+      this.prisma
         .prepare(sql(guard))
         .bind(key, now, ...guardKeys, cutoff, max + 1, cutoff, now);
     const userOk = '(SELECT attempts FROM auth_throttles WHERE key=?)<=3';
     const ipOk = '(SELECT attempts FROM auth_throttles WHERE key=?)<=10';
     try {
-      const result = await this.db.batch([
+      const result = await this.prisma.batch([
         update(user, 3, '1', []),
         update(network, 10, userOk, [user]),
         update(global, 20, `${userOk} AND ${ipOk}`, [user, network]),
         ...[user, network, global].map((key) =>
-          this.db
+          this.prisma
             .prepare('SELECT attempts FROM auth_throttles WHERE key=?')
             .bind(key),
         ),
-        this.db
+        this.prisma
           .prepare(
             'DELETE FROM auth_throttles WHERE key IN (SELECT key FROM auth_throttles WHERE window_start<=? LIMIT 100)',
           )

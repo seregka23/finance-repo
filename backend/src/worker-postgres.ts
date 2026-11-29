@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from './generated/postgres/client.js';
 import { PostgresDatabase } from './database/postgres.database.js';
+import { PrismaService } from './database/prisma.service.js';
 import { createWorker } from './worker-runtime.js';
 
 type PostgresBindings = Pick<
@@ -53,8 +54,7 @@ const prisma = {
 };
 
 export default createWorker(
-  () => database,
-  () => prisma,
+  () => new PrismaService(database, prisma),
   async (bindings: PostgresBindings, context, handle) => {
     const connectionString =
       bindings.FINANCE_POSTGRES?.connectionString ??

@@ -1,18 +1,10 @@
+import { PrismaService } from '../database/prisma.service.js';
 import { MonthlyReportQueryDto } from './reports.dto.js';
 import { validateRequest } from '../validation/request-dto.js';
 import { CurrentIdentity } from '../auth/current-identity.decorator.js';
-import {
-  Controller,
-  Get,
-  Inject,
-  Injectable,
-  Param,
-  Query,
-} from '@nestjs/common';
+import { Controller, Get, Injectable, Param, Query } from '@nestjs/common';
 import { apiError } from '../auth/auth.errors.js';
 import type { Identity } from '../auth/auth.types.js';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
 import {
   householdMonthForInstant,
   monthDateRange,
@@ -188,11 +180,11 @@ export function summarizeBalances(rows: BalanceRow[]) {
 @Injectable()
 export class ReportsService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
+    private readonly prisma: PrismaService,
     private readonly access: HouseholdAccessService,
   ) {}
   private stmt(sql: string, ...v: (string | number | null)[]) {
-    return this.db.prepare(sql).bind(...v);
+    return this.prisma.prepare(sql).bind(...v);
   }
   private report(h: string, m: string) {
     const { startDate, endDate } = monthDateRange(m);

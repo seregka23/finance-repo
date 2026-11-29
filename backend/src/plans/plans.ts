@@ -1,3 +1,4 @@
+import { PrismaService } from '../database/prisma.service.js';
 import { PlanQueryDto, CreatePlanDto, UpdatePlanDto } from './plans.dto.js';
 import { validateRequest } from '../validation/request-dto.js';
 import { CurrentIdentity } from '../auth/current-identity.decorator.js';
@@ -7,7 +8,6 @@ import {
   Delete,
   Get,
   HttpCode,
-  Inject,
   Injectable,
   Param,
   Patch,
@@ -16,8 +16,6 @@ import {
 } from '@nestjs/common';
 import { apiError, unavailable } from '../auth/auth.errors.js';
 import type { Identity } from '../auth/auth.types.js';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
 import {
   householdMonthForInstant,
   monthDateRange,
@@ -130,11 +128,11 @@ export function summarizePlans(rows: PlanRow[]): Plan[] {
 @Injectable()
 export class PlansService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
+    private readonly prisma: PrismaService,
     private readonly access: HouseholdAccessService,
   ) {}
   private stmt(sql: string, ...args: (string | number | null)[]) {
-    return this.db.prepare(sql).bind(...args);
+    return this.prisma.prepare(sql).bind(...args);
   }
   private written() {
     return this.stmt(
@@ -193,7 +191,7 @@ export class PlansService {
     id?: string,
   ) {
     try {
-      return await this.db.batch([
+      return await this.prisma.batch([
         this.stmt(
           'INSERT INTO household_access_checks(household_id,identity_subject,required_role) VALUES(?,?,?)',
           h,

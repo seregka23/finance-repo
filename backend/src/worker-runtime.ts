@@ -4,20 +4,15 @@ import { NestFactory } from '@nestjs/core';
 import { INestApplication } from '@nestjs/common';
 import { WorkerModule } from './worker.module.js';
 import express from 'express';
-import type { Database } from './database/database.types.js';
-import type { DatabasePrismaClient } from './database/prisma-client.js';
+import type { PrismaService } from './database/prisma.service.js';
 
 type CommonBindings = Pick<
   Env,
   'APP_ENVIRONMENT' | 'INFRASTRUCTURE_PROBE_ENABLED'
 >;
 
-export function createWorker<
-  Bindings extends CommonBindings,
-  Source extends Database,
->(
-  database: (bindings: Bindings) => Source,
-  prisma: (database: Source) => DatabasePrismaClient,
+export function createWorker<Bindings extends CommonBindings>(
+  prisma: (bindings: Bindings) => PrismaService,
   withRequest?: (
     bindings: Bindings,
     context: ExecutionContext,
@@ -28,10 +23,9 @@ export function createWorker<
   let application: Promise<INestApplication> | undefined;
 
   function initialize(env: Bindings): Promise<INestApplication> {
-    const db = database(env);
     application ??= NestFactory.create(
       WorkerModule.register(
-        db,
+        prisma(env),
         env.INFRASTRUCTURE_PROBE_ENABLED === 'true',
         'OPENAI_API_KEY' in env && typeof env.OPENAI_API_KEY === 'string'
           ? env.OPENAI_API_KEY
@@ -68,7 +62,6 @@ export function createWorker<
           typeof env.GITHUB_FEEDBACK_TOKEN === 'string'
           ? env.GITHUB_FEEDBACK_TOKEN
           : null,
-        prisma(db),
       ),
       {
         logger: ['error', 'warn'],

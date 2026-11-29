@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import type { DatabasePrismaClient } from '../src/database/prisma-client.js';
+import { PrismaService } from '../src/database/prisma.service.js';
 import { WorkerModule } from '../src/worker.module.js';
 
 describe('local infrastructure probe', () => {
@@ -19,9 +19,10 @@ describe('local infrastructure probe', () => {
   async function start(enabled?: boolean) {
     const module = await Test.createTestingModule({
       imports: [
-        WorkerModule.register({} as D1Database, enabled, null, {}, null, {
-          infrastructureProbe,
-        } as DatabasePrismaClient),
+        WorkerModule.register(
+          { infrastructureProbe } as unknown as PrismaService,
+          enabled,
+        ),
       ],
     }).compile();
     app = module.createNestApplication();

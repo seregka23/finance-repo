@@ -1,23 +1,22 @@
-import type { PrismaService } from './prisma.service.js';
+import type { PrismaClient } from '../generated/prisma/client.js';
 import type { Sql } from '@prisma/client/runtime/wasm-compiler-edge';
 
 /** The model operations used by the application; provider wiring supplies this token. */
-export const PRISMA_CLIENT = Symbol('PRISMA_CLIENT');
 export type DatabasePrismaClient = {
-  authSession: Pick<PrismaService['authSession'], 'deleteMany'>;
-  authUser: Pick<PrismaService['authUser'], 'findFirst' | 'findUnique'>;
-  household: Pick<PrismaService['household'], 'findFirst'>;
+  authSession: Pick<PrismaClient['authSession'], 'deleteMany'>;
+  authUser: Pick<PrismaClient['authUser'], 'findFirst' | 'findUnique'>;
+  household: Pick<PrismaClient['household'], 'findFirst'>;
   householdMember: Pick<
-    PrismaService['householdMember'],
+    PrismaClient['householdMember'],
     'findFirst' | 'findMany'
   >;
   infrastructureProbe: Pick<
-    PrismaService['infrastructureProbe'],
+    PrismaClient['infrastructureProbe'],
     'create' | 'findUnique' | 'deleteMany'
   >;
-  postingRequest: Pick<PrismaService['postingRequest'], 'findFirst'>;
-  reserve: Pick<PrismaService['reserve'], 'findFirst'>;
-  reserveMovement: Pick<PrismaService['reserveMovement'], 'findMany'> & {
+  postingRequest: Pick<PrismaClient['postingRequest'], 'findFirst'>;
+  reserve: Pick<PrismaClient['reserve'], 'findFirst'>;
+  reserveMovement: Pick<PrismaClient['reserveMovement'], 'findMany'> & {
     aggregate(args: {
       where: { householdId: string; reserveId: string };
       _sum: { amountMinor: true };
@@ -34,7 +33,7 @@ export type DatabasePrismaClient = {
       }[]
     >;
   };
-  transaction: Pick<PrismaService['transaction'], 'findFirst' | 'findMany'>;
+  transaction: Pick<PrismaClient['transaction'], 'findFirst' | 'findMany'>;
   $queryRaw<T = unknown>(
     query: TemplateStringsArray | Sql,
     ...values: unknown[]

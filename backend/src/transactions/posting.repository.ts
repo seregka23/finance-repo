@@ -1,7 +1,5 @@
-import { HttpException, Inject, Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { apiError, unavailable, type Identity } from '../auth/auth.js';
-import { DATABASE } from '../health.controller.js';
-import type { Database } from '../households/households.js';
 import { recordConversion } from '../finance/fx.js';
 import type {
   PostingInput,
@@ -15,10 +13,7 @@ import type {
   RefundRecord,
   TransactionListOptions,
 } from './contracts.js';
-import {
-  PRISMA_CLIENT,
-  type DatabasePrismaClient,
-} from '../database/prisma-client.js';
+import { PrismaService } from '../database/prisma.service.js';
 import { sqltag, join } from '@prisma/client/runtime/wasm-compiler-edge';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Currency } from '../finance/money.js';
@@ -297,15 +292,12 @@ function mapRow(t: ReadRow): AnyTransactionRecord {
 }
 @Injectable()
 export class PostingRepository {
-  constructor(
-    @Inject(DATABASE) private readonly db: Database,
-    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
   private stmt(
     sql: string,
     ...values: (string | number | null)[]
   ): D1PreparedStatement {
-    return this.db.prepare(sql).bind(...values);
+    return this.prisma.prepare(sql).bind(...values);
   }
   private access(identity: Identity, householdId: string): D1PreparedStatement {
     return this.stmt(
@@ -320,7 +312,7 @@ export class PostingRepository {
   }
   private async batch(statements: D1PreparedStatement[]): Promise<D1Result[]> {
     try {
-      return await this.db.batch(statements);
+      return await this.prisma.batch(statements);
     } catch (e) {
       return translate(e);
     }
@@ -400,7 +392,7 @@ export class PostingRepository {
     version?: number,
   ): Promise<D1Result[]> {
     try {
-      return await this.db.batch(stmts);
+      return await this.prisma.batch(stmts);
     } catch (e) {
       if (
         id &&
@@ -504,7 +496,7 @@ export class PostingRepository {
     hook?: PostingHook,
   ): Promise<TransactionRecord | TransferRecord | RefundRecord> {
     if (input.type === 'refund')
-      return new RefundWrite(this.db, this.prisma, this.batch.bind(this)).post(
+      return new RefundWrite(this.prisma, this.batch.bind(this)).post(
         identity,
         householdId,
         input,
@@ -512,7 +504,7 @@ export class PostingRepository {
         hook,
       );
     if (input.type === 'transfer')
-      return new TransferWrite(this.db, this.batch.bind(this)).post(
+      return new TransferWrite(this.prisma, this.batch.bind(this)).post(
         identity,
         householdId,
         input,
@@ -743,13 +735,15 @@ export class PostingRepository {
     version: number,
   ): Promise<TransactionRecord | TransferRecord | RefundRecord> {
     if (input.type === 'refund')
-      return new RefundWrite(
-        this.db,
-        this.prisma,
-        this.batch.bind(this),
-      ).change(identity, householdId, id, version, input);
+      return new RefundWrite(this.prisma, this.batch.bind(this)).change(
+        identity,
+        householdId,
+        id,
+        version,
+        input,
+      );
     if (input.type === 'transfer')
-      return new TransferWrite(this.db, this.batch.bind(this)).change(
+      return new TransferWrite(this.prisma, this.batch.bind(this)).change(
         identity,
         householdId,
         id,
@@ -766,13 +760,15 @@ export class PostingRepository {
   ): Promise<AnyTransactionRecord> {
     const current = await this.get(identity, householdId, id);
     if (current.type === 'refund')
-      return new RefundWrite(
-        this.db,
-        this.prisma,
-        this.batch.bind(this),
-      ).change(identity, householdId, id, version, null);
+      return new RefundWrite(this.prisma, this.batch.bind(this)).change(
+        identity,
+        householdId,
+        id,
+        version,
+        null,
+      );
     if (current.type === 'transfer')
-      return new TransferWrite(this.db, this.batch.bind(this)).change(
+      return new TransferWrite(this.prisma, this.batch.bind(this)).change(
         identity,
         householdId,
         id,

@@ -1,21 +1,9 @@
-import {
-  Controller,
-  Get,
-  Inject,
-  ServiceUnavailableException,
-} from '@nestjs/common';
-import {
-  PRISMA_CLIENT,
-  type DatabasePrismaClient,
-} from './database/prisma-client.js';
-
-export { DATABASE } from './database/database.tokens.js';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import { PrismaService } from './database/prisma.service.js';
 
 @Controller('api/health')
 export class HealthController {
-  constructor(
-    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   @Get()
   async check(): Promise<{ status: 'ok'; database: 'ok' }> {

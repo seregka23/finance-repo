@@ -10,19 +10,13 @@ import {
   Controller,
   Get,
   HttpCode,
-  Inject,
   Injectable,
   Param,
   Post,
 } from '@nestjs/common';
 import { apiError, unavailable } from '../auth/auth.errors.js';
 import type { Identity } from '../auth/auth.types.js';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
-import {
-  PRISMA_CLIENT,
-  type DatabasePrismaClient,
-} from '../database/prisma-client.js';
+import { PrismaService } from '../database/prisma.service.js';
 import { sqltag } from '@prisma/client/runtime/wasm-compiler-edge';
 import { parseMinor } from '../finance/money.js';
 import { HouseholdAccessService } from '../households/household-access.service.js';
@@ -114,14 +108,13 @@ type Row = {
 @Injectable()
 export class ImportReviewService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
-    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
+    private readonly prisma: PrismaService,
     private readonly access: HouseholdAccessService,
     private readonly extraction: ExtractionService,
     private readonly transactions: TransactionsService,
   ) {}
   private stmt(sql: string, ...v: (string | number | null)[]) {
-    return this.db.prepare(sql).bind(...v);
+    return this.prisma.prepare(sql).bind(...v);
   }
   private async rows(
     identity: Identity,

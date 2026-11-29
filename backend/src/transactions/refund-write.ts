@@ -2,8 +2,7 @@ import type { PostingHook } from './contracts.js';
 import { apiError, unavailable, type Identity } from '../auth/auth.js';
 import { cumulativeRefundRsd } from '../finance/fx.js';
 import type { Currency } from '../finance/money.js';
-import type { Database } from '../households/households.js';
-import type { DatabasePrismaClient } from '../database/prisma-client.js';
+import type { PrismaService } from '../database/prisma.service.js';
 import type { RefundInput, RefundRecord } from './contracts.js';
 
 const memberSql = `(SELECT id FROM household_members WHERE household_id=? AND identity_subject=? AND status='active')`;
@@ -21,12 +20,11 @@ const safeVersion = (n: bigint) => {
 /** Financial writes use D1 batch because the Prisma D1 adapter has no transaction support. */
 export class RefundWrite {
   constructor(
-    private readonly db: Database,
-    private readonly prisma: DatabasePrismaClient,
+    private readonly prisma: PrismaService,
     private readonly run: (s: D1PreparedStatement[]) => Promise<D1Result[]>,
   ) {}
   private stmt(sql: string, ...args: Bind[]) {
-    return this.db.prepare(sql).bind(...args);
+    return this.prisma.prepare(sql).bind(...args);
   }
   private check(gate = '1=1') {
     return this.stmt(

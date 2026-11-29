@@ -313,9 +313,9 @@ forwards `/api/**` to port 3000. The D1 health route belongs to the Worker runti
 
 ## Prisma database access
 
-The backend uses Prisma's D1 adapter for typed user/session, household and probe
-queries. Atomic writes and authorization-dependent reads continue to use native
-D1 batches. Existing SQL migrations and financial precision rules are preserved.
+NestJS services and repositories use `PrismaService` for database access.
+On D1 it uses Prisma's adapter for typed queries and native D1 batches for
+atomic writes and authorization-dependent reads.
 See [Prisma setup and boundaries](docs/database/prisma.md) and the
 [acceptance record](docs/verification/prisma.md).
 

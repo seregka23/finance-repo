@@ -5,8 +5,9 @@ from `worker-postgres.ts`. Supabase hosts the PostgreSQL database. NestJS
 continues to manage existing user accounts, password hashes, sessions, and
 household membership.
 
-The PostgreSQL worker uses the Prisma PostgreSQL driver. Compound writes run
-in a serializable Prisma transaction. PostgreSQL constraints and triggers
+The PostgreSQL worker supplies the Prisma PostgreSQL driver to
+`PrismaService`. Compound writes through the service run in a serializable
+Prisma transaction. PostgreSQL constraints and triggers
 verify ledger, audit, membership, and idempotency invariants before commit.
 Serialization failures and deadlocks restart the entire database batch.
 
