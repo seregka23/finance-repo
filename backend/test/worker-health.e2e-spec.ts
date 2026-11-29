@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import { PrismaService } from '../src/database/prisma.service.js';
+import type { DatabasePrismaClient } from '../src/database/prisma-client.js';
 import { WorkerModule } from '../src/worker.module.js';
 
 describe('Worker API', () => {
@@ -12,11 +12,12 @@ describe('Worker API', () => {
   beforeEach(async () => {
     queryRaw.mockReset();
     const module = await Test.createTestingModule({
-      imports: [WorkerModule.register({} as D1Database)],
-    })
-      .overrideProvider(PrismaService)
-      .useValue({ $queryRaw: queryRaw })
-      .compile();
+      imports: [
+        WorkerModule.register({} as D1Database, false, null, {}, null, {
+          $queryRaw: queryRaw,
+        } as DatabasePrismaClient),
+      ],
+    }).compile();
     app = module.createNestApplication();
     await app.init();
   });

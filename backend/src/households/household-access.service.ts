@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Identity } from '../auth/auth.types.js';
 import type { Database } from '../database/database.types.js';
-import { PrismaService } from '../database/prisma.service.js';
+import {
+  PRISMA_CLIENT,
+  type DatabasePrismaClient,
+} from '../database/prisma-client.js';
 import { DATABASE } from '../database/database.tokens.js';
 import { dbError, notFound, ownerRequired } from './households.errors.js';
 import type { Household } from './households.types.js';
@@ -10,7 +13,7 @@ import type { Household } from './households.types.js';
 export class HouseholdAccessService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
-    private readonly prisma: PrismaService,
+    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
   ) {}
   async get(identity: Identity, id: string): Promise<Household> {
     try {

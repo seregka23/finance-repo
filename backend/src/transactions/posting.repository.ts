@@ -15,8 +15,12 @@ import type {
   RefundRecord,
   TransactionListOptions,
 } from './contracts.js';
-import { PrismaService } from '../database/prisma.service.js';
-import { Prisma } from '../generated/prisma/client.js';
+import {
+  PRISMA_CLIENT,
+  type DatabasePrismaClient,
+} from '../database/prisma-client.js';
+import { sqltag, join } from '@prisma/client/runtime/wasm-compiler-edge';
+import type { Prisma } from '../generated/prisma/client.js';
 import type { Currency } from '../finance/money.js';
 import { TransferWrite } from './transfer-write.js';
 import { RefundWrite } from './refund-write.js';
@@ -295,7 +299,7 @@ function mapRow(t: ReadRow): AnyTransactionRecord {
 export class PostingRepository {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
-    private readonly prisma: PrismaService,
+    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
   ) {}
   private stmt(
     sql: string,
@@ -330,7 +334,7 @@ export class PostingRepository {
     amount: string,
     date: string,
     now: string,
-    gate = '1',
+    gate = '1=1',
   ): D1PreparedStatement[] {
     const movement = crypto.randomUUID();
     return [
@@ -375,7 +379,7 @@ export class PostingRepository {
     id: string,
     funding: ReserveFunding | null | undefined,
     account: string | null,
-    gate = '1',
+    gate = '1=1',
   ) {
     return this.stmt(
       `INSERT INTO reserve_funding_result_checks(household_id,transaction_id,reserve_id,account_id,amount_minor) SELECT ?,?,?,?,CAST(? AS INTEGER) WHERE ${gate}`,
@@ -804,7 +808,7 @@ export class PostingRepository {
         'Convert the income to an expense before adding reserve funding',
       );
     const markerRows = await this.prisma.$queryRaw<{ transactionId: string }[]>(
-      Prisma.sql`SELECT transaction_id AS transactionId FROM reserve_funding_managed WHERE household_id=${householdId} AND transaction_id=${id}`,
+      sqltag`SELECT transaction_id AS transactionId FROM reserve_funding_managed WHERE household_id=${householdId} AND transaction_id=${id}`,
     );
     const marker = markerRows[0];
     const grouped = marker
@@ -849,7 +853,7 @@ export class PostingRepository {
       this.access(identity, householdId),
       // Assert the scoped snapshot before any compensation or enrollment.
       this.stmt(
-        `INSERT INTO posting_write_checks(changed) SELECT count(*) FROM transactions t JOIN posting_details d ON d.household_id=t.household_id AND d.transaction_id=t.id WHERE t.household_id=? AND t.id=? AND t.status='posted' AND t.version=? AND t.type IN ('expense','income') AND d.account_id=? AND (EXISTS(SELECT 1 FROM reserve_funding_managed f WHERE f.household_id=t.household_id AND f.transaction_id=t.id))=? AND (?=0 OR ((SELECT COALESCE(SUM(amount_minor),0) FROM reserve_movements m WHERE m.household_id=t.household_id AND m.transaction_id=t.id)=CAST(? AS INTEGER) AND (SELECT COALESCE(SUM(amount_minor),0) FROM reserve_movements m WHERE m.household_id=t.household_id AND m.transaction_id=t.id AND m.reserve_id IS ? AND m.account_id IS ?)=CAST(? AS INTEGER)))`,
+        `INSERT INTO posting_write_checks(changed) SELECT count(*) FROM transactions t JOIN posting_details d ON d.household_id=t.household_id AND d.transaction_id=t.id WHERE t.household_id=? AND t.id=? AND t.status='posted' AND t.version=? AND t.type IN ('expense','income') AND d.account_id=? AND (CASE WHEN EXISTS(SELECT 1 FROM reserve_funding_managed f WHERE f.household_id=t.household_id AND f.transaction_id=t.id) THEN 1 ELSE 0 END)=? AND (?=0 OR ((SELECT COALESCE(SUM(amount_minor),0) FROM reserve_movements m WHERE m.household_id=t.household_id AND m.transaction_id=t.id)=CAST(? AS INTEGER) AND (SELECT COALESCE(SUM(amount_minor),0) FROM reserve_movements m WHERE m.household_id=t.household_id AND m.transaction_id=t.id AND m.reserve_id IS NOT DISTINCT FROM ? AND m.account_id IS NOT DISTINCT FROM ?)=CAST(? AS INTEGER)))`,
         householdId,
         id,
         version,
@@ -1063,7 +1067,7 @@ export class PostingRepository {
         ...(await this.prisma.$queryRaw<
           { transactionId: string; reserveId: string; amountMinor: string }[]
         >(
-          Prisma.sql`SELECT m.transaction_id AS transactionId,m.reserve_id AS reserveId,CAST(-SUM(m.amount_minor) AS TEXT) AS amountMinor FROM reserve_movements m JOIN reserve_funding_managed f ON f.household_id=m.household_id AND f.transaction_id=m.transaction_id WHERE m.household_id=${householdId} AND EXISTS(SELECT 1 FROM households h JOIN household_members hm ON hm.household_id=h.id WHERE h.id=m.household_id AND h.status='active' AND hm.identity_subject=${identity.subject} AND hm.status='active') AND m.transaction_id IN (${Prisma.join(ids)}) GROUP BY m.transaction_id,m.reserve_id,m.account_id HAVING SUM(m.amount_minor)<0`,
+          sqltag`SELECT m.transaction_id AS transactionId,m.reserve_id AS reserveId,CAST(-SUM(m.amount_minor) AS TEXT) AS amountMinor FROM reserve_movements m JOIN reserve_funding_managed f ON f.household_id=m.household_id AND f.transaction_id=m.transaction_id WHERE m.household_id=${householdId} AND EXISTS(SELECT 1 FROM households h JOIN household_members hm ON hm.household_id=h.id WHERE h.id=m.household_id AND h.status='active' AND hm.identity_subject=${identity.subject} AND hm.status='active') AND m.transaction_id IN (${join(ids)}) GROUP BY m.transaction_id,m.reserve_id,m.account_id HAVING SUM(m.amount_minor)<0`,
         )),
       );
     }
@@ -1123,14 +1127,14 @@ export class PostingRepository {
         const list = [...new Set(ids[kind])];
         for (let offset = 0; offset < list.length; offset += 32) {
           const chunk = list.slice(offset, offset + 32);
-          const scope = Prisma.sql`household_id=${householdId} AND EXISTS(SELECT 1 FROM households h JOIN household_members m ON m.household_id=h.id WHERE h.id=${householdId} AND h.status='active' AND m.identity_subject=${identity.subject} AND m.status='active')`;
+          const scope = sqltag`household_id=${householdId} AND EXISTS(SELECT 1 FROM households h JOIN household_members m ON m.household_id=h.id WHERE h.id=${householdId} AND h.status='active' AND m.identity_subject=${identity.subject} AND m.status='active')`;
           const rows =
             kind === 'accounts'
               ? await this.prisma.$queryRaw<{ id: string; name: string }[]>(
-                  Prisma.sql`SELECT id,name FROM accounts WHERE ${scope} AND id IN (${Prisma.join(chunk)})`,
+                  sqltag`SELECT id,name FROM accounts WHERE ${scope} AND id IN (${join(chunk)})`,
                 )
               : await this.prisma.$queryRaw<{ id: string; name: string }[]>(
-                  Prisma.sql`SELECT id,name FROM categories WHERE ${scope} AND id IN (${Prisma.join(chunk)})`,
+                  sqltag`SELECT id,name FROM categories WHERE ${scope} AND id IN (${join(chunk)})`,
                 );
           for (const row of rows) result[kind].set(row.id, row.name);
         }
@@ -1234,41 +1238,40 @@ export class PostingRepository {
       let rows: ReadRow[];
       if (options.search) {
         const parts: Prisma.Sql[] = [
-          Prisma.sql`t.household_id = ${householdId}`,
-          Prisma.sql`EXISTS (SELECT 1 FROM households h JOIN household_members m ON m.household_id=h.id WHERE h.id=t.household_id AND h.status='active' AND m.identity_subject=${identity.subject} AND m.status='active')`,
-          Prisma.sql`(instr(lower(t.merchant), lower(${options.search})) > 0 OR instr(lower(t.note), lower(${options.search})) > 0)`,
+          sqltag`t.household_id = ${householdId}`,
+          sqltag`EXISTS (SELECT 1 FROM households h JOIN household_members m ON m.household_id=h.id WHERE h.id=t.household_id AND h.status='active' AND m.identity_subject=${identity.subject} AND m.status='active')`,
+          sqltag`(instr(lower(t.merchant), lower(${options.search})) > 0 OR instr(lower(t.note), lower(${options.search})) > 0)`,
         ];
         if (c)
           parts.push(
-            Prisma.sql`(t.transaction_date < ${c.transactionDate} OR (t.transaction_date = ${c.transactionDate} AND t.id < ${c.id}))`,
+            sqltag`(t.transaction_date < ${c.transactionDate} OR (t.transaction_date = ${c.transactionDate} AND t.id < ${c.id}))`,
           );
         if (options.dateFrom)
-          parts.push(Prisma.sql`t.transaction_date >= ${options.dateFrom}`);
+          parts.push(sqltag`t.transaction_date >= ${options.dateFrom}`);
         if (options.dateTo)
-          parts.push(Prisma.sql`t.transaction_date <= ${options.dateTo}`);
-        if (options.type) parts.push(Prisma.sql`t.type = ${options.type}`);
-        if (options.status)
-          parts.push(Prisma.sql`t.status = ${options.status}`);
+          parts.push(sqltag`t.transaction_date <= ${options.dateTo}`);
+        if (options.type) parts.push(sqltag`t.type = ${options.type}`);
+        if (options.status) parts.push(sqltag`t.status = ${options.status}`);
         if (options.categoryId)
-          parts.push(Prisma.sql`t.category_id = ${options.categoryId}`);
+          parts.push(sqltag`t.category_id = ${options.categoryId}`);
         if (accountFilter) {
           const accountParts: Prisma.Sql[] = [];
           if (options.accountId)
-            accountParts.push(Prisma.sql`a.id = ${options.accountId}`);
+            accountParts.push(sqltag`a.id = ${options.accountId}`);
           if (options.ownerMemberId === 'household')
-            accountParts.push(Prisma.sql`a.owner_member_id IS NULL`);
+            accountParts.push(sqltag`a.owner_member_id IS NULL`);
           else if (options.ownerMemberId)
             accountParts.push(
-              Prisma.sql`a.owner_member_id = ${options.ownerMemberId}`,
+              sqltag`a.owner_member_id = ${options.ownerMemberId}`,
             );
           if (options.currency)
-            accountParts.push(Prisma.sql`a.currency = ${options.currency}`);
+            accountParts.push(sqltag`a.currency = ${options.currency}`);
           parts.push(
-            Prisma.sql`EXISTS (SELECT 1 FROM accounts a WHERE a.household_id=t.household_id AND ${Prisma.join(accountParts, ' AND ')} AND (EXISTS (SELECT 1 FROM posting_details p WHERE p.household_id=t.household_id AND p.transaction_id=t.id AND p.account_id=a.id) OR EXISTS (SELECT 1 FROM transfer_details d WHERE d.household_id=t.household_id AND d.transaction_id=t.id AND (d.from_account_id=a.id OR d.to_account_id=a.id))))`,
+            sqltag`EXISTS (SELECT 1 FROM accounts a WHERE a.household_id=t.household_id AND ${join(accountParts, ' AND ')} AND (EXISTS (SELECT 1 FROM posting_details p WHERE p.household_id=t.household_id AND p.transaction_id=t.id AND p.account_id=a.id) OR EXISTS (SELECT 1 FROM transfer_details d WHERE d.household_id=t.household_id AND d.transaction_id=t.id AND (d.from_account_id=a.id OR d.to_account_id=a.id))))`,
           );
         }
         const ids = await this.prisma.$queryRaw<{ id: string }[]>(
-          Prisma.sql`SELECT t.id FROM transactions t WHERE ${Prisma.join(parts, ' AND ')} ORDER BY t.transaction_date DESC, t.id DESC LIMIT ${options.limit + 1}`,
+          sqltag`SELECT t.id FROM transactions t WHERE ${join(parts, ' AND ')} ORDER BY t.transaction_date DESC, t.id DESC LIMIT ${options.limit + 1}`,
         );
         const hydrated = new Map<string, ReadRow>();
         // Leave room for scope/filter bindings and compound relation keys in D1.

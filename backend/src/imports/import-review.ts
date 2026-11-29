@@ -19,8 +19,11 @@ import { apiError, unavailable } from '../auth/auth.errors.js';
 import type { Identity } from '../auth/auth.types.js';
 import { DATABASE } from '../database/database.tokens.js';
 import type { Database } from '../database/database.types.js';
-import { PrismaService } from '../database/prisma.service.js';
-import { Prisma } from '../generated/prisma/client.js';
+import {
+  PRISMA_CLIENT,
+  type DatabasePrismaClient,
+} from '../database/prisma-client.js';
+import { sqltag } from '@prisma/client/runtime/wasm-compiler-edge';
 import { parseMinor } from '../finance/money.js';
 import { HouseholdAccessService } from '../households/household-access.service.js';
 import {
@@ -112,7 +115,7 @@ type Row = {
 export class ImportReviewService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
-    private readonly prisma: PrismaService,
+    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
     private readonly access: HouseholdAccessService,
     private readonly extraction: ExtractionService,
     private readonly transactions: TransactionsService,
@@ -128,7 +131,7 @@ export class ImportReviewService {
     hash?: string,
   ): Promise<Row[]> {
     const list = await this.prisma.$queryRaw<Row[]>(
-      Prisma.sql`SELECT d.id,d.status,d.source_type AS sourceType,d.created_at AS createdAt,d.extracted_fields_json AS extractedFieldsJson,d.transaction_id AS transactionId,d.confirmation_hash AS confirmationHash,c.id AS eligibleCategoryId FROM import_drafts d LEFT JOIN categories c ON c.household_id=d.household_id AND c.id=d.suggested_category_id AND c.status='active' AND c.type=json_extract(d.extracted_fields_json,'$.draft.type') WHERE d.household_id=${h} AND (${id ?? null} IS NULL OR d.id=${id ?? null}) AND (${sourceType ?? null} IS NULL OR (d.source_type=${sourceType ?? null} AND d.source_hash=${hash ?? null})) AND EXISTS(SELECT 1 FROM households h JOIN household_members m ON m.household_id=h.id WHERE h.id=d.household_id AND h.status='active' AND m.identity_subject=${identity.subject} AND m.status='active') ORDER BY d.created_at DESC,d.id DESC LIMIT 50`,
+      sqltag`SELECT d.id,d.status,d.source_type AS sourceType,d.created_at AS createdAt,d.extracted_fields_json AS extractedFieldsJson,d.transaction_id AS transactionId,d.confirmation_hash AS confirmationHash,c.id AS eligibleCategoryId FROM import_drafts d LEFT JOIN categories c ON c.household_id=d.household_id AND c.id=d.suggested_category_id AND c.status='active' AND c.type=json_extract(d.extracted_fields_json,'$.draft.type') WHERE d.household_id=${h} AND (${id ?? null} IS NULL OR d.id=${id ?? null}) AND (${sourceType ?? null} IS NULL OR (d.source_type=${sourceType ?? null} AND d.source_hash=${hash ?? null})) AND EXISTS(SELECT 1 FROM households h JOIN household_members m ON m.household_id=h.id WHERE h.id=d.household_id AND h.status='active' AND m.identity_subject=${identity.subject} AND m.status='active') ORDER BY d.created_at DESC,d.id DESC LIMIT 50`,
     );
     await this.access.get(identity, h);
     return list;
@@ -165,7 +168,7 @@ export class ImportReviewService {
     const rows = await this.prisma.$queryRaw<
       { id: string; bankName: string }[]
     >(
-      Prisma.sql`SELECT a.id,a.bank_name AS bankName FROM accounts a WHERE a.household_id=${h} AND a.status='active' AND a.currency=${currency} AND a.card_last_four=${d.cardLastFour} AND a.bank_name IS NOT NULL AND EXISTS(SELECT 1 FROM households hh JOIN household_members m ON m.household_id=hh.id WHERE hh.id=a.household_id AND hh.status='active' AND m.identity_subject=${identity.subject} AND m.status='active')`,
+      sqltag`SELECT a.id,a.bank_name AS bankName FROM accounts a WHERE a.household_id=${h} AND a.status='active' AND a.currency=${currency} AND a.card_last_four=${d.cardLastFour} AND a.bank_name IS NOT NULL AND EXISTS(SELECT 1 FROM households hh JOIN household_members m ON m.household_id=hh.id WHERE hh.id=a.household_id AND hh.status='active' AND m.identity_subject=${identity.subject} AND m.status='active')`,
     );
     const normalize = (x: string) => x.normalize('NFKC').trim().toLowerCase();
     const matches = rows.filter(
@@ -193,7 +196,7 @@ export class ImportReviewService {
       (d.type === 'expense' || d.type === 'income')
     )
       possibleDuplicates = await this.prisma.$queryRaw(
-        Prisma.sql`SELECT t.id,t.transaction_date AS transactionDate,CAST(p.amount_minor AS TEXT) AS amountMinor,p.currency,t.merchant FROM transactions t JOIN posting_details p ON p.household_id=t.household_id AND p.transaction_id=t.id WHERE t.household_id=${h} AND t.status='posted' AND t.type=${d.type} AND p.amount_minor=CAST(${amountValue} AS INTEGER) AND p.currency=${currency} AND abs(julianday(t.transaction_date)-julianday(${d.date}))<=3 AND (${suggestion} IS NULL OR p.account_id=${suggestion}) AND EXISTS(SELECT 1 FROM households hh JOIN household_members m ON m.household_id=hh.id WHERE hh.id=t.household_id AND hh.status='active' AND m.identity_subject=${identity.subject} AND m.status='active') ORDER BY t.transaction_date DESC,t.id DESC LIMIT 20`,
+        sqltag`SELECT t.id,t.transaction_date AS transactionDate,CAST(p.amount_minor AS TEXT) AS amountMinor,p.currency,t.merchant FROM transactions t JOIN posting_details p ON p.household_id=t.household_id AND p.transaction_id=t.id WHERE t.household_id=${h} AND t.status='posted' AND t.type=${d.type} AND p.amount_minor=CAST(${amountValue} AS INTEGER) AND p.currency=${currency} AND abs(julianday(t.transaction_date)-julianday(${d.date}))<=3 AND (${suggestion} IS NULL OR p.account_id=${suggestion}) AND EXISTS(SELECT 1 FROM households hh JOIN household_members m ON m.household_id=hh.id WHERE hh.id=t.household_id AND hh.status='active' AND m.identity_subject=${identity.subject} AND m.status='active') ORDER BY t.transaction_date DESC,t.id DESC LIMIT 20`,
       );
     await this.access.get(identity, h);
     return {
@@ -445,7 +448,7 @@ export class ImportReviewService {
         i,
         h,
         'member',
-        this.hook(h, id, hash, lines, 'attach')(target!, '1'),
+        this.hook(h, id, hash, lines, 'attach')(target!, '1=1'),
       );
       return { transactionId: target };
     } catch (e) {
@@ -459,7 +462,7 @@ export class ImportReviewService {
       if (updated?.status === 'confirmed') throw conflict();
       if (b.mode === 'attach') {
         const targetRows = await this.prisma.$queryRaw<{ id: string }[]>(
-          Prisma.sql`SELECT t.id FROM transactions t WHERE t.household_id=${h} AND t.id=${target} AND t.status='posted' AND t.type='expense' AND EXISTS(SELECT 1 FROM households hh JOIN household_members m ON m.household_id=hh.id WHERE hh.id=t.household_id AND hh.status='active' AND m.identity_subject=${i.subject} AND m.status='active')`,
+          sqltag`SELECT t.id FROM transactions t WHERE t.household_id=${h} AND t.id=${target} AND t.status='posted' AND t.type='expense' AND EXISTS(SELECT 1 FROM households hh JOIN household_members m ON m.household_id=hh.id WHERE hh.id=t.household_id AND hh.status='active' AND m.identity_subject=${i.subject} AND m.status='active')`,
         );
         await this.access.get(i, h);
         if (!targetRows.length) throw conflict();

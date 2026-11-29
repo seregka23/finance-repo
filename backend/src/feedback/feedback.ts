@@ -74,7 +74,7 @@ export class FeedbackService {
       network = `feedback:ip:${await digest(ip)}`,
       global = 'feedback:global';
     const sql = (guard: string) =>
-      `INSERT INTO auth_throttles(key,window_start,attempts) SELECT ?,?,1 WHERE ${guard} ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN window_start<=? THEN 1 ELSE MIN(attempts+1,?) END,window_start=CASE WHEN window_start<=? THEN ? ELSE window_start END`;
+      `INSERT INTO auth_throttles(key,window_start,attempts) SELECT ?,?,1 WHERE ${guard} ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN auth_throttles.window_start<=? THEN 1 ELSE MIN(auth_throttles.attempts+1,?) END,window_start=CASE WHEN auth_throttles.window_start<=? THEN ? ELSE auth_throttles.window_start END`;
     const update = (
       key: string,
       max: number,

@@ -3,7 +3,10 @@ import { DATABASE } from '../database/database.tokens.js';
 import type { Database } from '../database/database.types.js';
 import { validateRequest } from '../validation/request-dto.js';
 import { CredentialsDto } from './auth.dto.js';
-import { PrismaService } from '../database/prisma.service.js';
+import {
+  PRISMA_CLIENT,
+  type DatabasePrismaClient,
+} from '../database/prisma-client.js';
 import type { Identity } from './auth.types.js';
 import {
   apiError,
@@ -45,7 +48,7 @@ interface UserRow {
 export class AuthService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
-    private readonly prisma: PrismaService,
+    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
   ) {}
   async verify(token: string): Promise<Identity> {
     if (!/^[a-f0-9]{64}$/.test(token)) throw unauthenticated();
@@ -76,7 +79,7 @@ export class AuthService {
       const update = (key: string) =>
         this.db
           .prepare(
-            'INSERT INTO auth_throttles (key, window_start, attempts) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN window_start<=? THEN 1 ELSE attempts+1 END, window_start=CASE WHEN window_start<=? THEN ? ELSE window_start END',
+            'INSERT INTO auth_throttles (key, window_start, attempts) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN auth_throttles.window_start<=? THEN 1 ELSE auth_throttles.attempts+1 END, window_start=CASE WHEN auth_throttles.window_start<=? THEN ? ELSE auth_throttles.window_start END',
           )
           .bind(key, now, now - 900, now - 900, now);
       const results = await this.db.batch([

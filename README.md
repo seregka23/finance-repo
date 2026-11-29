@@ -319,6 +319,10 @@ D1 batches. Existing SQL migrations and financial precision rules are preserved.
 See [Prisma setup and boundaries](docs/database/prisma.md) and the
 [acceptance record](docs/verification/prisma.md).
 
+The separate [Supabase PostgreSQL configuration](docs/database/supabase.md)
+includes local verification, Cloudflare Hyperdrive setup, and a D1 snapshot
+copy procedure.
+
 ```sh
 npm run verify:prisma
 ```

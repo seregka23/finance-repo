@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   Injectable,
+  Inject,
   NotFoundException,
   Param,
   Post,
@@ -15,7 +16,10 @@ import {
 import type { Request } from 'express';
 import { validateRequest } from './validation/request-dto.js';
 import { ProbeDto } from './validation/probe.dto.js';
-import { PrismaService } from './database/prisma.service.js';
+import {
+  PRISMA_CLIENT,
+  type DatabasePrismaClient,
+} from './database/prisma-client.js';
 
 interface Probe {
   id: string;
@@ -24,7 +28,9 @@ interface Probe {
 
 @Injectable()
 export class InfrastructureProbeService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
+  ) {}
 
   async create(value: string): Promise<Probe> {
     const probe = { id: crypto.randomUUID(), value };

@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Identity } from '../auth/auth.types.js';
 import type { Database } from '../database/database.types.js';
-import { PrismaService } from '../database/prisma.service.js';
+import {
+  PRISMA_CLIENT,
+  type DatabasePrismaClient,
+} from '../database/prisma-client.js';
 import { DATABASE } from '../database/database.tokens.js';
 import { HouseholdAccessService } from './household-access.service.js';
 import {
@@ -25,7 +28,7 @@ export class HouseholdsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly access: HouseholdAccessService,
-    private readonly prisma: PrismaService,
+    @Inject(PRISMA_CLIENT) private readonly prisma: DatabasePrismaClient,
   ) {}
   async session(identity: Identity) {
     try {

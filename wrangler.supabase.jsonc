@@ -1,0 +1,31 @@
+// Local Supabase/Postgres rehearsal. Use a separate Hyperdrive binding and
+// environment configuration for a hosted rollout.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "finance-repo-supabase",
+  "main": "backend/dist/worker-postgres.js",
+  "compatibility_date": "2026-11-16",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "enable_nodejs_http_server_modules"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "APP_ENVIRONMENT": "local",
+    "INFRASTRUCTURE_PROBE_ENABLED": "true"
+  },
+  "alias": {
+    "@nestjs/microservices": "./backend/cloudflare/missing-optional-package.mjs",
+    "@nestjs/microservices/microservices-module.js": "./backend/cloudflare/missing-optional-package.mjs",
+    "@nestjs/websockets/socket-module.js": "./backend/cloudflare/missing-optional-package.mjs"
+  },
+  "assets": {
+    "directory": "frontend/dist/frontend/browser",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  }
+}

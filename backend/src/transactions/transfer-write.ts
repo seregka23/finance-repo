@@ -16,7 +16,7 @@ export class TransferWrite {
   private stmt(sql: string, ...values: Bind[]) {
     return this.db.prepare(sql).bind(...values);
   }
-  private check(gate = '1') {
+  private check(gate = '1=1') {
     return this.stmt(
       `INSERT INTO posting_write_checks(changed) SELECT changes() WHERE ${gate}`,
     );
@@ -318,7 +318,7 @@ export class TransferWrite {
       if (input.fee) {
         s.push(
           this.stmt(
-            `UPDATE transactions SET transaction_date=?,category_id=?,version=version+CASE WHEN transaction_date IS NOT ? OR category_id IS NOT ? OR EXISTS(SELECT 1 FROM posting_details p WHERE p.household_id=transactions.household_id AND p.transaction_id=transactions.id AND (p.account_id IS NOT ? OR p.amount_minor IS NOT CAST(? AS INTEGER) OR p.currency IS NOT ? OR p.rsd_equivalent_minor IS NOT CAST(? AS INTEGER) OR p.exchange_rate IS NOT ? OR p.exchange_rate_source IS NOT ?)) THEN 1 ELSE 0 END,updated_at=? WHERE household_id=? AND id=${oldFee}`,
+            `UPDATE transactions SET transaction_date=?,category_id=?,version=version+CASE WHEN transaction_date IS DISTINCT FROM ? OR category_id IS DISTINCT FROM ? OR EXISTS(SELECT 1 FROM posting_details p WHERE p.household_id=transactions.household_id AND p.transaction_id=transactions.id AND (p.account_id IS DISTINCT FROM ? OR p.amount_minor IS DISTINCT FROM CAST(? AS INTEGER) OR p.currency IS DISTINCT FROM ? OR p.rsd_equivalent_minor IS DISTINCT FROM CAST(? AS INTEGER) OR p.exchange_rate IS DISTINCT FROM ? OR p.exchange_rate_source IS DISTINCT FROM ?)) THEN 1 ELSE 0 END,updated_at=? WHERE household_id=? AND id=${oldFee}`,
             input.transactionDate,
             input.fee.categoryId,
             input.transactionDate,

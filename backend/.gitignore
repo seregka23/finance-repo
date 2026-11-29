@@ -19,3 +19,5 @@
 
 # Prisma client is regenerated during build
 /src/generated/prisma/
+/src/generated/postgres/
+/prisma/.postgres-*/

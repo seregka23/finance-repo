@@ -9,7 +9,11 @@ import { HouseholdGuard } from './households/household.guard.js';
 import { HouseholdsController } from './households/households.controller.js';
 import { HouseholdsService } from './households/households.service.js';
 import { AppModule } from './app.module.js';
-import { PrismaService } from './database/prisma.service.js';
+import type { Database } from './database/database.types.js';
+import {
+  PRISMA_CLIENT,
+  type DatabasePrismaClient,
+} from './database/prisma-client.js';
 import {
   CategoriesController,
   CategoryService,
@@ -58,11 +62,12 @@ import { DATABASE, HealthController } from './health.controller.js';
 })
 export class WorkerModule {
   static register(
-    database: D1Database,
+    database: Database,
     probeEnabled = false,
     extractionKey: string | null = null,
     decisionConfig: CategoryDecisionConfig = {},
     feedbackToken: string | null = null,
+    prisma: DatabasePrismaClient,
   ): DynamicModule {
     return {
       module: WorkerModule,
@@ -83,7 +88,7 @@ export class WorkerModule {
       ],
       providers: [
         { provide: DATABASE, useValue: database },
-        PrismaService,
+        { provide: PRISMA_CLIENT, useValue: prisma },
         AuthService,
         HouseholdAccessService,
         HouseholdsService,
