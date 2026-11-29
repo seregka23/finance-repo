@@ -83,8 +83,9 @@ The connection URL fallback is enabled for the local environment.
 Applying the PostgreSQL schema creates an empty database. Existing D1 data
 requires a separate, rehearsed copy. Use a consistent D1 snapshot taken while
 writes are paused. Export D1 with its schema and data, then materialize the
-trusted SQL export as a local SQLite database in a private directory. The
-snapshot contains password hashes, session digests, and financial records.
+trusted SQL export as a local SQLite database in a private directory outside
+the repository. The snapshot contains password hashes, session digests, and
+financial records.
 
 ```sh
 umask 077

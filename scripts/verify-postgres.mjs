@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -37,6 +37,10 @@ const { port } = probe.address();
 await new Promise((resolve) => probe.close(resolve));
 const origin = `http://127.0.0.1:${port}`;
 const temporary = await mkdtemp(join(tmpdir(), "finance-postgres-verify-"));
+const copiedUser = {
+  email: "copied-user@example.invalid",
+  password: "D1-fixture-password-2026!",
+};
 
 let worker;
 let runtimeRole;
@@ -180,6 +184,15 @@ async function verify() {
     return data;
   }
   await request("/api/health", 200);
+  await request("/api/v1/auth/login", 200, {
+    body: copiedUser,
+    authenticated: false,
+  });
+  const copied = await request("/api/v1/households/copy-household", 200);
+  assert.equal(copied.name, "D1 fixture");
+  console.log(
+    "Verified copied user can sign in and access the copied household",
+  );
   await request("/api/v1/auth/register", 201, {
     body: credentials,
     authenticated: false,
@@ -188,6 +201,7 @@ async function verify() {
     body: credentials,
     authenticated: false,
   });
+  await request("/api/v1/households/copy-household", 404);
   const household = await request("/api/v1/households", 201, {
     body: { name: "Rehearsal" },
   });
@@ -423,11 +437,26 @@ async function verifyD1Copy() {
     sqlite.exec(`
       INSERT INTO households(id, name, created_at, updated_at)
         VALUES ('copy-household', 'D1 fixture', 'now', 'now');
+      INSERT INTO household_members(id, household_id, identity_subject, email, role, status, created_at, updated_at)
+        VALUES ('copy-member', 'copy-household', 'user:copy-user', 'copied-user@example.invalid', 'owner', 'active', 'now', 'now');
       INSERT INTO accounts(id, household_id, name, type, currency, designation, created_at, updated_at)
         VALUES ('copy-account', 'copy-household', 'Cash', 'cash', 'RSD', 'personal', 'now', 'now');
       INSERT INTO account_movements(id, household_id, account_id, type, movement_date, amount_minor, currency, created_at)
         VALUES ('copy-opening', 'copy-household', 'copy-account', 'opening_balance', '2026-01-01', 9007199254740991, 'RSD', 'now');
     `);
+    const salt = randomBytes(16);
+    const hash = scryptSync(copiedUser.password, salt, 32, {
+      N: 16384,
+      r: 8,
+      p: 5,
+      maxmem: 33554432,
+    });
+    sqlite
+      .prepare(
+        `INSERT INTO auth_users (id, email, password_algorithm, password_salt, password_hash, created_at)
+                    VALUES ('copy-user', ?, 'scrypt-16384-8-5-v1', ?, ?, 100)`,
+      )
+      .run(copiedUser.email, salt.toString("hex"), hash.toString("hex"));
   } finally {
     sqlite.close();
   }
