@@ -1,7 +1,7 @@
 name = "frontend"
 description = "Implements Angular frontend features, user interfaces, and client-side behavior."
 
-model = "gpt-6.2-sol"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 
 developer_instructions = """
