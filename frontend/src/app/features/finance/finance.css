@@ -2,7 +2,17 @@
   display: block;
 }
 .panel {
+  --mat-card-outlined-container-shape: 14px;
+  --mat-card-outlined-outline-color: var(--line);
   margin-bottom: 16px;
+  min-width: 0;
+}
+.balance-panel {
+  --mat-card-outlined-container-color: var(--mat-sys-primary-container);
+}
+.card-action {
+  align-self: flex-start;
+  margin-top: 16px;
 }
 .balance-grid,
 .flow-grid {
@@ -21,6 +31,11 @@
 }
 .balance-grid p {
   margin: 4px 0;
+}
+.balance-grid > div,
+.flow-grid strong,
+.summary-row {
+  font-variant-numeric: tabular-nums;
 }
 .flow-grid strong {
   display: block;
@@ -54,29 +69,56 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.activity-row > strong {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .breakdown-row strong {
   white-space: nowrap;
 }
 .filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: start;
   gap: 12px;
+  margin: 0;
 }
-.filters label,
-.filter-field {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
+.filters mat-form-field {
+  flex: 1 1 160px;
+  min-width: min(100%, 160px);
 }
-.filters input,
-.filters select {
-  max-width: 100%;
+/* Restore the native picker affordance for the month field. */
+#report-month::-webkit-calendar-picker-indicator {
+  display: block;
 }
 .filter-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+  min-height: 52px;
+}
+.filter-status {
+  flex-basis: 100%;
+}
+#chooser-title:focus-visible {
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+.chooser {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+.chooser > * {
+  height: auto;
+  min-height: 36px;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: center;
+  white-space: normal;
+}
+.chooser-status {
+  margin-top: 12px;
 }
 .summary-row {
   display: flex;
@@ -94,6 +136,9 @@
   gap: 16px;
 }
 @media (max-width: 680px) {
+  .chooser {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .report-grid {
     grid-template-columns: 1fr;
     gap: 0;

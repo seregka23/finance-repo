@@ -97,3 +97,24 @@ and release. It checks exact ledger amounts, dates, and currency display at
 1440 px and 320 px and scans the affected controls with axe. To run those
 checks alone after building the app, use
 `node scripts/verify-navigation.mjs --accounts-reserves`.
+
+## Dashboard and Reports
+
+[Issue #77](https://github.com/seregka23/finance-repo/issues/77) applies outlined
+Material cards to the existing balance, cash-flow, activity, and breakdown
+layouts. Reports use outlined fields around the native month and category
+controls and the merchant input. The month value stays in `YYYY-MM` form,
+and clearing category and merchant filters keeps the selected month.
+
+The Dashboard transaction chooser uses a Material dialog with title focus,
+keyboard containment, Escape dismissal, and focus restoration. Its manual,
+SMS, and image entry links retain their routes and query parameters.
+
+The production build measures 451.63 kB raw and 111.27 kB estimated transfer
+initially. The named finance lazy chunk measures 29.31 kB raw and 6.74 kB
+estimated transfer.
+
+The browser verifier compares the displayed balances, totals, and category
+breakdowns with the Worker and D1 fixtures. It exercises month changes,
+category and merchant filters, localized activity dates, and the loading,
+empty, and retry states.

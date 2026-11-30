@@ -1,4 +1,8 @@
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MATERIAL_ANIMATIONS } from '@angular/material/core';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
 import { Api } from './api';
 import { Workspace, WorkspaceData } from './workspace';
 import { ResultsState } from '../shared/ui/results-state';
@@ -92,6 +96,7 @@ describe('financial navigation and transaction chooser', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
         { provide: ActivatedRoute, useValue: { snapshot: { data: { page: 'Dashboard' } } } },
       ],
     });
@@ -132,41 +137,26 @@ describe('financial navigation and transaction chooser', () => {
         ) as never,
     );
     const fixture = TestBed.createComponent(Finance);
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
-    const element = fixture.nativeElement as HTMLElement;
-    const button = Array.from(element.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Add transaction'),
-    )!;
-    const dialog = element.querySelector('dialog')!;
-    const show = vi.fn(() => dialog.setAttribute('open', ''));
-    dialog.showModal = show;
-    dialog.close = () => {
-      dialog.removeAttribute('open');
-      dialog.dispatchEvent(new Event('close'));
-    };
-    document.body.appendChild(element);
-    button.focus();
-    button.click();
-    button.click();
-    expect(show).toHaveBeenCalledOnce();
-    await fixture.whenStable();
-    const disabled = Array.from(dialog.querySelectorAll('button:disabled'));
-    expect(disabled.map((button) => button.textContent?.trim())).toEqual(['Enter manually']);
-    expect(dialog.textContent).toContain('Add an active account');
-    const links = Array.from(dialog.querySelectorAll('a[href]'));
-    expect(links.map((link) => link.getAttribute('href'))).toContain(
-      '/transactions/import?source=sms',
-    );
-    expect(links.map((link) => link.getAttribute('href'))).toContain(
+    const page = TestbedHarnessEnvironment.loader(fixture);
+    const overlays = TestbedHarnessEnvironment.documentRootLoader(fixture);
+    const opener = await page.getHarness(MatButtonHarness.with({ text: 'Add transaction' }));
+    await opener.click();
+    await opener.click();
+    const dialogs = await overlays.getAllHarnesses(MatDialogHarness);
+    expect(dialogs).toHaveLength(1);
+    const dialog = dialogs[0];
+    const manual = await dialog.getHarness(MatButtonHarness.with({ text: 'Enter manually' }));
+    expect(await manual.isDisabled()).toBe(true);
+    expect(await dialog.getContentText()).toContain('Add an active account');
+    const sms = await dialog.getHarness(MatButtonHarness.with({ text: 'Paste SMS' }));
+    const image = await dialog.getHarness(MatButtonHarness.with({ text: 'Upload image' }));
+    expect(await (await sms.host()).getAttribute('href')).toBe('/transactions/import?source=sms');
+    expect(await (await image.host()).getAttribute('href')).toBe(
       '/transactions/import?source=screenshot',
     );
-    Array.from(dialog.querySelectorAll('button'))
-      .find((b) => b.textContent?.includes('Close'))!
-      .click();
-    expect(document.activeElement).toBe(button);
-    fixture.destroy();
-    element.remove();
+    await (await dialog.getHarness(MatButtonHarness.with({ text: 'Close' }))).click();
+    expect(await overlays.hasHarness(MatDialogHarness)).toBe(false);
+    expect(await (await opener.host()).isFocused()).toBe(true);
   });
 });
