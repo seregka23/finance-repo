@@ -47,7 +47,7 @@
   @if (loadError()) {
     <div class="alert" role="alert">
       {{ i18n.t(loadError()) }}
-      <button class="textbtn" type="button" (click)="retry()">{{ i18n.t('Retry') }}</button>
+      <button matButton type="button" (click)="retry()">{{ i18n.t('Retry') }}</button>
     </div>
   }
   @if (success()) {
@@ -56,7 +56,7 @@
   @if (categoryError()) {
     <div class="alert" role="status">
       {{ i18n.t('Budget categories are unavailable.') }}
-      <button class="textbtn" type="button" (click)="retryCategories()">
+      <button matButton type="button" (click)="retryCategories()">
         {{ i18n.t('Retry') }}
       </button>
     </div>

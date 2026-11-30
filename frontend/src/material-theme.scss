@@ -69,3 +69,8 @@ $font: ('Instrument Sans', Inter, system-ui, sans-serif);
     )
   );
 }
+
+input:is([type='date'], [type='month'])::-webkit-calendar-picker-indicator {
+  display: block;
+  flex: none;
+}

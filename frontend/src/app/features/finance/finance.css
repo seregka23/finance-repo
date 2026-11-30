@@ -88,9 +88,6 @@
   min-width: min(100%, 160px);
 }
 /* Restore the native picker affordance for the month field. */
-#report-month::-webkit-calendar-picker-indicator {
-  display: block;
-}
 .filter-actions {
   display: flex;
   flex-wrap: wrap;
@@ -106,8 +103,10 @@
   border-radius: 8px;
 }
 .chooser {
+  display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-bottom: 0;
+  gap: 8px;
+  margin: 16px 0 0;
 }
 .chooser > * {
   height: auto;

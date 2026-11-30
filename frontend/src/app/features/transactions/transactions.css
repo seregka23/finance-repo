@@ -166,10 +166,6 @@
 .transaction-dialog-content input[type='date'] {
   text-align: start;
 }
-input[type='date']::-webkit-calendar-picker-indicator {
-  display: block;
-  flex: none;
-}
 .transaction-dialog-content input[type='date']::-webkit-date-and-time-value {
   min-width: 0;
   min-height: 1.35em;
