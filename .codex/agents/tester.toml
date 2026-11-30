@@ -1,7 +1,7 @@
 name = "tester"
 description = "Validates assigned scenarios and adds meaningful tests when requested."
 
-model = "gpt-6-luna"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 
 developer_instructions = """
