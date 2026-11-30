@@ -2,17 +2,25 @@ import {
   afterNextRender,
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
   Injector,
   signal,
+  TemplateRef,
   untracked,
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { MatButton } from '@angular/material/button';
+import { ErrorStateMatcher } from '@angular/material/core';
+import { MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { filter, map, merge, takeUntil } from 'rxjs';
 import { Api, ApiError, Members } from '../../core/api';
 import { Localization } from '../../core/i18n/localization';
 import { Workspace } from '../../core/workspace';
@@ -21,8 +29,7 @@ import { Account } from '../accounts/account.model';
 import { CategoriesService, Category } from '../categories/categories.service';
 import { Reserve, ReservesService } from '../reserves/reserves.service';
 import { NgTemplateOutlet } from '@angular/common';
-import { containDialogFocus, openCreationDialog } from '../../shared/ui/creation-dialog';
-import { FieldValidation, type FieldIssue } from '../../shared/ui/field-validation';
+import { type FieldIssue } from '../../shared/ui/field-validation';
 import { decimalToMinor, formatMinor } from '../../shared/formatters/formatters';
 
 type Kind = 'expense' | 'income' | 'transfer' | 'refund' | 'fee';
@@ -63,7 +70,15 @@ interface Page {
   nextCursor: string | null;
 }
 @Component({
-  imports: [ReactiveFormsModule, RouterLink, NgTemplateOutlet, FieldValidation],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    NgTemplateOutlet,
+    MatButton,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInput,
+  ],
   templateUrl: './transactions.html',
   styleUrl: './transactions.css',
 })
@@ -76,14 +91,17 @@ export class Transactions {
   private readonly workspace = inject(Workspace);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('creationDialog');
+  private readonly dialogs = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly creationDialog = viewChild.required<TemplateRef<unknown>>('creationDialog');
+  private readonly pageHeading = viewChild.required<ElementRef<HTMLElement>>('pageHeading');
+  private readonly addButton = viewChild('addButton', { read: ElementRef<HTMLButtonElement> });
+  private dialogRef: MatDialogRef<unknown> | null = null;
   private readonly injector = inject(Injector);
   private discardOpener: HTMLElement | null = null;
   protected readonly discardPrompt = signal(false);
   protected readonly optionalOpen = signal(false);
   protected readonly fieldIssue = signal<FieldIssue | null>(null);
-  protected readonly containFocus = containDialogFocus;
-  private opener: HTMLElement | null = null;
   private operation = 0;
   private pendingCreate = this.route.snapshot.queryParamMap.has('create');
   private readonly fb = inject(FormBuilder);
@@ -152,9 +170,20 @@ export class Transactions {
     reserveId: '',
     reserveAmount: '',
   });
-  protected readonly formValue = toSignal(this.form.valueChanges, {
-    initialValue: this.form.getRawValue(),
-  });
+  protected readonly formValue = toSignal(
+    this.form.valueChanges.pipe(map(() => this.form.getRawValue())),
+    {
+      initialValue: this.form.getRawValue(),
+    },
+  );
+  protected readonly fieldErrorMatcher: ErrorStateMatcher = {
+    isErrorState: (control) => {
+      const issue = this.fieldIssue();
+      return (
+        !!issue && !!control && control === this.form.get(issue.field.slice('transaction-'.length))
+      );
+    },
+  };
   private readonly appliedFilters = signal<Record<string, string>>({});
   private readonly filterValues = toSignal(this.filters.valueChanges, {
     initialValue: this.filters.getRawValue(),
@@ -198,6 +227,7 @@ export class Transactions {
   private lastPayload = '';
   private key = '';
   constructor() {
+    this.destroyRef.onDestroy(() => this.dialogRef?.close());
     effect((onCleanup) => {
       const id = this.api.selectedId();
       const g = ++this.generation;
@@ -276,13 +306,16 @@ export class Transactions {
       await this.load(false, false);
       if (this.current(id, g) && this.pendingCreate) {
         this.pendingCreate = false;
-        void this.router.navigate([], {
+        await this.router.navigate([], {
           relativeTo: this.route,
           queryParams: { create: null },
           queryParamsHandling: 'merge',
           replaceUrl: true,
         });
-        if (this.active().length) this.create();
+        // Let the shell finish its navigation focus before opening the dialog.
+        setTimeout(() => {
+          if (this.current(id, g)) this.create();
+        });
       }
     } catch (e) {
       if (this.current(id, g)) {
@@ -378,7 +411,10 @@ export class Transactions {
         `${this.base(id)}/export${params.size ? '?' + params : ''}`,
       );
       if (!this.current(id, g)) return;
-      if (blob.type.split(';')[0].trim().toLowerCase() !== 'text/csv') { this.exportError.set('The export response was not a CSV file. Please try again.'); return; }
+      if (blob.type.split(';')[0].trim().toLowerCase() !== 'text/csv') {
+        this.exportError.set('The export response was not a CSV file. Please try again.');
+        return;
+      }
       const url = URL.createObjectURL(blob);
       try {
         const link = document.createElement('a');
@@ -456,10 +492,10 @@ export class Transactions {
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.detail h2')?.focus());
   }
   protected create(event?: Event) {
-    if (this.busy() || this.editing() || !this.active().length) return;
+    if (this.busy() || this.editing() || this.dialogRef || !this.active().length) return;
     this.optionalOpen.set(false);
     this.revisedAllocation.set(null);
-    this.opener = (event?.currentTarget as HTMLElement | null) ?? null;
+    const opener = event?.currentTarget as HTMLButtonElement | undefined;
     this.detailGeneration++;
     this.selected.set(null);
     this.review.set(null);
@@ -474,7 +510,7 @@ export class Transactions {
     } catch {}
     const account = this.active().find((a) => a.id === saved) ?? this.active()[0];
     this.form.reset({
-      type: 'expense',
+      type: { value: 'expense', disabled: false },
       transactionDate: this.today(),
       accountId: account.id,
       categoryId: '',
@@ -491,11 +527,36 @@ export class Transactions {
       feeCategoryId: '',
       feeRate: '',
       feeRateSource: '',
-      purchaseTransactionId: '',
+      purchaseTransactionId: { value: '', disabled: false },
       reserveId: '',
       reserveAmount: '',
     });
-    openCreationDialog(this.dialog()?.nativeElement);
+    const ref = this.dialogs.open(this.creationDialog(), {
+      width: '540px',
+      maxWidth: 'calc(100vw - 32px)',
+      ariaModal: true,
+      autoFocus: 'first-heading',
+      disableClose: true,
+      restoreFocus: false,
+      closeOnNavigation: false,
+    });
+    this.dialogRef = ref;
+    merge(
+      ref.backdropClick(),
+      ref.keydownEvents().pipe(filter((key) => key.key === 'Escape' && !key.defaultPrevented)),
+    )
+      .pipe(takeUntil(ref.afterClosed()))
+      .subscribe((dismissal) => this.cancelCreate(dismissal));
+    ref.afterClosed().subscribe(() => {
+      this.dialogRef = null;
+      if (this.destroyRef.destroyed) return;
+      const addButton = this.addButton()?.nativeElement;
+      const fallback =
+        addButton?.isConnected && !addButton.disabled
+          ? addButton
+          : this.pageHeading().nativeElement;
+      (opener?.isConnected && !opener.disabled ? opener : fallback).focus();
+    });
   }
   protected cancelCreate(event?: Event, force = false): void {
     event?.preventDefault();
@@ -508,14 +569,9 @@ export class Transactions {
     if (!force && this.form.dirty) {
       this.discardOpener = document.activeElement as HTMLElement | null;
       this.discardPrompt.set(true);
-      afterNextRender(
-        () => {
-          this.dialog()
-            ?.nativeElement.querySelector<HTMLElement>('#keep-transaction-draft')
-            ?.focus();
-        },
-        { injector: this.injector },
-      );
+      afterNextRender(() => document.getElementById('keep-transaction-draft')?.focus(), {
+        injector: this.injector,
+      });
       return;
     }
     this.discardPrompt.set(false);
@@ -526,16 +582,8 @@ export class Transactions {
     this.revisedAllocation.set(null);
     this.busy.set(false);
     this.editing.set(false);
-    this.dialog()?.nativeElement.close();
+    if (this.dialogRef?.getState() === MatDialogState.OPEN) this.dialogRef.close();
     this.error.set('');
-    const opener = this.opener;
-    this.opener = null;
-    requestAnimationFrame(() => {
-      const fallback = document.querySelector<HTMLElement>(
-        '.pagehead button:not(:disabled), .pagehead h1',
-      );
-      (opener?.isConnected ? opener : fallback)?.focus();
-    });
   }
   protected keepEditing() {
     this.discardPrompt.set(false);
@@ -543,12 +591,10 @@ export class Transactions {
     this.discardOpener = null;
     afterNextRender(
       () => {
-        const dialog = this.dialog()?.nativeElement;
-        if (dialog?.open && !this.discardPrompt()) {
-          (dialog.contains(opener) && opener instanceof HTMLElement
-            ? opener
-            : dialog.querySelector<HTMLElement>('[autofocus]')
-          )?.focus();
+        const heading = document.getElementById('create-transaction-heading');
+        if (heading && !this.discardPrompt()) {
+          const dialog = heading.closest('[role="dialog"]');
+          (dialog?.contains(opener) ? opener : heading)?.focus();
         }
       },
       { injector: this.injector },
@@ -599,7 +645,7 @@ export class Transactions {
     this.review.set(null);
     this.editing.set(true);
     this.form.reset({
-      type: row.type,
+      type: { value: row.type, disabled: true },
       transactionDate: row.transactionDate,
       accountId: row.accountId ?? '',
       categoryId: row.categoryId ?? '',
@@ -616,7 +662,7 @@ export class Transactions {
       feeCategoryId: row.fee?.categoryId ?? '',
       feeRate: row.fee?.exchangeRate ?? '',
       feeRateSource: row.fee?.exchangeRateSource ?? '',
-      purchaseTransactionId: row.purchaseTransactionId ?? '',
+      purchaseTransactionId: { value: row.purchaseTransactionId ?? '', disabled: true },
       reserveId: row.reserveFunding?.reserveId ?? '',
       reserveAmount: this.minorToDecimal(row.reserveFunding?.amountMinor),
     });
@@ -671,6 +717,9 @@ export class Transactions {
   protected resetMatchingDestination() {
     const { fromAccountId, toAccountId } = this.form.controls;
     if (fromAccountId.value === toAccountId.value) toAccountId.setValue('');
+  }
+  protected hasFieldIssue(field: string): boolean {
+    return this.fieldIssue()?.field === 'transaction-' + field;
   }
   private invalid(field: keyof Transactions['form']['controls'], message: string): void {
     if (!this.selected() && ['reserveId', 'reserveAmount', 'merchant', 'note'].includes(field)) {
@@ -864,8 +913,11 @@ export class Transactions {
         this.form.controls.type.value === v.type
       ) {
         this.revisedAllocation.set(e.availableReserveMinor);
-        if (this.dialog()?.nativeElement.open) {
-          this.invalid('reserveAmount', 'The reserve balance changed. Review the available amount.');
+        if (this.dialogRef?.getState() === MatDialogState.OPEN) {
+          this.invalid(
+            'reserveAmount',
+            'The reserve balance changed. Review the available amount.',
+          );
         } else {
           this.error.set('The reserve balance changed. Review the available amount.');
         }

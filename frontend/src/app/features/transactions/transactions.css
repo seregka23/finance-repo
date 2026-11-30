@@ -4,14 +4,7 @@
   grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
   gap: 12px;
   margin: 16px 0;
-  align-items: end;
-}
-.filters label,
-.entry-form label {
-  display: grid;
-  gap: 4px;
-  font-weight: 650;
-  font-size: 12px;
+  align-items: start;
 }
 .transaction-row {
   display: flex;
@@ -26,15 +19,15 @@
   text-align: right;
 }
 .row-link {
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--pine);
-  font: inherit;
-  font-weight: 700;
+  --mat-button-text-label-text-weight: 700;
+  height: auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
   text-decoration: underline;
-  text-align: left;
-  cursor: pointer;
+  text-underline-offset: 3px;
+  text-align: start;
 }
 .detail {
   margin-top: 16px;
@@ -55,10 +48,9 @@
   flex-wrap: wrap;
   margin-top: 12px;
 }
-.filters label,
-.entry-form label,
-.filters .field,
-.entry-form .field,
+.filters mat-form-field,
+.entry-form mat-form-field,
+.entry-field,
 .transaction-row > div,
 .transaction-row strong {
   min-width: 0;
@@ -87,7 +79,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.reserve-field {
+.entry-field {
   display: grid;
   gap: 4px;
 }
@@ -102,7 +94,7 @@
 .filters {
   display: grid;
   grid-template-columns: minmax(0, 420px) auto auto;
-  align-items: end;
+  align-items: center;
   justify-content: start;
   gap: 8px;
 }
@@ -121,17 +113,20 @@
   .journal-search {
     grid-column: 1 / -1;
   }
-}
-.filter-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  .filter-toggle,
+  .filter-apply {
+    height: auto;
+    min-height: 36px;
+    padding: 6px 12px;
+  }
 }
 .filter-toggle[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
-.filter-toggle svg {
-  flex: none;
+.filter-toggle svg,
+.transaction-optional-toggle svg {
+  vertical-align: middle;
+  margin-inline-start: 4px;
 }
 .advanced-filters[hidden] {
   display: none;
@@ -156,89 +151,73 @@
   list-style: none;
 }
 
-.transaction-creation {
-  --control-border: #7c89a7;
+#create-transaction-heading:focus-visible {
+  outline-offset: -4px;
+  border-radius: 8px;
 }
-.transaction-creation .dialogbody {
-  padding: clamp(16px, 4vw, 21px);
-}
-.transaction-creation h2[autofocus]:focus {
-  outline: none;
-}
-.transaction-creation .entry-form,
+.transaction-dialog-content .entry-form,
 .transaction-optional-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.transaction-creation .entry-form {
-  margin: 16px 0 0;
+.transaction-dialog-content .entry-form {
+  margin: 0;
+  padding-block-start: 8px;
 }
-.transaction-creation .field {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 44px;
-  font-family: inherit;
-  font-size: 16px;
-  font-weight: 400;
-  line-height: 1.35;
-}
-.transaction-creation .field:not([aria-invalid='true']),
-.transaction-creation .btn:not(.primary) {
-  border-color: var(--control-border);
-}
-.transaction-creation input[type='date'] {
+.transaction-dialog-content input[type='date'] {
   text-align: start;
 }
-.transaction-creation input[type='date']::-webkit-date-and-time-value {
+input[type='date']::-webkit-calendar-picker-indicator {
+  display: block;
+  flex: none;
+}
+.transaction-dialog-content input[type='date']::-webkit-date-and-time-value {
   min-width: 0;
   min-height: 1.35em;
   margin: 0;
   text-align: start;
 }
-.transaction-creation textarea {
+.entry-form textarea {
   resize: vertical;
 }
-.transaction-creation .btn,
-.transaction-creation .textbtn {
-  min-width: 44px;
-  min-height: 44px;
-}
 .transaction-optional,
-.transaction-form-actions {
+.entry-form .alert,
+.entry-form .notice {
   grid-column: 1 / -1;
 }
 .transaction-optional-toggle {
   width: 100%;
-  justify-content: space-between;
-  text-align: start;
-}
-.transaction-optional-toggle svg {
-  flex: none;
 }
 .transaction-optional-toggle[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
 .transaction-optional-fields:not([hidden]) {
   display: grid;
-  align-items: end;
+  align-items: start;
   gap: 12px;
   padding-top: 12px;
 }
 .transaction-form-actions {
+  border-top-color: var(--line);
+}
+.transaction-dialog-buttons:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  justify-content: end;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+  gap: 6px 8px;
+}
+.transaction-dialog-buttons button {
+  max-width: 100%;
+  min-height: 36px;
+  height: auto;
+  padding-block: 6px;
+  white-space: normal;
+}
+.transaction-dialog-buttons button + button {
+  margin-inline-start: 0;
 }
 @media (max-width: 520px) {
-  .transaction-creation .entry-form,
+  .transaction-dialog-content .entry-form,
   .transaction-optional-fields {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .transaction-form-actions .btn {
-    flex: 1 1 108px;
   }
 }
