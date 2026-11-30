@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
 import type { Request, Response } from 'express';
+import { logBackendError, traceIdFromResponse } from '../request-logging.js';
 
 @Catch()
 @Injectable()
@@ -15,15 +16,37 @@ export class ApiErrorFilter extends BaseExceptionFilter {
   }
 
   override catch(exception: unknown, host: ArgumentsHost): void {
-    const request = host.switchToHttp().getRequest<Request>();
-    if (!request.path.toLowerCase().startsWith('/api/v1/')) {
-      super.catch(exception, host);
-      return;
-    }
+    const http = host.switchToHttp();
+    const request = http.getRequest<Request>();
+    const response = http.getResponse<Response>();
     const status =
       exception instanceof HttpException ? exception.getStatus() : 500;
     const original =
       exception instanceof HttpException ? exception.getResponse() : null;
+    if (status >= 500) {
+      const error =
+        original && typeof original === 'object' && 'error' in original
+          ? original.error
+          : null;
+      const code =
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        typeof error.code === 'string'
+          ? error.code
+          : undefined;
+      logBackendError(
+        'http.request.failed',
+        traceIdFromResponse(response),
+        status,
+        exception,
+        code,
+      );
+    }
+    if (!request.path.toLowerCase().startsWith('/api/v1/')) {
+      super.catch(exception, host);
+      return;
+    }
     const known =
       original !== null &&
       typeof original === 'object' &&
@@ -43,10 +66,7 @@ export class ApiErrorFilter extends BaseExceptionFilter {
             message: 'Request could not be completed',
           },
         };
-    host
-      .switchToHttp()
-      .getResponse<Response>()
-      .setHeader('Cache-Control', 'no-store');
-    host.switchToHttp().getResponse<Response>().status(status).json(payload);
+    response.setHeader('Cache-Control', 'no-store');
+    response.status(status).json(payload);
   }
 }
