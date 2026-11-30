@@ -174,7 +174,7 @@ export class FeedbackService {
           },
           body: JSON.stringify({ title: issueTitle, body: issueBody }),
           signal,
-          redirect: 'error',
+          redirect: 'manual',
         },
       );
       upstreamStatus = response.status;

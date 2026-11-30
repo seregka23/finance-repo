@@ -75,7 +75,7 @@ describe('feedback', () => {
       expect(url).toBe(
         'https://api.github.com/repos/seregka23/finance-repo/issues',
       );
-      expect(options.redirect).toBe('error');
+      expect(options.redirect).toBe('manual');
       expect(options.headers['User-Agent']).toBe('family-finance-feedback');
       const payload = JSON.parse(options.body);
       expect(payload).toEqual({
