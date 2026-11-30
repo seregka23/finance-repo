@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer } from "node:net";
@@ -20,6 +20,9 @@ const port = portProbe.address().port;
 await new Promise((resolve) => portProbe.close(resolve));
 const appOrigin = `http://127.0.0.1:${port}`;
 const serving = process.argv.includes("--serve");
+const categoryProvider = process.argv.includes("--gemini")
+  ? "gemini"
+  : "openai";
 const children = new Set();
 const logs = [];
 const env = {
@@ -141,10 +144,11 @@ async function check(name, fn) {
 async function api(
   path,
   sessionToken,
-  { method = "GET", body, status = 200, origin = appOrigin } = {},
+  { method = "GET", body, status = 200, origin = appOrigin, key } = {},
 ) {
   const headers = {};
   if (sessionToken) headers.Cookie = `finance_session=${sessionToken}`;
+  if (key) headers["Idempotency-Key"] = key;
   if (!["GET", "HEAD"].includes(method) && origin !== null)
     headers.Origin = origin;
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -165,7 +169,7 @@ async function api(
   return value;
 }
 async function prepare() {
-  // Isolated fixture: production native authentication and synthetic recognition only.
+  // Run the app in isolation with deterministic external API responses.
   const fixture = `
 import 'reflect-metadata';
 import { env } from 'cloudflare:workers';
@@ -186,9 +190,50 @@ const prisma = new PrismaService(env.DB);
 const auth = new AuthService(env.DB,prisma);
 const browserTokens = {};
 let recognitionCalls = 0;
+let categoryCalls = 0;
 const originalFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (target, options) => {
   const address = typeof target === 'string' ? target : target instanceof URL ? target.href : target.url;
+  if (new URL(address).hostname === 'api.github.com') {
+    if (address !== 'https://api.github.com/repos/seregka23/finance-repo/issues') return new Response(null, {status:400});
+    const body = JSON.parse(options.body);
+    const headers = new Headers(options.headers);
+    if (options.method !== 'POST' || headers.get('authorization') !== 'Bearer fixture-only-feedback-token' ||
+        headers.get('user-agent') !== 'family-finance-feedback' ||
+        Object.keys(body).sort().join(',') !== 'body,title' || !body.title.includes('Feedback fixture') ||
+        !body.body.includes('Synthetic feedback message') || JSON.stringify(body).includes('@example.invalid'))
+      return new Response(null, {status: 400});
+    if (body.title.includes('rejected')) return Response.json({message:'fixture-private-github-error'}, {status:403});
+    return Response.json({number:42, html_url:'https://example.invalid/untrusted-link'}, {status:201});
+  }
+  if (address === 'https://api.openai.com/v1/decisions' || address === 'https://generativelanguage.googleapis.com/v1beta/decisions') {
+    categoryCalls++;
+    const openai = address.startsWith('https://api.openai.com/');
+    if (env.CATEGORY_DECISION_PROVIDER !== (openai ? 'openai' : 'gemini')) return new Response(null, {status: 502});
+    const body = JSON.parse(options.body);
+    const question = openai ? body.questions.find(q => q.name === 'category') : body.questions.category;
+    const criteria = openai ? Object.fromEntries(question.choices.map(c => [c.value, c.description])) : question.criteria;
+    const input = JSON.stringify(body.input);
+    const sent = JSON.stringify(body);
+    if (body.model !== (openai ? 'gpt-6-luna' : 'gemini-decision-1') || question.type !== 'choice' ||
+        !Object.hasOwn(criteria, 'needs_review') ||
+        ['Fixture private SMS', '4321', '12500', '2026-01-03', 'Fixture excluded'].some(value => sent.includes(value)))
+      return new Response(null, {status: 400});
+    if (input.includes('Fixture decision provider failure')) return Response.json({error:'fixture-private-category-error'}, {status:429});
+    const eligible = Object.keys(criteria).filter(value => value !== 'needs_review');
+    if (eligible.length !== 2) return new Response(null, {status: 400});
+    const first = eligible.find(value => criteria[value]?.includes('Fixture groceries'));
+    if (!first || !eligible.some(value => criteria[value]?.includes('Fixture transit')) || eligible.some(value => /^[a-f0-9-]{36}$/.test(value)))
+      return new Response(null, {status: 400});
+    const choice = input.includes('Fixture decision unoffered') ? 'unoffered' : input.includes('Fixture decision review') ? 'needs_review' : first;
+    const probability = input.includes('Fixture decision low') ? 0.51 : 0.9;
+    const alternatives = Object.keys(criteria).filter(value => value !== choice);
+    const probabilities = {[choice]:probability, ...Object.fromEntries(alternatives.map(value => [value, (1 - probability) / alternatives.length]))};
+    return openai
+      ? Response.json({model:'gpt-6-luna',answers:[{type:'choice',name:'category',choice,confidence:probability,probabilities:Object.entries(probabilities).map(([value, probability]) => ({value,probability}))}]})
+      : Response.json({answers:{category:{type:'choice',choice,confidence:probability,probabilities}}});
+  }
+  if (new URL(address).hostname === 'generativelanguage.googleapis.com') return new Response(null, {status: 502});
   if (new URL(address).hostname !== 'api.openai.com') return originalFetch(target, options);
   recognitionCalls++;
   if (address !== 'https://api.openai.com/v1/responses') return new Response(null, {status: 502});
@@ -208,12 +253,23 @@ globalThis.fetch = async (target, options) => {
     items: receipt ? [{name:'Synthetic receipt item', quantity:'2', unitPriceMinor:'6250', amountMinor:'12500'}] : [],
   };
   if (input.includes('fixture-unknown-currency')) draft = {...draft, currency: null, debitCurrency: null};
+  for (const scenario of ['provider failure', 'unoffered', 'review', 'low']) {
+    if (input.includes('Fixture decision ' + scenario)) draft.merchant = 'Fixture decision ' + scenario;
+  }
+  if (input.includes('fixture-transfer')) draft.type = 'transfer';
+  if (input.includes('fixture-refund')) draft.type = 'refund';
+  if (input.includes('fixture-import-bank')) {
+    draft.sourceAccount = 'Fixture Bank';
+    draft.merchant = 'Synthetic receipt shop';
+  }
+  if (input.includes('fixture-echo-source')) draft.merchant = body.input[0].content[0].text;
   if (input.includes('fixture-unreadable')) draft = {...draft, type:null, status:'unknown', date:null, amountMinor:null, currency:null, merchant:null, cardLastFour:null, purchaseAmountMinor:null, purchaseCurrency:null, debitAmountMinor:null, debitCurrency:null};
   return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(draft)}]}]});
 };
 export default { async fetch(request,bindings,context) {
   const url = new URL(request.url);
   if (url.pathname === '/_verification/recognition-calls') return Response.json(recognitionCalls);
+  if (url.pathname === '/_verification/category-calls') return Response.json(categoryCalls);
   if(url.pathname === '/_verification/sql' && request.method === 'POST') {
     const {sql} = await request.json();
     return Response.json(await env.DB.prepare(sql).all());
@@ -244,7 +300,7 @@ export default { async fetch(request,bindings,context) {
       if(request.method !== 'GET' && request.headers.get('origin') !== new URL(request.url).origin) return Response.json({error:{code:'INVALID_ORIGIN'}},{status:403});
       const body=request.method==='GET'?Object.fromEntries(url.searchParams):await request.json();
       const access=new HouseholdAccessService(env.DB,prisma);
-      const categories=new CategoryService(env.DB,access);
+      const categories=new CategoryService(env.DB,access,prisma);
       let statements=[];
       if(url.pathname==='/_verification/category-assert') {
         if(request.method==='GET') statements=[env.DB.prepare('SELECT id FROM access_verification_records WHERE household_id=? AND id=?').bind(body.householdId,body.marker)];
@@ -271,8 +327,6 @@ export default { async fetch(request,bindings,context) {
 `;
   await writeFile(join(temporary, "worker.mjs"), fixture);
   const aliases = {
-    "class-validator": "backend/cloudflare/missing-optional-package.mjs",
-    "class-transformer": "backend/cloudflare/missing-optional-package.mjs",
     "@nestjs/microservices": "backend/cloudflare/missing-optional-package.mjs",
     "@nestjs/microservices/microservices-module.js":
       "backend/cloudflare/missing-optional-package.mjs",
@@ -284,7 +338,12 @@ export default { async fetch(request,bindings,context) {
     JSON.stringify({
       name: "finance-access-verification",
       main: join(temporary, "worker.mjs"),
-      vars: { OPENAI_API_KEY: "fixture-only-no-live-provider" },
+      vars: {
+        OPENAI_API_KEY: "fixture-only-no-live-provider",
+        GEMINI_API_KEY: "fixture-only-no-live-provider",
+        CATEGORY_DECISION_PROVIDER: categoryProvider,
+        GITHUB_FEEDBACK_TOKEN: "fixture-only-feedback-token",
+      },
       compatibility_date: "2026-11-16",
       compatibility_flags: [
         "nodejs_compat",
@@ -343,6 +402,50 @@ async function verify() {
     member = await token("member"),
     stranger = await token("stranger");
   let household, other, invitation, memberId;
+  await check(
+    "feedback uses the signed-in route and returns the canonical issue link",
+    async () => {
+      const path = "/api/v1/feedback";
+      const body = {
+        title: "Feedback fixture request",
+        message: "Synthetic feedback message",
+      };
+      const post = (session, status, request = {}) =>
+        api(path, session, { method: "POST", body, status, ...request });
+      assert.equal((await post(null, 401)).error.code, "UNAUTHENTICATED");
+      assert.equal(
+        (await post(owner, 403, { origin: "https://other.invalid" })).error
+          .code,
+        "INVALID_ORIGIN",
+      );
+      assert.equal(
+        (await post(owner, 400, { body: { ...body, repository: "other" } }))
+          .error.code,
+        "INVALID_INPUT",
+      );
+      for (const invalid of [
+        [],
+        { ...body, constructor: "extra" },
+        { ...body, message: 123 },
+      ]) {
+        assert.equal(
+          (await post(owner, 400, { body: invalid })).error.code,
+          "INVALID_INPUT",
+        );
+      }
+      assert.deepEqual(await post(owner, 201), {
+        issueNumber: 42,
+        issueUrl: "https://github.com/seregka23/finance-repo/issues/42",
+      });
+      const failure = await post(owner, 502, {
+        body: { ...body, title: "Feedback fixture rejected" },
+      });
+      assert.equal(failure.error.code, "FEEDBACK_FAILED");
+      assert.ok(
+        !JSON.stringify(failure).includes("fixture-private-github-error"),
+      );
+    },
+  );
   await check(
     "native sessions, cookie transport, malformed input and CSRF",
     async () => {
@@ -466,6 +569,21 @@ async function verify() {
   await check(
     "persistent email and network throttles reject excess attempts",
     async () => {
+      const malformedKey = `email:${createHash("sha256").update("").digest("hex")}`;
+      const malformedAttempts = async () =>
+        (
+          await query(
+            `SELECT attempts FROM auth_throttles WHERE key='${malformedKey}'`,
+          )
+        )[0]?.attempts ?? 0;
+      const initial = await malformedAttempts();
+      const malformed = await api("/api/v1/auth/login", null, {
+        method: "POST",
+        body: { email: "reader@example.invalid", password: 123 },
+        status: 400,
+      });
+      assert.equal(malformed.error.code, "INVALID_INPUT");
+      assert.equal(await malformedAttempts(), initial + 1);
       for (let i = 0; i < 11; i++)
         await api("/api/v1/auth/login", null, {
           method: "POST",
@@ -767,6 +885,397 @@ async function verify() {
         !JSON.stringify(error).includes("fixture-private-provider-marker"),
       );
       assert.deepEqual(await snapshot(), before);
+    },
+  );
+  await check(
+    `category decisions use eligible choices and preserve manual posting (${categoryProvider})`,
+    async () => {
+      const householdPath = `/api/v1/households/${household.id}`;
+      const calls = () => api("/_verification/category-calls", owner);
+      const extract = (text) =>
+        api(`${householdPath}/imports/extract`, member, {
+          method: "POST",
+          body: { sourceType: "sms", text },
+        });
+      const createCategory = (
+        name,
+        type = "expense",
+        path = householdPath,
+        actor = member,
+      ) =>
+        api(`${path}/categories`, actor, {
+          method: "POST",
+          body: { name, type },
+          status: 201,
+        });
+      const skipped = { categoryId: null, provider: null, probability: null };
+      const initialCalls = await calls();
+      assert.deepEqual(
+        (await extract("Fixture category decision")).categoryDecision,
+        skipped,
+      );
+      assert.equal(await calls(), initialCalls);
+
+      const groceries = await createCategory("Fixture groceries");
+      const transit = await createCategory("Fixture transit");
+      const archived = await createCategory("Fixture excluded archived");
+      await api(`${householdPath}/categories/${archived.id}`, member, {
+        method: "PATCH",
+        body: { status: "archived" },
+      });
+      await createCategory("Fixture excluded income", "income");
+      await createCategory(
+        "Fixture excluded foreign",
+        "expense",
+        `/api/v1/households/${other.id}`,
+        stranger,
+      );
+
+      for (const text of [
+        "fixture-transfer",
+        "fixture-refund",
+        "fixture-declined",
+      ]) {
+        assert.deepEqual((await extract(text)).categoryDecision, skipped);
+      }
+      assert.equal(await calls(), initialCalls);
+
+      const suggestion = await extract(
+        "Fixture private SMS category selection",
+      );
+      assert.deepEqual(suggestion.categoryDecision, {
+        categoryId: groceries.id,
+        provider: categoryProvider,
+        probability: 0.9,
+      });
+      assert.equal(suggestion.eligibleForPosting, false);
+      for (const [scenario, probability] of [
+        ["low", 0.51],
+        ["review", 0.9],
+        ["unoffered", null],
+        ["provider failure", null],
+      ]) {
+        const result = await extract(
+          `Fixture decision ${scenario}, payment 125.00 RSD`,
+        );
+        assert.deepEqual(result.categoryDecision, {
+          categoryId: null,
+          provider: categoryProvider,
+          probability,
+        });
+        assert.ok(
+          !JSON.stringify(result).includes("fixture-private-category-error"),
+        );
+      }
+      assert.equal(await calls(), initialCalls + 5);
+
+      const account = await api(`${householdPath}/accounts`, member, {
+        method: "POST",
+        status: 201,
+        body: {
+          name: "Fixture manual posting account",
+          type: "cash",
+          currency: "RSD",
+          ownerMemberId: null,
+          designation: "personal",
+          openingBalanceMinor: "100000",
+          openingDate: "2026-01-01",
+        },
+      });
+      const posted = await api(`${householdPath}/transactions`, member, {
+        method: "POST",
+        status: 201,
+        key: randomUUID(),
+        body: {
+          type: "expense",
+          transactionDate: suggestion.draft.date,
+          accountId: account.id,
+          categoryId: transit.id,
+          amountMinor: suggestion.draft.amountMinor,
+          currency: suggestion.draft.currency,
+          exchangeRate: null,
+          exchangeRateSource: null,
+          merchant: null,
+          note: null,
+        },
+      });
+      assert.equal(posted.categoryId, transit.id);
+      assert.equal(await calls(), initialCalls + 5);
+    },
+  );
+  await check(
+    "saved imports deduplicate, confirm once, and attach a receipt without a new debit",
+    async () => {
+      const householdPath = `/api/v1/households/${household.id}`;
+      const path = `${householdPath}/imports`;
+      const preview = (body, status = 200, actor = member) =>
+        api(`${path}/preview`, actor, { method: "POST", body, status });
+      const confirm = (id, body, status = 200) =>
+        api(`${path}/${id}/confirm`, member, { method: "POST", body, status });
+      const sms = (text) => ({ sourceType: "sms", text });
+      const source = sms("fixture-import-bank private raw input marker");
+      const snapshot = () =>
+        query(`SELECT
+          (SELECT count(*) FROM transactions) AS transactions,
+          (SELECT count(*) FROM account_movements) AS movements,
+          (SELECT count(*) FROM receipt_items) AS items,
+          (SELECT count(*) FROM idempotency_keys) AS idempotencyKeys`);
+      const { categories } = await api(
+        `${householdPath}/categories?status=active`,
+        member,
+      );
+      const category = categories.find(
+        (item) => item.name === "Fixture groceries",
+      );
+      assert.ok(category);
+      const createCard = (name) =>
+        api(`${householdPath}/accounts`, member, {
+          method: "POST",
+          status: 201,
+          body: {
+            name,
+            type: "card",
+            currency: "RSD",
+            ownerMemberId: null,
+            designation: "personal",
+            openingBalanceMinor: "200000",
+            openingDate: "2026-01-01",
+            bankName: "fixture bank",
+            cardLastFour: "4321",
+          },
+        });
+      const bank = await createCard("Fixture card for import");
+      await preview(source, 401, null);
+      await preview(source, 404, stranger);
+      const categoriesBeforeEcho = await api(
+        "/_verification/category-calls",
+        owner,
+      );
+      const echo = await preview(
+        sms("fixture-echo-source\nprivate synthetic marker"),
+        422,
+      );
+      assert.equal(echo.error.code, "EXTRACTION_UNREADABLE");
+      assert.ok(!JSON.stringify(echo).includes("private synthetic marker"));
+      assert.equal(
+        await api("/_verification/category-calls", owner),
+        categoriesBeforeEcho,
+      );
+      const before = await snapshot();
+      const draft = await preview(source);
+      assert.equal(draft.status, "pending");
+      assert.equal(draft.suggestedAccountId, bank.id);
+      assert.equal(draft.categoryDecision.categoryId, category.id);
+      const [decision] = await query(
+        `SELECT decision_provider AS provider FROM import_drafts WHERE id='${draft.id}'`,
+      );
+      assert.equal(decision.provider, categoryProvider);
+      assert.equal((await api(`${path}/${draft.id}`, owner)).id, draft.id);
+      assert.ok(
+        (await api(path, owner)).drafts.some((entry) => entry.id === draft.id),
+      );
+      await api(`${path}/${draft.id}`, stranger, { status: 404 });
+      const calls = await api("/_verification/recognition-calls", owner);
+      assert.equal((await preview(source)).id, draft.id);
+      assert.equal(await api("/_verification/recognition-calls", owner), calls);
+      assert.deepEqual(await snapshot(), before);
+
+      const input = {
+        type: "expense",
+        transactionDate: "2026-01-03",
+        accountId: bank.id,
+        categoryId: category.id,
+        amountMinor: "12500",
+        currency: "RSD",
+        merchant: "Synthetic receipt shop",
+      };
+      const post = {
+        mode: "post",
+        transaction: input,
+        items: [],
+        settlementConfirmed: false,
+      };
+      const [a, b] = await Promise.all([
+        confirm(draft.id, post),
+        confirm(draft.id, post),
+      ]);
+      assert.equal(a.transactionId, b.transactionId);
+      assert.ok(a.transactionId);
+      assert.equal((await preview(source)).transactionId, a.transactionId);
+      await confirm(
+        draft.id,
+        { ...post, transaction: { ...input, amountMinor: "12499" } },
+        409,
+      );
+      const [posted] = await snapshot();
+      assert.equal(posted.transactions, before[0].transactions + 1);
+      assert.equal(posted.movements, before[0].movements + 1);
+      assert.equal(posted.idempotencyKeys, before[0].idempotencyKeys + 1);
+
+      const image = {
+        sourceType: "receipt",
+        mimeType: "image/webp",
+        base64: "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAUAmJaQAA3AA/vz0AAA=",
+      };
+      const screenshot = await preview({ ...image, sourceType: "screenshot" });
+      assert.equal(screenshot.sourceType, "screenshot");
+      const receipt = await preview(image);
+      assert.equal(receipt.id, screenshot.id);
+      assert.equal(receipt.sourceType, "receipt");
+      assert.ok(
+        receipt.possibleDuplicates.some(
+          (candidate) => candidate.id === a.transactionId,
+        ),
+      );
+      const repeatImage = await preview({ ...image, sourceType: "screenshot" });
+      assert.equal(repeatImage.id, receipt.id);
+      assert.equal(repeatImage.sourceType, "receipt");
+      const attach = {
+        mode: "attach",
+        transactionId: a.transactionId,
+        items: [
+          {
+            name: "Fixture edited item",
+            quantity: "2",
+            unitPriceMinor: "6250",
+            amountMinor: "12500",
+          },
+        ],
+      };
+      const attempts = await Promise.all([
+        confirm(receipt.id, attach),
+        confirm(receipt.id, attach),
+      ]);
+      assert.ok(
+        attempts.every((result) => result.transactionId === a.transactionId),
+      );
+      assert.deepEqual((await snapshot())[0], {
+        ...posted,
+        items: posted.items + 1,
+      });
+
+      const similar = await preview(
+        sms("fixture-import-bank different source"),
+      );
+      assert.notEqual(similar.id, draft.id);
+      assert.ok(
+        similar.possibleDuplicates.some(
+          (candidate) => candidate.id === a.transactionId,
+        ),
+      );
+      const another = await confirm(similar.id, post);
+      assert.notEqual(another.transactionId, a.transactionId);
+
+      const held = await preview(sms("fixture-held import"));
+      const declined = await preview(sms("fixture-declined import"));
+      const transfer = await preview(sms("fixture-transfer import"));
+      const refund = await preview(sms("fixture-refund import"));
+      const beforeBlocked = await snapshot();
+      for (const unsafe of [held, declined, transfer, refund]) {
+        await confirm(unsafe.id, post, 409);
+      }
+      assert.deepEqual(await snapshot(), beforeBlocked);
+      assert.ok(
+        (await confirm(held.id, { ...post, settlementConfirmed: true }))
+          .transactionId,
+      );
+
+      const secondCard = await createCard("Another fixture card");
+      const ambiguous = await preview(
+        sms("fixture-import-bank ambiguous account"),
+      );
+      assert.equal(ambiguous.suggestedAccountId, null);
+      const [beforeTransfer] = await snapshot();
+      const transferPost = {
+        ...post,
+        transaction: {
+          type: "transfer",
+          transactionDate: input.transactionDate,
+          fromAccountId: bank.id,
+          toAccountId: secondCard.id,
+          debitAmountMinor: "1000",
+          creditAmountMinor: "1000",
+          debitCurrency: "RSD",
+          creditCurrency: "RSD",
+          fee: { categoryId: category.id, amountMinor: "100" },
+        },
+      };
+      const transferResult = await confirm(transfer.id, transferPost);
+      assert.equal(
+        (await confirm(transfer.id, transferPost)).transactionId,
+        transferResult.transactionId,
+      );
+      assert.deepEqual((await snapshot())[0], {
+        ...beforeTransfer,
+        transactions: beforeTransfer.transactions + 2,
+        movements: beforeTransfer.movements + 3,
+        idempotencyKeys: beforeTransfer.idempotencyKeys + 1,
+      });
+      const refundPost = {
+        ...post,
+        transaction: {
+          type: "refund",
+          transactionDate: "2026-01-04",
+          purchaseTransactionId: a.transactionId,
+          accountId: bank.id,
+          amountMinor: "1000",
+        },
+      };
+      const refundResult = await confirm(refund.id, refundPost);
+      const storedRefund = await api(
+        `${householdPath}/transactions/${refundResult.transactionId}`,
+        member,
+      );
+      assert.equal(storedRefund.purchaseTransactionId, a.transactionId);
+      assert.equal(storedRefund.categoryId, category.id);
+
+      const rollbackDraft = await preview({
+        sourceType: "receipt",
+        mimeType: "image/png",
+        base64:
+          "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==",
+      });
+      const beforeRollback = await snapshot();
+      await query(`CREATE TRIGGER verify_import_rollback BEFORE INSERT ON receipt_items
+        WHEN NEW.name='Fixture rollback item' BEGIN SELECT RAISE(ABORT,'fixture_import_rollback'); END`);
+      try {
+        const failed = await confirm(
+          rollbackDraft.id,
+          {
+            ...post,
+            items: [
+              {
+                name: "Fixture rollback item",
+                quantity: null,
+                unitPriceMinor: null,
+                amountMinor: null,
+              },
+            ],
+          },
+          503,
+        );
+        assert.ok(!JSON.stringify(failed).includes("fixture_import_rollback"));
+        assert.deepEqual(await snapshot(), beforeRollback);
+        assert.equal(
+          (await api(`${path}/${rollbackDraft.id}`, owner)).status,
+          "pending",
+        );
+      } finally {
+        await query("DROP TRIGGER verify_import_rollback");
+      }
+
+      const [privacy] = await query(`SELECT
+        (SELECT count(*) FROM import_drafts WHERE instr(extracted_fields_json,'private raw input marker')>0 OR instr(extracted_fields_json,'${image.base64}')>0) AS rawSources,
+        (SELECT count(*) FROM receipt_items WHERE name='Fixture edited item') AS savedLines`);
+      assert.deepEqual(privacy, { rawSources: 0, savedLines: 1 });
+      await api(`${householdPath}/categories/${category.id}`, member, {
+        method: "PATCH",
+        body: { status: "archived" },
+      });
+      assert.equal(
+        (await api(`${path}/${draft.id}`, owner)).categoryDecision.categoryId,
+        null,
+      );
     },
   );
   await check(

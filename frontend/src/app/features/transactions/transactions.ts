@@ -1,9 +1,11 @@
 import {
+  afterNextRender,
   Component,
   computed,
   effect,
   ElementRef,
   inject,
+  Injector,
   signal,
   untracked,
   viewChild,
@@ -20,6 +22,7 @@ import { CategoriesService, Category } from '../categories/categories.service';
 import { Reserve, ReservesService } from '../reserves/reserves.service';
 import { NgTemplateOutlet } from '@angular/common';
 import { containDialogFocus, openCreationDialog } from '../../shared/ui/creation-dialog';
+import { FieldValidation, type FieldIssue } from '../../shared/ui/field-validation';
 import { decimalToMinor, formatMinor } from '../../shared/formatters/formatters';
 
 type Kind = 'expense' | 'income' | 'transfer' | 'refund' | 'fee';
@@ -60,7 +63,7 @@ interface Page {
   nextCursor: string | null;
 }
 @Component({
-  imports: [ReactiveFormsModule, RouterLink, NgTemplateOutlet],
+  imports: [ReactiveFormsModule, RouterLink, NgTemplateOutlet, FieldValidation],
   templateUrl: './transactions.html',
   styleUrl: './transactions.css',
 })
@@ -74,6 +77,11 @@ export class Transactions {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('creationDialog');
+  private readonly injector = inject(Injector);
+  private discardOpener: HTMLElement | null = null;
+  protected readonly discardPrompt = signal(false);
+  protected readonly optionalOpen = signal(false);
+  protected readonly fieldIssue = signal<FieldIssue | null>(null);
   protected readonly containFocus = containDialogFocus;
   private opener: HTMLElement | null = null;
   private operation = 0;
@@ -101,7 +109,9 @@ export class Transactions {
   protected readonly loadError = signal('');
   protected readonly exportError = signal('');
   protected readonly exporting = signal(false);
-  protected readonly loading = signal(false);
+  private readonly initializing = signal(false);
+  private readonly listLoading = signal(false);
+  protected readonly loading = computed(() => this.initializing() || this.listLoading());
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly success = signal('');
@@ -145,7 +155,42 @@ export class Transactions {
   protected readonly formValue = toSignal(this.form.valueChanges, {
     initialValue: this.form.getRawValue(),
   });
-  private appliedFilters: Record<string, string> = {};
+  private readonly appliedFilters = signal<Record<string, string>>({});
+  private readonly filterValues = toSignal(this.filters.valueChanges, {
+    initialValue: this.filters.getRawValue(),
+  });
+  protected readonly filtersOpen = signal(false);
+  protected readonly hasFilterValues = computed(() =>
+    Object.values(this.filterValues()).some((value) => value?.trim()),
+  );
+  protected readonly appliedFilterDetails = computed(() => {
+    const t = (key: string) => this.i18n.t(key);
+    return Object.entries(this.appliedFilters()).map(([key, value]) => {
+      switch (key) {
+        case 'search':
+          return { label: t('Search'), value };
+        case 'dateFrom':
+          return { label: t('From date'), value };
+        case 'dateTo':
+          return { label: t('To date'), value };
+        case 'type':
+          return { label: t('Type'), value: t(value) };
+        case 'categoryId':
+          return { label: t('Category'), value: this.category(value) };
+        case 'accountId':
+          return { label: t('Account'), value: this.account(value)?.name ?? value };
+        case 'ownerMemberId':
+          return {
+            label: t('Owner'),
+            value: value === 'household' ? t('Household') : this.member(value),
+          };
+        case 'currency':
+          return { label: t('Currency'), value };
+        default:
+          return { label: t('Status'), value: t(value) };
+      }
+    });
+  });
   private generation = 0;
   private detailGeneration = 0;
   private listGeneration = 0;
@@ -177,6 +222,8 @@ export class Transactions {
       this.loadError.set('');
       this.exportError.set('');
       this.exporting.set(false);
+      this.initializing.set(false);
+      this.listLoading.set(false);
       this.success.set('');
       this.busy.set(false);
       this.cursor.set(null);
@@ -185,7 +232,9 @@ export class Transactions {
       this.review.set(null);
       this.lastPayload = '';
       this.key = '';
-      this.appliedFilters = {};
+      this.appliedFilters.set({});
+      this.filtersOpen.set(false);
+      this.fieldIssue.set(null);
       this.form.reset();
       this.filters.reset();
       if (id) void this.initialize(id, g);
@@ -212,7 +261,7 @@ export class Transactions {
     }).format(new Date());
   }
   private async initialize(id: string, g: number) {
-    this.loading.set(true);
+    this.initializing.set(true);
     try {
       void this.loadReserves(id, g);
       const [a, c, m] = await Promise.all([
@@ -224,7 +273,7 @@ export class Transactions {
       this.accounts.set(a.accounts);
       this.categories.set(c.categories);
       this.members.set(m.members);
-      await this.load();
+      await this.load(false, false);
       if (this.current(id, g) && this.pendingCreate) {
         this.pendingCreate = false;
         void this.router.navigate([], {
@@ -241,7 +290,7 @@ export class Transactions {
         if (this.current(id, g)) this.loadError.set(message);
       }
     } finally {
-      if (this.current(id, g)) this.loading.set(false);
+      if (this.current(id, g)) this.initializing.set(false);
     }
   }
   private async loadReserves(id: string, g: number) {
@@ -267,17 +316,32 @@ export class Transactions {
     const id = this.api.selectedId();
     if (id) void this.initialize(id, this.generation);
   }
-  protected async load(more = false) {
+  protected resetFilters(search: HTMLInputElement) {
+    this.filters.reset();
+    this.filtersOpen.set(false);
+    search.focus();
+    void this.load();
+  }
+  protected async load(more = false, apply = !more) {
     const id = this.api.selectedId();
-    if (!id || (more && !this.cursor())) return;
+    if (!id || (more && (!this.cursor() || this.loading()))) return;
     const g = this.generation,
       n = ++this.listGeneration;
-    this.loading.set(true);
+    this.listLoading.set(true);
     this.loadError.set('');
-    if (!more) {
-      this.appliedFilters = this.filters.getRawValue();
-      this.cursor.set(null);
+    if (apply) {
+      const next = Object.fromEntries(
+        Object.entries(this.filters.getRawValue())
+          .map(([key, value]) => [key, value.trim()])
+          .filter(([, value]) => value),
+      );
+      const current = this.appliedFilters();
+      if (JSON.stringify(next) !== JSON.stringify(current)) {
+        this.appliedFilters.set(next);
+        this.rows.set([]);
+      }
     }
+    if (!more) this.cursor.set(null);
     const params = this.filterParams();
     params.set('limit', '50');
     if (more) params.set('cursor', this.cursor()!);
@@ -296,14 +360,11 @@ export class Transactions {
         if (this.current(id, g) && n === this.listGeneration) this.loadError.set(message);
       }
     } finally {
-      if (this.current(id, g) && n === this.listGeneration) this.loading.set(false);
+      if (this.current(id, g) && n === this.listGeneration) this.listLoading.set(false);
     }
   }
   private filterParams(): URLSearchParams {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(this.appliedFilters))
-      if (value.trim()) params.set(key, value.trim());
-    return params;
+    return new URLSearchParams(this.appliedFilters());
   }
   protected async exportCsv() {
     const id = this.api.selectedId();
@@ -396,12 +457,14 @@ export class Transactions {
   }
   protected create(event?: Event) {
     if (this.busy() || this.editing() || !this.active().length) return;
+    this.optionalOpen.set(false);
     this.revisedAllocation.set(null);
     this.opener = (event?.currentTarget as HTMLElement | null) ?? null;
     this.detailGeneration++;
     this.selected.set(null);
     this.review.set(null);
     this.error.set('');
+    this.fieldIssue.set(null);
     this.editing.set(true);
     const id = this.api.selectedId()!;
     const member = this.api.session()?.households.find((h) => h.id === id)?.memberId ?? '';
@@ -438,6 +501,27 @@ export class Transactions {
     event?.preventDefault();
     if (this.busy() && !force) return;
     if (!this.editing() || this.selected()) return;
+    if (!force && this.discardPrompt()) {
+      this.keepEditing();
+      return;
+    }
+    if (!force && this.form.dirty) {
+      this.discardOpener = document.activeElement as HTMLElement | null;
+      this.discardPrompt.set(true);
+      afterNextRender(
+        () => {
+          this.dialog()
+            ?.nativeElement.querySelector<HTMLElement>('#keep-transaction-draft')
+            ?.focus();
+        },
+        { injector: this.injector },
+      );
+      return;
+    }
+    this.discardPrompt.set(false);
+    this.discardOpener = null;
+    this.fieldIssue.set(null);
+    this.form.reset();
     this.operation++;
     this.revisedAllocation.set(null);
     this.busy.set(false);
@@ -452,6 +536,23 @@ export class Transactions {
       );
       (opener?.isConnected ? opener : fallback)?.focus();
     });
+  }
+  protected keepEditing() {
+    this.discardPrompt.set(false);
+    const opener = this.discardOpener;
+    this.discardOpener = null;
+    afterNextRender(
+      () => {
+        const dialog = this.dialog()?.nativeElement;
+        if (dialog?.open && !this.discardPrompt()) {
+          (dialog.contains(opener) && opener instanceof HTMLElement
+            ? opener
+            : dialog.querySelector<HTMLElement>('[autofocus]')
+          )?.focus();
+        }
+      },
+      { injector: this.injector },
+    );
   }
   protected async open(row: Row) {
     if (this.busy() || this.editing()) return;
@@ -494,6 +595,7 @@ export class Transactions {
     this.detailGeneration++;
     this.revisedAllocation.set(null);
     this.selected.set(row);
+    this.fieldIssue.set(null);
     this.review.set(null);
     this.editing.set(true);
     this.form.reset({
@@ -547,6 +649,7 @@ export class Transactions {
       this.revisedAllocation.set(null);
     }
     this.error.set('');
+    this.fieldIssue.set(null);
   }
   protected kindChanged() {
     this.resetFunding();
@@ -565,8 +668,30 @@ export class Transactions {
   protected inheritedPurchase() {
     return this.purchase() ?? (this.selected()?.type === 'refund' ? this.selected() : null);
   }
+  protected resetMatchingDestination() {
+    const { fromAccountId, toAccountId } = this.form.controls;
+    if (fromAccountId.value === toAccountId.value) toAccountId.setValue('');
+  }
+  private invalid(field: keyof Transactions['form']['controls'], message: string): void {
+    if (!this.selected() && ['reserveId', 'reserveAmount', 'merchant', 'note'].includes(field)) {
+      this.optionalOpen.set(true);
+    }
+    const issue = { field: 'transaction-' + field, message };
+    this.fieldIssue.set(issue);
+    afterNextRender(
+      () => {
+        if (this.fieldIssue() !== issue) return;
+        const control = document.getElementById(issue.field);
+        control?.focus({ preventScroll: true });
+        control?.scrollIntoView?.({ block: 'nearest' });
+      },
+      { injector: this.injector },
+    );
+  }
   protected async save() {
-    if (this.busy() || this.review()) return;
+    if (this.busy() || this.review() || this.discardPrompt()) return;
+    this.error.set('');
+    this.fieldIssue.set(null);
     const id = this.api.selectedId();
     if (!id) return;
     const v = this.form.getRawValue(),
@@ -587,29 +712,36 @@ export class Transactions {
       merchant: v.merchant.trim() || null,
       note: v.note.trim() || null,
     };
-    if (!v.transactionDate) {
-      this.error.set('Enter a date.');
-      return;
-    }
+    if (!v.transactionDate) return this.invalid('transactionDate', 'Enter a date.');
     if (v.type === 'transfer') {
       const d = amount(v.debitAmount),
         c = amount(v.creditAmount),
         f = v.feeAmount ? amount(v.feeAmount) : null;
-      if (
-        !from ||
-        !to ||
-        from.status !== 'active' ||
-        to.status !== 'active' ||
-        from.id === to.id ||
-        !positive(d) ||
-        !positive(c) ||
-        (from.currency === to.currency && d !== c) ||
-        (v.feeAmount &&
-          (!positive(f) || !this.eligible('expense').some((x) => x.id === v.feeCategoryId))) ||
-        (v.feeAmount && from.currency !== 'RSD' && (!v.feeRate.trim() || !v.feeRateSource.trim()))
-      ) {
-        this.error.set('Check the accounts, amounts, fee and exchange rate.');
-        return;
+      if (!from || from.status !== 'active')
+        return this.invalid('fromAccountId', 'Choose an active source account.');
+      if (!to || to.status !== 'active')
+        return this.invalid('toAccountId', 'Choose an active destination account.');
+      if (from.id === to.id)
+        return this.invalid('toAccountId', 'Choose a different destination account.');
+      if (!positive(d))
+        return this.invalid('debitAmount', 'Enter a valid debit amount greater than zero.');
+      if (!positive(c))
+        return this.invalid('creditAmount', 'Enter a valid credit amount greater than zero.');
+      if (from.currency === to.currency && d !== c)
+        return this.invalid(
+          'creditAmount',
+          'For a same-currency transfer, enter the same debit and credit amounts.',
+        );
+      if (v.feeAmount) {
+        if (!positive(f))
+          return this.invalid('feeAmount', 'Enter a valid fee amount greater than zero.');
+        if (!this.eligible('expense').some((x) => x.id === v.feeCategoryId))
+          return this.invalid('feeCategoryId', 'Choose an active fee category.');
+        if (from.currency !== 'RSD') {
+          if (!v.feeRate.trim()) return this.invalid('feeRate', 'Enter the fee exchange rate.');
+          if (!v.feeRateSource.trim())
+            return this.invalid('feeRateSource', 'Enter the rate source.');
+        }
       }
       body = {
         type: 'transfer',
@@ -633,17 +765,13 @@ export class Transactions {
       const purchase = this.purchase();
       const currency = purchase?.currency ?? (row?.type === 'refund' ? row.currency : undefined);
       const a = amount(v.amount);
-      if (
-        !account ||
-        account.status !== 'active' ||
-        !currency ||
-        account.currency !== currency ||
-        !positive(a) ||
-        !v.purchaseTransactionId
-      ) {
-        this.error.set('Choose a posted purchase, a matching active account and a valid amount.');
-        return;
-      }
+      if (!currency || !v.purchaseTransactionId)
+        return this.invalid('purchaseTransactionId', 'Choose a posted purchase.');
+      if (!account || account.status !== 'active')
+        return this.invalid('accountId', 'Choose an active account.');
+      if (account.currency !== currency)
+        return this.invalid('accountId', 'Choose an account in the purchase currency.');
+      if (!positive(a)) return this.invalid('amount', 'Enter a valid amount greater than zero.');
       body = {
         type: 'refund',
         ...common,
@@ -653,28 +781,26 @@ export class Transactions {
       };
     } else {
       const a = amount(v.amount);
-      if (
-        !account ||
-        account.status !== 'active' ||
-        !positive(a) ||
-        !this.eligible(v.type).some((x) => x.id === v.categoryId) ||
-        (account.currency !== 'RSD' && (!v.exchangeRate.trim() || !v.exchangeRateSource.trim()))
-      ) {
-        this.error.set('Check the account, category, amount and exchange rate.');
-        return;
+      if (!account || account.status !== 'active')
+        return this.invalid('accountId', 'Choose an active account.');
+      if (!positive(a)) return this.invalid('amount', 'Enter a valid amount greater than zero.');
+      if (!this.eligible(v.type).some((x) => x.id === v.categoryId))
+        return this.invalid('categoryId', 'Choose an active category.');
+      if (account.currency !== 'RSD') {
+        if (!v.exchangeRate.trim()) return this.invalid('exchangeRate', 'Enter the exchange rate.');
+        if (!v.exchangeRateSource.trim())
+          return this.invalid('exchangeRateSource', 'Enter the rate source.');
       }
       let funding: { reserveId: string; amountMinor: string } | undefined;
       if (v.type === 'expense' && v.reserveId) {
         const f = amount(v.reserveAmount);
-        if (
-          !this.eligibleReserves().some((r) => r.id === v.reserveId) ||
-          !positive(f) ||
-          !a ||
-          BigInt(f!) > BigInt(a)
-        ) {
-          this.error.set('Check the reserve and funding amount.');
-          return;
-        }
+        if (!this.eligibleReserves().some((r) => r.id === v.reserveId))
+          return this.invalid('reserveId', 'Choose a reserve belonging to this account.');
+        if (!positive(f) || !a || BigInt(f!) > BigInt(a))
+          return this.invalid(
+            'reserveAmount',
+            'Enter a valid reserve amount up to the transaction amount.',
+          );
         funding = { reserveId: v.reserveId, amountMinor: f! };
       }
       body = {
@@ -689,6 +815,10 @@ export class Transactions {
         exchangeRateSource: account.currency === 'RSD' ? null : v.exchangeRateSource.trim(),
       };
     }
+    if (common.merchant && common.merchant.length > 200)
+      return this.invalid('merchant', 'Enter a merchant name up to 200 characters.');
+    if (common.note && common.note.length > 2000)
+      return this.invalid('note', 'Enter a note up to 2,000 characters.');
     const serialized = JSON.stringify(body);
     if (serialized !== this.lastPayload) {
       this.key = crypto.randomUUID();
@@ -720,7 +850,7 @@ export class Transactions {
       this.lastPayload = '';
       this.success.set('Transaction saved.');
       void this.workspace.load(id);
-      await this.load();
+      await this.load(false, false);
     } catch (e) {
       if (!this.current(id, g) || operation !== this.operation) return;
       if (
@@ -734,7 +864,11 @@ export class Transactions {
         this.form.controls.type.value === v.type
       ) {
         this.revisedAllocation.set(e.availableReserveMinor);
-        this.error.set('The reserve balance changed. Review the available amount.');
+        if (this.dialog()?.nativeElement.open) {
+          this.invalid('reserveAmount', 'The reserve balance changed. Review the available amount.');
+        } else {
+          this.error.set('The reserve balance changed. Review the available amount.');
+        }
       } else if (
         row &&
         e instanceof ApiError &&
@@ -783,7 +917,7 @@ export class Transactions {
         this.selected.set(saved);
         this.success.set('Transaction voided.');
         void this.workspace.load(id);
-        await this.load();
+        await this.load(false, false);
       }
     } catch (e) {
       if (this.current(id, g)) {

@@ -180,6 +180,75 @@ async function run() {
       );
     },
   );
+  await check(
+    "profile feedback is accessible and sends an issue on mobile",
+    async () => {
+      const profile = page.locator(".profile-menu summary");
+      const feedback = page.getByRole("button", {
+        name: "Feedback",
+        exact: true,
+      });
+      const dialog = page.getByRole("dialog", {
+        name: "Send feedback",
+        exact: true,
+      });
+      const title = dialog.getByRole("textbox", { name: "Title", exact: true });
+      const message = dialog.getByRole("textbox", {
+        name: "Message",
+        exact: true,
+      });
+      for (const [width, height] of [
+        [1440, 1000],
+        [320, 740],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await profile.click();
+        await feedback.click();
+        await dialog.waitFor();
+        assert.ok(
+          await dialog.getByText(/will be public on GitHub/).isVisible(),
+        );
+        assert.ok(
+          await title.evaluate((field) => field === document.activeElement),
+        );
+        const bounds = await dialog.boundingBox();
+        assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
+        await axe(page, `${width}px feedback dialog`);
+        await screenshot(page, `feedback-${width}px`);
+        if (width === 1440) {
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "hidden" });
+          assert.ok(
+            await profile.evaluate(
+              (summary) =>
+                summary === document.activeElement ||
+                summary.parentElement.contains(document.activeElement),
+            ),
+          );
+          if (await profile.evaluate((summary) => summary.parentElement.open))
+            await profile.click();
+        }
+      }
+      await title.fill("Feedback fixture browser");
+      await message.fill("Synthetic feedback message");
+      await dialog
+        .getByRole("button", { name: "Send feedback", exact: true })
+        .click();
+      const issue = dialog.getByRole("link", { name: /issue.*42/i });
+      await issue.waitFor();
+      await page.waitForFunction(
+        () => document.activeElement?.id === "feedback-issue-link",
+      );
+      assert.equal(
+        await issue.getAttribute("href"),
+        "https://github.com/seregka23/finance-repo/issues/42",
+      );
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      if (await profile.evaluate((summary) => summary.parentElement.open))
+        await profile.click();
+    },
+  );
   for (const [size, width, height] of [
     ["desktop", 1440, 1000],
     ["mobile", 390, 844],
@@ -267,12 +336,11 @@ async function run() {
         await page.keyboard.press("Enter");
         const dialog = page.getByRole("dialog");
         await dialog.waitFor();
-        for (const name of ["Paste SMS", "Upload image"])
-          assert.ok(
-            await dialog
-              .getByRole("button", { name, exact: true })
-              .isDisabled(),
-          );
+        assert.ok(
+          await dialog
+            .getByRole("button", { name: "Enter manually", exact: true })
+            .isDisabled(),
+        );
         assert.ok(
           await dialog
             .getByRole("link", { name: "Go to accounts", exact: true })
@@ -312,6 +380,20 @@ async function run() {
             (element) => element === document.activeElement,
           ),
         );
+        for (const [name, source] of [
+          ["Paste SMS", "sms"],
+          ["Upload image", "screenshot"],
+        ]) {
+          await opener.click();
+          await dialog.getByRole("link", { name, exact: true }).click();
+          await page.waitForFunction(
+            (expected) =>
+              document.querySelector('select[formcontrolname="sourceType"]')
+                ?.value === expected,
+            source,
+          );
+          await navigate("Dashboard");
+        }
       },
     );
   }
@@ -543,6 +625,7 @@ async function run() {
       }).format(new Date());
       assert.equal(await field("Date").inputValue(), today);
       await field("Category").selectOption(category.id);
+      await creation.getByText("Optional details", { exact: true }).click();
       await field("Merchant").fill(merchant);
       await field("Amount").fill("1001.00");
       await submit("POST", 409);
@@ -565,6 +648,64 @@ async function run() {
       await creation.waitFor({ state: "hidden" });
       await page.getByRole("button", { name: merchant, exact: true }).waitFor();
       assert.equal(await balance(), "98766");
+
+      await check(
+        "saved transaction is visible in an independent signed-in browser session",
+        async () => {
+          const secondContext = await browser.newContext({
+            locale: "en-US",
+            viewport: { width: 390, height: 844 },
+          });
+          try {
+            const secondPage = await secondContext.newPage();
+            secondPage.on("pageerror", (error) =>
+              pageErrors.push(error.message),
+            );
+            const primarySession = (await context.cookies(base)).find(
+              (cookie) => cookie.name === "finance_session",
+            )?.value;
+            assert.ok(
+              primarySession,
+              "primary context has an authenticated session",
+            );
+            const login = await secondContext.request.post(
+              `${base}/api/v1/auth/login`,
+              {
+                headers: { Origin: base },
+                data: {
+                  email: "newcomer@example.invalid",
+                  password: "Fixture-password-2026!",
+                },
+              },
+            );
+            assert.equal(login.status(), 200, await login.text());
+            const secondSession = (await secondContext.cookies(base)).find(
+              (cookie) => cookie.name === "finance_session",
+            )?.value;
+            assert.ok(
+              secondSession,
+              "second context has an authenticated session",
+            );
+            assert.ok(
+              secondSession !== primarySession,
+              "second context logs in and receives its own session token",
+            );
+            await secondPage.goto(`${base}/transactions`);
+            await secondPage
+              .getByLabel("Household", { exact: true })
+              .selectOption(selected);
+            await secondPage
+              .getByRole("button", { name: merchant, exact: true })
+              .waitFor();
+            assert.ok(
+              await secondPage.getByText(/12\.34\s+RSD/).isVisible(),
+              "independent session shows the saved exact amount",
+            );
+          } finally {
+            await secondContext.close();
+          }
+        },
+      );
 
       const rowPath = `${path}/transactions/${created.id}`;
       const rowUrl = `${transactionUrl}/${created.id}`;
@@ -605,13 +746,18 @@ async function run() {
       await page.getByRole("button", { name: "Void", exact: true }).click();
       assert.equal((await pendingVoid).status(), 200);
       assert.equal(await balance(), "100000");
-      await page.getByLabel("Search", { exact: true }).fill("100%_");
+      const search = page.getByLabel("Search transactions", { exact: true });
+      await search.fill("100%_");
       await page
         .getByRole("button", { name: "Apply filters", exact: true })
         .click();
       await page.getByRole("button", { name: merchant, exact: true }).waitFor();
-      const search = page.getByLabel("Search", { exact: true });
       await search.fill("unapplied draft search");
+      assert.ok(
+        await page.locator("#transaction-filter-status").getByText("100%_", {
+          exact: true,
+        }).isVisible(),
+      );
       const pendingExport = page.waitForRequest((request) =>
         new URL(request.url()).pathname.endsWith("/transactions/export"),
       );
@@ -738,6 +884,7 @@ async function run() {
         await field("Type").selectOption(type);
       }
       async function save(merchant) {
+        await dialog.getByText("Optional details", { exact: true }).click();
         await field("Merchant").fill(merchant);
         const pending = page.waitForResponse(
           (response) =>
@@ -866,6 +1013,7 @@ async function run() {
       await expense.getByLabel(/^Account/).selectOption(account.id);
       await expense.getByLabel(/^Category/).selectOption(category.id);
       await expense.getByLabel("Amount", { exact: true }).fill("15.00");
+      await expense.getByText("Optional details", { exact: true }).click();
       await expense
         .getByLabel("Merchant", { exact: true })
         .fill("Browser reserve purchase");
@@ -971,6 +1119,16 @@ async function run() {
         201,
         { "Idempotency-Key": "browser-budget-expense" },
       );
+      const fundedAccount = await api(
+        `${path}/accounts/${account.id}`,
+        "GET",
+        undefined,
+        200,
+      );
+      assert.equal(
+        BigInt(account.balanceMinor) - BigInt(fundedAccount.balanceMinor),
+        200000n,
+      );
       await page.setViewportSize({ width: 320, height: 740 });
       await navigate("Budgets");
       const picker = page.getByLabel("Month", { exact: true });
@@ -992,6 +1150,7 @@ async function run() {
       await axe(page, "320px monthly budget dialog");
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await dialog.waitFor({ state: "hidden" });
+      await page.getByText(/2,000\.00\s+RSD/).waitFor();
       await page.getByText(/8,000\.00\s+RSD/).waitFor();
       await page
         .getByText(/20(?:\.00)?%/)
@@ -1192,6 +1351,208 @@ async function run() {
       );
     },
   );
+  await check(
+    "mobile import correction, photo retry and receipt attachment with saved drafts",
+    async () => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const householdId = await page
+        .getByLabel("Household", { exact: true })
+        .inputValue();
+      const path = `/households/${householdId}`;
+      const account = await api(
+        `${path}/accounts`,
+        "POST",
+        {
+          name: "Browser import card",
+          type: "card",
+          currency: "RSD",
+          ownerMemberId: null,
+          designation: "personal",
+          openingBalanceMinor: "50000",
+          openingDate: "2026-01-01",
+          bankName: "Fixture Bank",
+          cardLastFour: "4321",
+        },
+        201,
+      );
+      const category = await api(
+        `${path}/categories`,
+        "POST",
+        {
+          name: "Browser import category",
+          type: "expense",
+        },
+        201,
+      );
+      await page.goto(`${base}/transactions`);
+      await page.locator("#household-selector").selectOption(householdId);
+      await page
+        .getByRole("link", { name: "Import transaction", exact: true })
+        .click();
+      await page
+        .getByRole("heading", { name: "Import transactions", level: 1 })
+        .waitFor();
+      await page.waitForFunction(
+        () => document.title === "Import transactions | Family Finance",
+      );
+      const preview = page.getByRole("button", {
+        name: "Preview and save",
+        exact: true,
+      });
+      const sms = page.getByLabel("Bank SMS", { exact: true });
+      await sms.fill("fixture-provider-failure browser");
+      await preview.click();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: /recognition|try again/i })
+        .waitFor();
+      await page
+        .getByRole("link", { name: "Enter manually", exact: true })
+        .waitFor();
+      const retried = page.waitForResponse((response) =>
+        response.url().endsWith(`${path}/imports/preview`),
+      );
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      assert.equal((await retried).status(), 502);
+      await sms.fill(
+        "fixture-import-bank fixture-unknown-currency browser SMS",
+      );
+      await preview.click();
+      await page
+        .getByRole("heading", { name: "Review draft", exact: true })
+        .waitFor();
+      const review = page.locator("section.review");
+      await review.getByText("Some essential details are missing").waitFor();
+      await review
+        .locator('select[formcontrolname="accountId"]')
+        .selectOption(account.id);
+      await review
+        .locator('select[formcontrolname="categoryId"]')
+        .selectOption(category.id);
+      const keepSeparate = review.locator(
+        'input[formcontrolname="confirmationMode"][value="post"]',
+      );
+      const possibleDuplicate = await keepSeparate.isVisible();
+      if (possibleDuplicate) await keepSeparate.check();
+      await axe(page, "390px import review");
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      const confirmed = page.waitForResponse(
+        (response) =>
+          response.url().includes(`${path}/imports/`) &&
+          response.url().endsWith("/confirm"),
+      );
+      await review
+        .getByRole("button", {
+          name: possibleDuplicate
+            ? "Post as separate transaction"
+            : "Confirm transaction",
+          exact: true,
+        })
+        .click();
+      assert.equal((await confirmed).status(), 200);
+      const { transactionId } = await (await confirmed).json();
+      assert.ok(transactionId);
+      const afterPost = await api(
+        `${path}/accounts/${account.id}`,
+        "GET",
+        undefined,
+        200,
+      );
+      assert.equal(afterPost.balanceMinor, "37500");
+
+      await page.goto(`${base}/transactions/import`);
+      await page.locator("#household-selector").selectOption(householdId);
+      await page
+        .locator('select[formcontrolname="sourceType"]')
+        .selectOption("receipt");
+      assert.equal(
+        await page
+          .locator('input[type="file"][capture]')
+          .getAttribute("capture"),
+        "environment",
+      );
+      const fileInput = page.locator('input[type="file"]:not([capture])');
+      const receiptFile = {
+        name: "receipt.webp",
+        mimeType: "image/webp",
+        buffer: Buffer.from(
+          "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAUAmJaQAA3AA/vz0AAA=",
+          "base64",
+        ),
+      };
+      await fileInput.setInputFiles(receiptFile);
+      const previewEndpoint = `${base}/api/v1${path}/imports/preview`;
+      await page.route(
+        previewEndpoint,
+        (route) =>
+          route.fulfill({
+            status: 422,
+            json: { error: { code: "EXTRACTION_UNREADABLE" } },
+          }),
+        { times: 1 },
+      );
+      await preview.click();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "The source could not be read" })
+        .waitFor();
+      await page
+        .getByRole("link", { name: "Enter manually", exact: true })
+        .waitFor();
+      await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
+      await fileInput.setInputFiles({
+        ...receiptFile,
+        name: "replacement.webp",
+      });
+      const receiptPreview = page.waitForResponse((response) =>
+        response.url().endsWith(`${path}/imports/preview`),
+      );
+      await preview.click();
+      assert.equal((await receiptPreview).status(), 200);
+      const receipt = await (await receiptPreview).json();
+      assert.ok(
+        receipt.possibleDuplicates.some((match) => match.id === transactionId),
+      );
+      await page
+        .getByRole("heading", { name: "Review draft", exact: true })
+        .waitFor();
+      await review
+        .locator('select[formcontrolname="existingExpenseId"]')
+        .selectOption(transactionId);
+      const attached = page.waitForResponse(
+        (response) =>
+          response.url().includes(`${path}/imports/`) &&
+          response.url().endsWith("/confirm"),
+      );
+      await page
+        .getByRole("button", { name: "Attach receipt", exact: true })
+        .click();
+      assert.equal((await attached).status(), 200);
+      assert.equal(
+        (await (await attached).json()).transactionId,
+        transactionId,
+      );
+      const afterAttach = await api(
+        `${path}/accounts/${account.id}`,
+        "GET",
+        undefined,
+        200,
+      );
+      assert.equal(afterAttach.balanceMinor, afterPost.balanceMinor);
+      await page.locator("#app-language").selectOption("ru");
+      await page
+        .getByRole("heading", { name: "Импорт операций", level: 1 })
+        .waitFor();
+      await page.locator("#app-language").selectOption("sr");
+      await page
+        .getByRole("heading", { name: "Uvoz transakcija", level: 1 })
+        .waitFor();
+    },
+  );
   assert.deepEqual(pageErrors, [], "browser page errors");
   await writeFile(
     join(artifacts, "report.json"),
@@ -1201,13 +1562,17 @@ async function run() {
         axe: "Zero WCAG A/AA violations in the scanned route, chooser, form and detail states",
         pageErrors,
         fixture: "actual local Worker/D1 with native synthetic accounts",
+        sessions:
+          "independent authenticated Chromium contexts saw one saved transaction",
       },
       null,
       2,
     ),
   );
   console.log(
-    `Navigation verification passed (${checks.length} groups). Artifacts: ${artifacts}`,
+    `Navigation verification passed (${checks.length} groups).`,
+    "Verified two isolated authenticated Chromium contexts.",
+    `Artifacts: ${artifacts}`,
   );
 }
 for (const [name, code] of [

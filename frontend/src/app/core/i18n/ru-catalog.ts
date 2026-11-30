@@ -1,4 +1,163 @@
 export const ru = {
+  Save: 'Сохранить',
+  Delete: 'Удалить',
+  'Search transactions': 'Поиск операций',
+  'More filters': 'Дополнительные фильтры',
+  'Applied filters': 'Применённые фильтры',
+  'Showing all transactions.': 'Показаны все операции.',
+  'Add an active account to enter a transaction manually.':
+    'Добавьте активный счёт, чтобы ввести операцию вручную.',
+  'Unable to load accounts.': 'Не удалось загрузить счета.',
+  'Discard this transaction draft?': 'Удалить черновик операции?',
+  'Your unsaved changes will be lost.': 'Несохранённые изменения будут потеряны.',
+  'Keep editing': 'Продолжить редактирование',
+  'Discard draft': 'Удалить черновик',
+  'Choose an active source account.': 'Выберите активный счёт списания.',
+  'Choose an active destination account.': 'Выберите активный счёт зачисления.',
+  'Choose a different destination account.': 'Выберите другой счёт зачисления.',
+  'Enter a valid debit amount greater than zero.': 'Введите сумму списания больше нуля.',
+  'Enter a valid credit amount greater than zero.': 'Введите сумму зачисления больше нуля.',
+  'For a same-currency transfer, enter the same debit and credit amounts.':
+    'Для перевода в одной валюте суммы списания и зачисления должны совпадать.',
+  'Enter a valid fee amount greater than zero.': 'Введите сумму комиссии больше нуля.',
+  'Choose an active fee category.': 'Выберите активную категорию для комиссии.',
+  'Enter the fee exchange rate.': 'Введите курс для комиссии.',
+  'Enter the rate source.': 'Укажите источник курса.',
+  'Choose a posted purchase.': 'Выберите проведённую покупку.',
+  'Choose an active account.': 'Выберите активный счёт.',
+  'Choose an account in the purchase currency.': 'Выберите счёт в валюте покупки.',
+  'Enter a valid amount greater than zero.': 'Введите сумму больше нуля.',
+  'Choose an active category.': 'Выберите активную категорию.',
+  'Enter the exchange rate.': 'Введите обменный курс.',
+  'Choose a reserve belonging to this account.': 'Выберите резерв, привязанный к этому счёту.',
+  'Enter a valid reserve amount up to the transaction amount.':
+    'Укажите сумму из резерва больше нуля и не больше суммы операции.',
+  'Choose how to handle this possible duplicate.': 'Выберите, как обработать возможный дубликат.',
+  'Confirm that you want to post this as a separate transaction.':
+    'Подтвердите, что хотите сохранить отдельную операцию.',
+  'How should this import be recorded?': 'Как сохранить эту операцию?',
+  'Keep separate': 'Сохранить отдельно',
+  'Post a new transaction': 'Сохранить новую операцию',
+  'Post as separate transaction': 'Сохранить как отдельную операцию',
+  'Choose how to continue': 'Выбрать действие',
+  'Enter an item name.': 'Введите название позиции.',
+  'Enter a quantity with up to six decimal places.':
+    'Введите количество с точностью до шести десятичных знаков.',
+  'Enter a valid unit price.': 'Введите корректную цену за единицу.',
+  'Enter a valid line total.': 'Введите корректную сумму позиции.',
+  Feedback: 'Обратная связь',
+  'Send feedback': 'Отправить отзыв',
+  Title: 'Заголовок',
+  Message: 'Сообщение',
+  'Feedback sent.': 'Отзыв отправлен.',
+  'View issue #{number}': 'Посмотреть обращение №{number}',
+  'Your title and message will be public on GitHub. Do not include private or sensitive information.':
+    'Заголовок и сообщение будут опубликованы на GitHub. Не указывайте личные или конфиденциальные данные.',
+  'Enter a title of 5–100 characters and a message of 10–2000 characters.':
+    'Введите заголовок от 5 до 100 символов и сообщение от 10 до 2000 символов.',
+  'Too many feedback submissions. Please wait and try again.':
+    'Слишком много обращений. Подождите и попробуйте снова.',
+  'Feedback is temporarily unavailable. Please try again later.':
+    'Обратная связь временно недоступна. Попробуйте позже.',
+  'Feedback may have been sent. Check GitHub before trying again.':
+    'Возможно, отзыв уже отправлен. Проверьте GitHub перед повторной отправкой.',
+  'Sending…': 'Отправка…',
+
+  'Review required': 'Требуется проверка',
+  'Transaction declined': 'Операция отклонена',
+  'Settlement pending': 'Расчёт ожидается',
+  'Settlement status unknown': 'Статус расчёта неизвестен',
+  'Some essential details are missing': 'Некоторые обязательные данные отсутствуют',
+  'Transfer details need review': 'Проверьте данные перевода',
+  'Choose the original purchase': 'Выберите первоначальную покупку',
+
+  'Recognition is not configured. Enter the transaction manually.':
+    'Распознавание не настроено. Введите операцию вручную.',
+  'The source could not be read. Try clearer text or another image.':
+    'Не удалось прочитать источник. Попробуйте более чёткий текст или другое изображение.',
+  'Recognition is unavailable. Try again or enter the transaction manually.':
+    'Распознавание недоступно. Повторите попытку или введите операцию вручную.',
+  'Recognition could not interpret this source. Try another image or enter manually.':
+    'Не удалось распознать источник. Попробуйте другое изображение или введите операцию вручную.',
+  'This draft cannot be confirmed as submitted. Reload it and review the details.':
+    'Не удалось подтвердить черновик. Загрузите его снова и проверьте данные.',
+  'This draft was not found. Return to the saved drafts list.':
+    'Черновик не найден. Вернитесь к списку сохранённых черновиков.',
+
+  'Choose the recognized transaction type.': 'Выберите распознанный тип операции.',
+  'Choose a transaction type.': 'Выберите тип операции.',
+  'Choose type': 'Выберите тип',
+
+  'Import transaction': 'Импортировать операцию',
+  'Import transactions': 'Импорт операций',
+  'Review recognized details before posting.': 'Проверьте распознанные данные перед сохранением.',
+  'Add a source': 'Добавить источник',
+  'Text and images are processed for recognition and are not saved as raw files.':
+    'Текст и изображения обрабатываются для распознавания и не сохраняются как исходные файлы.',
+  'Import source': 'Источник импорта',
+  'Bank SMS': 'SMS банка',
+  Screenshot: 'Снимок экрана',
+  Receipt: 'Чек',
+  'JPEG, PNG or WebP, up to 1 MiB.': 'JPEG, PNG или WebP, до 1 МиБ.',
+  'Choose image': 'Выбрать изображение',
+  'Take photo': 'Сделать фото',
+  'Processing…': 'Обработка…',
+  'Preview and save': 'Распознать и сохранить',
+  'Saved drafts': 'Сохранённые черновики',
+  'The latest 50 imports are shown.': 'Показаны последние 50 импортов.',
+  'No saved drafts.': 'Нет сохранённых черновиков.',
+  Review: 'Проверить',
+  'Review draft': 'Проверка черновика',
+  'This import has already been confirmed.': 'Этот импорт уже подтверждён.',
+  'View transactions': 'Посмотреть операции',
+  'Settlement status': 'Статус расчёта',
+  'Declined transactions cannot be confirmed.': 'Отклонённую операцию нельзя подтвердить.',
+  'Review these recognized details carefully.': 'Внимательно проверьте распознанные данные.',
+  'Original purchase': 'Первоначальная сумма покупки',
+  'Actual debit': 'Фактическое списание',
+  'Recognized fee': 'Распознанная комиссия',
+  'Possible duplicates': 'Возможные дубликаты',
+  'Add account and return to draft': 'Добавить счёт и вернуться к черновику',
+  'Receipt items': 'Позиции чека',
+  Item: 'Позиция',
+  Quantity: 'Количество',
+  'Unit price': 'Цена за единицу',
+  'Line total': 'Сумма позиции',
+  'Remove item': 'Удалить позицию',
+  'Add item': 'Добавить позицию',
+  'I confirm this transaction has settled.': 'Подтверждаю, что расчёт по операции завершён.',
+  'I reviewed the possible duplicates and want to keep this separate.':
+    'Я проверил возможные дубликаты и хочу сохранить операцию отдельно.',
+  'Confirm transaction': 'Подтвердить операцию',
+  'Attach to an existing expense': 'Прикрепить к существующему расходу',
+  'This adds receipt items without creating another debit.':
+    'Позиции чека будут добавлены без повторного списания.',
+  'Existing expense': 'Существующий расход',
+  'Choose expense': 'Выберите расход',
+  'Attach receipt': 'Прикрепить чек',
+  'Enter a bank message.': 'Введите сообщение банка.',
+  'Choose a JPEG, PNG or WebP image no larger than 1 MiB.':
+    'Выберите изображение JPEG, PNG или WebP размером до 1 МиБ.',
+  'Check receipt items and amounts.': 'Проверьте позиции чека и суммы.',
+  'Review possible duplicates and confirm you want to keep this separate.':
+    'Проверьте возможные дубликаты и подтвердите отдельное сохранение.',
+  'Choose an existing expense.': 'Выберите существующий расход.',
+  'Confirm settlement before posting.': 'Подтвердите завершение расчёта перед сохранением.',
+  'Check the account and amount.': 'Проверьте счёт и сумму.',
+  'Import confirmed.': 'Импорт подтверждён.',
+  'Bank name (optional)': 'Название банка (необязательно)',
+  'Last four card digits (optional)': 'Последние четыре цифры карты (необязательно)',
+  'Enter both fields to help match bank messages. Never enter the full card number.':
+    'Заполните оба поля для сопоставления SMS банка. Не вводите полный номер карты.',
+  'Enter a bank name and exactly four card digits, or leave both blank.':
+    'Введите название банка и ровно четыре цифры карты либо оставьте оба поля пустыми.',
+  sms: 'SMS',
+  screenshot: 'снимок экрана',
+  receipt: 'чек',
+  unknown: 'неизвестно',
+  declined: 'отклонена',
+  confirmed: 'подтверждён',
+
   Dashboard: 'Обзор',
   Accounts: 'Счета',
   Transactions: 'Операции',
@@ -349,6 +508,9 @@ export const ru = {
   'Choose category': 'Выберите категорию',
   'Fee exchange rate': 'Курс комиссии',
   'Rate source': 'Источник курса',
+  'Optional details': 'Дополнительные сведения',
+  'Enter a merchant name up to 200 characters.': 'Введите название продавца длиной до 200 символов.',
+  'Enter a note up to 2,000 characters.': 'Введите заметку длиной до 2 000 символов.',
   Merchant: 'Продавец',
   Note: 'Заметка',
   posted: 'Проведена',
@@ -467,6 +629,7 @@ export const ru = {
   'Exporting…': 'Экспорт…',
   'Export is too large. Narrow the filters and try again.':
     'Файл слишком большой. Уточните фильтры и повторите попытку.',
-  'The export response was not a CSV file. Please try again.': 'Ответ экспорта не является файлом CSV. Попробуйте ещё раз.',
+  'The export response was not a CSV file. Please try again.':
+    'Ответ экспорта не является файлом CSV. Попробуйте ещё раз.',
 } as const;
 export type Message = keyof typeof ru;

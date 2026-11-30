@@ -1,5 +1,4 @@
 import {
-  Body,
   Controller,
   Get,
   Inject,
@@ -7,12 +6,28 @@ import {
   Param,
   Patch,
   Post,
-  Query,
-  Req,
 } from '@nestjs/common';
+import {
+  validateRequest,
+  QueryDto,
+  BodyDto,
+} from '../validation/request-dto.js';
+import {
+  CategoryListQueryDto,
+  CategoryOptionsQueryDto,
+  CreateCategoryDto,
+  UpdateCategoryDto,
+} from './categories.dto.js';
 import { apiError } from '../auth/auth.js';
-import type { AuthRequest, Identity } from '../auth/auth.js';
+import type { Identity } from '../auth/auth.js';
+import { CurrentIdentity } from '../auth/current-identity.decorator.js';
 import { DATABASE } from '../health.controller.js';
+import { PrismaService } from '../database/prisma.service.js';
+import { Prisma } from '../generated/prisma/client.js';
+import {
+  dbError,
+  notFound as householdNotFound,
+} from '../households/households.errors.js';
 import {
   HouseholdAccessService,
   type Database,
@@ -35,16 +50,6 @@ const columns =
 const invalid = () => apiError(400, 'INVALID_INPUT', 'Invalid input');
 const notFound = () =>
   apiError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
-function fields(value: unknown, allowed: string[]): Record<string, unknown> {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.keys(value).some((k) => !allowed.includes(k))
-  )
-    throw invalid();
-  return value as Record<string, unknown>;
-}
 function categoryName(value: unknown): string {
   if (
     typeof value !== 'string' ||
@@ -71,6 +76,7 @@ export class CategoryService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly access: HouseholdAccessService,
+    private readonly prisma: PrismaService,
   ) {}
 
   // Include this assertion in the same authorized batch as the dependent write.
@@ -85,24 +91,42 @@ export class CategoryService {
       )
       .bind(householdId, categoryId, usage);
   }
+  private async read(
+    identity: Identity,
+    householdId: string,
+    status: string,
+    type: string | null,
+    id: string | null,
+  ): Promise<Category[]> {
+    try {
+      const rows = await this.prisma.$queryRaw<
+        (Category | { id: null })[]
+      >(Prisma.sql`
+        SELECT c.id,c.name,c.type,c.status,c.created_at AS createdAt,c.updated_at AS updatedAt
+        FROM households h JOIN household_members m ON m.household_id=h.id
+          AND m.identity_subject=${identity.subject} AND m.status='active'
+        LEFT JOIN categories c ON c.household_id=h.id
+          AND (${status}='all' OR c.status=${status})
+          AND (${type} IS NULL OR c.type=${type}) AND (${id} IS NULL OR c.id=${id})
+        WHERE h.id=${householdId} AND h.status='active' ORDER BY c.name,c.id`);
+      if (!rows.length) throw householdNotFound();
+      return rows.filter((row): row is Category => row.id !== null);
+    } catch (e) {
+      if (e instanceof Error && 'getStatus' in e) throw e;
+      return dbError(e);
+    }
+  }
   async list(identity: Identity, householdId: string, query: unknown) {
-    const q = fields(query, ['status']);
-    const status = q.status === undefined ? 'all' : q.status;
-    if (status !== 'all' && status !== 'active' && status !== 'archived')
-      throw invalid();
-    const [, result] = await this.access.batch(
-      identity,
-      householdId,
-      'member',
-      [
-        this.db
-          .prepare(
-            `SELECT ${columns} FROM categories WHERE household_id=? AND (?='all' OR status=?) ORDER BY name,id`,
-          )
-          .bind(householdId, status, status),
-      ],
-    );
-    return { categories: result.results as unknown as Category[] };
+    const q = validateRequest(CategoryListQueryDto, query);
+    return {
+      categories: await this.read(
+        identity,
+        householdId,
+        q.status ?? 'all',
+        null,
+        null,
+      ),
+    };
   }
   async listEligible(
     identity: Identity,
@@ -110,24 +134,17 @@ export class CategoryService {
     usage: CategoryUsage,
   ): Promise<Category[]> {
     usageValue(usage);
+    // An impossible type keeps the access sentinel for transfer options.
     const type =
-      usage === 'transfer' ? null : usage === 'income' ? 'income' : 'expense';
-    const [, result] = await this.access.batch(
-      identity,
-      householdId,
-      'member',
-      [
-        this.db
-          .prepare(
-            `SELECT ${columns} FROM categories WHERE household_id=? AND status='active' AND type=? ORDER BY name,id`,
-          )
-          .bind(householdId, type),
-      ],
-    );
-    return result.results as unknown as Category[];
+      usage === 'transfer'
+        ? 'transfer'
+        : usage === 'income'
+          ? 'income'
+          : 'expense';
+    return this.read(identity, householdId, 'active', type, null);
   }
   async options(identity: Identity, householdId: string, query: unknown) {
-    const q = fields(query, ['usage']);
+    const q = validateRequest(CategoryOptionsQueryDto, query);
     const usage = usageValue(q.usage);
     return {
       usage,
@@ -135,7 +152,7 @@ export class CategoryService {
     };
   }
   async referenceNames(identity: Identity, householdId: string) {
-    await this.access.batch(identity, householdId, 'member', []);
+    await this.access.get(identity, householdId);
     return {
       expense: ['Groceries', 'Utilities', 'Transport'],
       income: ['Salary', 'Other income'],
@@ -146,19 +163,9 @@ export class CategoryService {
     householdId: string,
     id: string,
   ): Promise<Category> {
-    const [, result] = await this.access.batch(
-      identity,
-      householdId,
-      'member',
-      [
-        this.db
-          .prepare(
-            `SELECT ${columns} FROM categories WHERE household_id=? AND id=?`,
-          )
-          .bind(householdId, id),
-      ],
-    );
-    const category = result.results[0] as unknown as Category | undefined;
+    const category = (
+      await this.read(identity, householdId, 'all', null, id)
+    )[0];
     if (!category) throw notFound();
     return category;
   }
@@ -167,7 +174,7 @@ export class CategoryService {
     householdId: string,
     body: unknown,
   ): Promise<Category> {
-    const b = fields(body, ['name', 'type']);
+    const b = validateRequest(CreateCategoryDto, body);
     const name = categoryName(b.name);
     if (b.type !== 'expense' && b.type !== 'income') throw invalid();
     const category: Category = {
@@ -202,7 +209,7 @@ export class CategoryService {
     id: string,
     body: unknown,
   ): Promise<Category> {
-    const b = fields(body, ['name', 'status']);
+    const b = validateRequest(UpdateCategoryDto, body);
     if (!Object.keys(b).length) throw invalid();
     const name =
       b.name === undefined && !('name' in b) ? null : categoryName(b.name);
@@ -230,45 +237,45 @@ export class CategoryService {
 export class CategoriesController {
   constructor(private readonly service: CategoryService) {}
   @Get() list(
-    @Req() req: AuthRequest,
+    @CurrentIdentity() identity: Identity,
     @Param('householdId') h: string,
-    @Query() q: unknown,
+    @QueryDto(CategoryListQueryDto) q: CategoryListQueryDto,
   ) {
-    return this.service.list(req.identity, h, q);
+    return this.service.list(identity, h, q);
   }
   @Get('options') options(
-    @Req() req: AuthRequest,
+    @CurrentIdentity() identity: Identity,
     @Param('householdId') h: string,
-    @Query() q: unknown,
+    @QueryDto(CategoryOptionsQueryDto) q: CategoryOptionsQueryDto,
   ) {
-    return this.service.options(req.identity, h, q);
+    return this.service.options(identity, h, q);
   }
   @Get('reference-names') referenceNames(
-    @Req() req: AuthRequest,
+    @CurrentIdentity() identity: Identity,
     @Param('householdId') h: string,
   ) {
-    return this.service.referenceNames(req.identity, h);
+    return this.service.referenceNames(identity, h);
   }
   @Get(':id') get(
-    @Req() req: AuthRequest,
+    @CurrentIdentity() identity: Identity,
     @Param('householdId') h: string,
     @Param('id') id: string,
   ) {
-    return this.service.get(req.identity, h, id);
+    return this.service.get(identity, h, id);
   }
   @Post() create(
-    @Req() req: AuthRequest,
+    @CurrentIdentity() identity: Identity,
     @Param('householdId') h: string,
-    @Body() body: unknown,
+    @BodyDto(CreateCategoryDto) body: CreateCategoryDto,
   ) {
-    return this.service.create(req.identity, h, body);
+    return this.service.create(identity, h, body);
   }
   @Patch(':id') update(
-    @Req() req: AuthRequest,
+    @CurrentIdentity() identity: Identity,
     @Param('householdId') h: string,
     @Param('id') id: string,
-    @Body() body: unknown,
+    @BodyDto(UpdateCategoryDto) body: UpdateCategoryDto,
   ) {
-    return this.service.update(req.identity, h, id, body);
+    return this.service.update(identity, h, id, body);
   }
 }

@@ -1,7 +1,7 @@
 name = "database"
 description = "Implements database schema, migration, query, and data integrity changes."
 
-model = "gpt-6.1-terra"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 
 developer_instructions = """

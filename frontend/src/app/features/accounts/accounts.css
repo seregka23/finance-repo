@@ -72,6 +72,12 @@ form label {
   .accountrow {
     grid-template-columns: 1fr 1fr;
   }
+  .account-link {
+    min-width: min(44px, 100%);
+    min-height: 44px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
   .accountrow > div:nth-child(2) {
     text-align: right;
   }

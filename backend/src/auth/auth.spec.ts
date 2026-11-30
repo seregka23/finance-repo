@@ -195,11 +195,13 @@ describe('native authentication', () => {
         response: { error: { code: 'AUTH_UNAVAILABLE' } },
       });
       expect(log).toHaveBeenCalledWith(
-        JSON.stringify({
-          stage: 'password_hash',
-          errorName: 'NotSupportedError',
+        expect.objectContaining({
+          event: 'auth.password_hash.failed',
+          errorType: 'NotSupportedError',
+          errorMessage: 'Password hashing failed',
         }),
       );
+      expect(JSON.stringify(log.mock.calls)).not.toContain('sensitive details');
     } finally {
       spy.mockRestore();
       log.mockRestore();

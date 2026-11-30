@@ -1,4 +1,4 @@
-.filters,
+.advanced-filters,
 .entry-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
@@ -33,6 +33,7 @@
   font: inherit;
   font-weight: 700;
   text-decoration: underline;
+  text-align: left;
   cursor: pointer;
 }
 .detail {
@@ -51,16 +52,8 @@
 .actions {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
   margin-top: 12px;
-}
-@media (max-width: 680px) {
-  .filters,
-  .entry-form {
-    grid-template-columns: 1fr 1fr;
-  }
-  .transaction-row {
-    align-items: start;
-  }
 }
 .filters label,
 .entry-form label,
@@ -75,13 +68,21 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 680px) {
-  .filters,
+  .advanced-filters,
   .entry-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .transaction-row {
+    align-items: start;
+    gap: 12px;
+  }
+  .row-link {
+    min-width: min(44px, 100%);
+    min-height: 44px;
+  }
 }
 @media (max-width: 360px) {
-  .filters,
+  .advanced-filters,
   .entry-form {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -89,4 +90,155 @@
 .reserve-field {
   display: grid;
   gap: 4px;
+}
+
+.journal-actions,
+.filter-state,
+.filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) auto auto;
+  align-items: end;
+  justify-content: start;
+  gap: 8px;
+}
+.advanced-filters {
+  grid-column: 1 / -1;
+  margin: 4px 0;
+}
+.filter-apply {
+  justify-self: start;
+}
+@media (max-width: 680px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: stretch;
+  }
+  .journal-search {
+    grid-column: 1 / -1;
+  }
+}
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.filter-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.filter-toggle svg {
+  flex: none;
+}
+.advanced-filters[hidden] {
+  display: none;
+}
+.filter-state {
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.filter-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.filter-status ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0;
+  margin: 4px 0 0;
+  list-style: none;
+}
+
+.transaction-creation {
+  --control-border: #7c89a7;
+}
+.transaction-creation .dialogbody {
+  padding: clamp(16px, 4vw, 21px);
+}
+.transaction-creation h2[autofocus]:focus {
+  outline: none;
+}
+.transaction-creation .entry-form,
+.transaction-optional-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.transaction-creation .entry-form {
+  margin: 16px 0 0;
+}
+.transaction-creation .field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.transaction-creation .field:not([aria-invalid='true']),
+.transaction-creation .btn:not(.primary) {
+  border-color: var(--control-border);
+}
+.transaction-creation input[type='date'] {
+  text-align: start;
+}
+.transaction-creation input[type='date']::-webkit-date-and-time-value {
+  min-width: 0;
+  min-height: 1.35em;
+  margin: 0;
+  text-align: start;
+}
+.transaction-creation textarea {
+  resize: vertical;
+}
+.transaction-creation .btn,
+.transaction-creation .textbtn {
+  min-width: 44px;
+  min-height: 44px;
+}
+.transaction-optional,
+.transaction-form-actions {
+  grid-column: 1 / -1;
+}
+.transaction-optional-toggle {
+  width: 100%;
+  justify-content: space-between;
+  text-align: start;
+}
+.transaction-optional-toggle svg {
+  flex: none;
+}
+.transaction-optional-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.transaction-optional-fields:not([hidden]) {
+  display: grid;
+  align-items: end;
+  gap: 12px;
+  padding-top: 12px;
+}
+.transaction-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: end;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 520px) {
+  .transaction-creation .entry-form,
+  .transaction-optional-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transaction-form-actions .btn {
+    flex: 1 1 108px;
+  }
 }

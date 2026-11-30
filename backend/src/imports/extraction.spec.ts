@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExtractionService, parseInput, validateDraft } from './extraction.js';
 import type { HouseholdAccessService } from '../households/household-access.service.js';
+import type { CategoryDecisionService } from '../decisions/category-decision.js';
 import type { Identity } from '../auth/auth.types.js';
 const identity = { subject: 'user', email: 'u@example.com' } as Identity;
 const draft = {
@@ -23,7 +24,17 @@ const draft = {
 };
 const access = { get: vi.fn().mockResolvedValue({}) };
 const service = (key: string | null = 'synthetic') =>
-  new ExtractionService(key, access as unknown as HouseholdAccessService);
+  new ExtractionService(
+    key,
+    access as unknown as HouseholdAccessService,
+    {
+      decide: vi.fn().mockResolvedValue({
+        categoryId: null,
+        provider: null,
+        probability: null,
+      }),
+    } as unknown as CategoryDecisionService,
+  );
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -82,7 +93,7 @@ describe('recognition boundary', () => {
       eligibleForPosting: false,
       reviewFlags: ['REVIEW_REQUIRED'],
     });
-    expect(access.get).toHaveBeenCalledTimes(2);
+    expect(access.get).toHaveBeenCalledTimes(3);
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toBe('https://api.openai.com/v1/responses');
     const body = JSON.parse(opts.body);
@@ -92,11 +103,50 @@ describe('recognition boundary', () => {
       text: { format: { type: 'json_schema', strict: true } },
     });
     expect(body.tools).toBeUndefined();
-    expect(opts.redirect).toBe('error');
+    expect(opts.redirect).toBe('manual');
     expect(opts.signal).toBeInstanceOf(AbortSignal);
     expect(new Headers(opts.headers).get('authorization')).toBe(
       'Bearer synthetic',
     );
+  });
+  it('rejects multiline verbatim SMS echoes before invoking category decisions', async () => {
+    const raw = 'Private notification\nverbatim';
+    const decision = { decide: vi.fn() };
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              status: 'completed',
+              output: [
+                {
+                  type: 'message',
+                  content: [
+                    {
+                      type: 'output_text',
+                      text: JSON.stringify({ ...draft, merchant: raw }),
+                    },
+                  ],
+                },
+              ],
+            }),
+          ),
+        ),
+    );
+    const extraction = new ExtractionService(
+      'synthetic',
+      access as unknown as HouseholdAccessService,
+      decision as unknown as CategoryDecisionService,
+    );
+    await expect(
+      extraction.extract(identity, 'h', { sourceType: 'sms', text: raw }),
+    ).rejects.toMatchObject({
+      status: 422,
+      response: { error: { code: 'EXTRACTION_UNREADABLE' } },
+    });
+    expect(decision.decide).not.toHaveBeenCalled();
   });
   it('redacts sensitive identifiers and flags unfinalized transfers and refunds', () => {
     const result = validateDraft({

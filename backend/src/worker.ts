@@ -1,10 +1,22 @@
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import { httpServerHandler } from 'cloudflare:node';
 import { env } from 'cloudflare:workers';
 import { NestFactory } from '@nestjs/core';
 import { INestApplication } from '@nestjs/common';
 import { WorkerModule } from './worker.module.js';
+import {
+  errorDetails,
+  logEvent,
+  nestLogger,
+  withTraceId,
+} from './backend-logger.js';
 import express from 'express';
+import {
+  INTERNAL_TRACE_HEADER,
+  TRACE_HEADER,
+  requestLogging,
+} from './request-logging.js';
 
 const handler = httpServerHandler({ port: 3000 });
 let application: Promise<INestApplication> | undefined;
@@ -17,13 +29,46 @@ function initialize(): Promise<INestApplication> {
       'OPENAI_API_KEY' in env && typeof env.OPENAI_API_KEY === 'string'
         ? env.OPENAI_API_KEY
         : null,
+      {
+        provider:
+          'CATEGORY_DECISION_PROVIDER' in env
+            ? typeof env.CATEGORY_DECISION_PROVIDER === 'string'
+              ? env.CATEGORY_DECISION_PROVIDER
+              : ''
+            : null,
+        openaiKey:
+          'OPENAI_API_KEY' in env && typeof env.OPENAI_API_KEY === 'string'
+            ? env.OPENAI_API_KEY
+            : null,
+        geminiKey:
+          'GEMINI_API_KEY' in env && typeof env.GEMINI_API_KEY === 'string'
+            ? env.GEMINI_API_KEY
+            : null,
+        openaiMinProbability:
+          'CATEGORY_DECISION_OPENAI_MIN_PROBABILITY' in env
+            ? typeof env.CATEGORY_DECISION_OPENAI_MIN_PROBABILITY === 'string'
+              ? env.CATEGORY_DECISION_OPENAI_MIN_PROBABILITY
+              : ''
+            : null,
+        geminiMinProbability:
+          'CATEGORY_DECISION_GEMINI_MIN_PROBABILITY' in env
+            ? typeof env.CATEGORY_DECISION_GEMINI_MIN_PROBABILITY === 'string'
+              ? env.CATEGORY_DECISION_GEMINI_MIN_PROBABILITY
+              : ''
+            : null,
+      },
+      'GITHUB_FEEDBACK_TOKEN' in env &&
+        typeof env.GITHUB_FEEDBACK_TOKEN === 'string'
+        ? env.GITHUB_FEEDBACK_TOKEN
+        : null,
     ),
     {
-      logger: ['error', 'warn'],
+      logger: nestLogger,
       abortOnError: false,
     },
   )
     .then(async (app) => {
+      app.use(requestLogging(true));
       app.use(
         '/api/v1',
         (
@@ -38,7 +83,10 @@ function initialize(): Promise<INestApplication> {
       const extractionParser = express.json({ limit: '1500kb' });
       // A wrapper avoids Nest mistaking this route-local parser for its global parser.
       app.use(
-        '/api/v1/households/:householdId/imports/extract',
+        [
+          '/api/v1/households/:householdId/imports/extract',
+          '/api/v1/households/:householdId/imports/preview',
+        ],
         (
           req: express.Request,
           res: express.Response,
@@ -56,24 +104,38 @@ function initialize(): Promise<INestApplication> {
 }
 
 export default {
-  async fetch(request, bindings, context) {
-    try {
-      // Initialize in the first request context, never perform I/O at module load.
-      await initialize();
-      if (!handler.fetch) throw new Error('Node HTTP handler is unavailable');
-      const headers = new Headers(request.headers);
-      headers.set('x-internal-request-origin', new URL(request.url).origin);
-      headers.set(
-        'x-internal-client-ip',
-        request.headers.get('cf-connecting-ip') || 'unknown',
-      );
-      return await handler.fetch(
-        new Request(request, { headers }) as typeof request,
-        bindings,
-        context,
-      );
-    } catch {
-      return Response.json({ status: 'error' }, { status: 503 });
-    }
+  fetch(request, bindings, context) {
+    const traceId = randomUUID();
+    return withTraceId(traceId, async () => {
+      try {
+        // Initialize in the first request context, never perform I/O at module load.
+        await initialize();
+        if (!handler.fetch) throw new Error('Node HTTP handler is unavailable');
+        const headers = new Headers(request.headers);
+        headers.set(INTERNAL_TRACE_HEADER, traceId);
+        headers.set('x-internal-request-origin', new URL(request.url).origin);
+        headers.set(
+          'x-internal-client-ip',
+          request.headers.get('cf-connecting-ip') || 'unknown',
+        );
+        return await handler.fetch(
+          new Request(request, { headers }) as typeof request,
+          bindings,
+          context,
+        );
+      } catch (error) {
+        const errorMessage = 'Worker could not process the HTTP request';
+        logEvent('error', 'worker.request.failed', errorMessage, {
+          errorMessage,
+          status: 503,
+          method: request.method,
+          ...errorDetails(error),
+        });
+        return Response.json(
+          { status: 'error' },
+          { status: 503, headers: { [TRACE_HEADER]: traceId } },
+        );
+      }
+    });
   },
 } satisfies ExportedHandler<Env>;

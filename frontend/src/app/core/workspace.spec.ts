@@ -126,7 +126,9 @@ describe('financial navigation and transaction chooser', () => {
                 balances: [],
                 recentTransactions: [],
               }
-            : data(0),
+            : path.endsWith('/accounts?status=all')
+              ? { accounts: [{ id: 'archived', status: 'archived' }] }
+              : data(1),
         ) as never,
     );
     const fixture = TestBed.createComponent(Finance);
@@ -149,7 +151,17 @@ describe('financial navigation and transaction chooser', () => {
     button.click();
     button.click();
     expect(show).toHaveBeenCalledOnce();
-    expect(element.querySelectorAll('dialog button:disabled')).toHaveLength(3);
+    await fixture.whenStable();
+    const disabled = Array.from(dialog.querySelectorAll('button:disabled'));
+    expect(disabled.map((button) => button.textContent?.trim())).toEqual(['Enter manually']);
+    expect(dialog.textContent).toContain('Add an active account');
+    const links = Array.from(dialog.querySelectorAll('a[href]'));
+    expect(links.map((link) => link.getAttribute('href'))).toContain(
+      '/transactions/import?source=sms',
+    );
+    expect(links.map((link) => link.getAttribute('href'))).toContain(
+      '/transactions/import?source=screenshot',
+    );
     Array.from(dialog.querySelectorAll('button'))
       .find((b) => b.textContent?.includes('Close'))!
       .click();

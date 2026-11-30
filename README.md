@@ -190,7 +190,8 @@ authorized workspace summary. Open Transactions to record an expense, income,
 transfer or refund, search and filter the list, and review, edit or void a saved
 transaction. Dashboard's Add transaction menu also leads to manual entry.
 Add transaction and Add account open modal forms with keyboard dismissal.
-SMS and image import are planned for later issues.
+Transactions also supports reviewing drafts from pasted bank messages and
+receipt images before confirmation.
 
 To run the full local navigation/accessibility check:
 
@@ -296,7 +297,9 @@ The body accepts only one string field of 1–256 characters. These routes are
 absent from default/test/production deployments; this is not a financial API.
 
 See [issue #3 verification and decisions](docs/verification/issue-3.md) for the
-acceptance record and remaining production decisions.
+original infrastructure verification. See [MVP acceptance](docs/verification/issue-22.md)
+and [production readiness](docs/verification/production-readiness.md) for the
+current test results, D1 Time Travel drill and decisions before launch.
 
 For separate Node/Angular development, use two terminals after the root install:
 
@@ -404,6 +407,30 @@ Run `npm run verify:accounts` for disposable local D1 API checks after building;
 The [recognition API](docs/api/recognition.md) validates drafts from text or one
 JPEG, PNG, or WebP image. A server-side `OPENAI_API_KEY` enables live extraction.
 The local Workerd acceptance tests substitute a provider and use synthetic data.
+
+## Site feedback
+
+Signed-in users can submit a title and message from **Profile → Feedback**.
+Submissions create public issues in `seregka23/finance-repo`. The form reminds
+users to omit private information. The Worker uses only the submitted title
+and message as issue content.
+
+Enable submissions by creating a GitHub fine-grained token for
+`seregka23/finance-repo` with repository permission **Issues: Read and write**.
+In Cloudflare, add `GITHUB_FEEDBACK_TOKEN` as a **Secret** under **Settings →
+Variables and Secrets** for the Worker serving the site. The existing default
+Worker is `finance-repo`. From the repository root, the equivalent Wrangler
+command for that Worker is:
+
+```sh
+npx wrangler secret put GITHUB_FEEDBACK_TOKEN --env ""
+```
+
+Wrangler prompts for the value and deploys the updated secret to that Worker.
+The authenticated endpoint is `POST /api/v1/feedback` and returns the created
+issue number and link. The local Worker verification uses a synthetic GitHub
+stub. [GitHub issue permissions](https://docs.github.com/en/rest/issues/issues#create-an-issue) ·
+[Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
 
 ## Transaction CSV export
 
