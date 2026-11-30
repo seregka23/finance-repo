@@ -8,20 +8,20 @@
   }
   @if (!authMode()) {
     <div class="actions auth-choices">
-      <button type="button" class="btn primary" (click)="chooseAuth('login')">
+      <button type="button" matButton="filled" (click)="chooseAuth('login')">
         {{ i18n.t('Sign in') }}
       </button>
-      <button type="button" class="btn" (click)="chooseAuth('register')">
+      <button type="button" matButton="outlined" (click)="chooseAuth('register')">
         {{ i18n.t('Create account') }}
       </button>
     </div>
   } @else {
     <h2>{{ authMode() === 'login' ? i18n.t('Sign in') : i18n.t('Create account') }}</h2>
     <form (submit)="authenticate($event)">
-      <label for="auth-email"
-        >{{ i18n.t('Email address') }}
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Email address') }}</mat-label>
         <input
-          class="field"
+          matInput
           id="auth-email"
           name="email"
           type="email"
@@ -29,29 +29,28 @@
           required
           maxlength="254"
         />
-      </label>
-      <label for="auth-password"
-        >{{ i18n.t('Password') }}
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Password') }}</mat-label>
         <input
-          class="field"
+          matInput
           id="auth-password"
           name="password"
           type="password"
           [attr.autocomplete]="authMode() === 'login' ? 'current-password' : 'new-password'"
-          [attr.aria-describedby]="authMode() === 'register' ? 'auth-password-hint' : null"
           [attr.minlength]="authMode() === 'register' ? 12 : null"
           maxlength="128"
           required
         />
-      </label>
+        @if (authMode() === 'register') {
+          <mat-hint id="auth-password-hint">{{ i18n.t('Use 12 to 128 characters.') }}</mat-hint>
+        }
+      </mat-form-field>
       @if (authMode() === 'register') {
-        <span class="hint" id="auth-password-hint">{{ i18n.t('Use 12 to 128 characters.') }}</span>
-      }
-      @if (authMode() === 'register') {
-        <label for="auth-confirmation"
-          >{{ i18n.t('Confirm password') }}
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Confirm password') }}</mat-label>
           <input
-            class="field"
+            matInput
             id="auth-confirmation"
             name="confirmation"
             type="password"
@@ -60,12 +59,12 @@
             maxlength="128"
             required
           />
-        </label>
+        </mat-form-field>
       }
       @if (authError()) {
         <div class="alert" role="alert">{{ i18n.t(authError()) }}</div>
       }
-      <button class="btn primary" type="submit" [disabled]="authPending()">
+      <button matButton="filled" type="submit" [disabled]="authPending()">
         {{
           authPending()
             ? authMode() === 'login'
@@ -79,7 +78,8 @@
     </form>
     <button
       type="button"
-      class="textbtn auth-switch"
+      matButton
+      class="auth-switch"
       [disabled]="authPending()"
       (click)="chooseAuth(authMode() === 'login' ? 'register' : 'login')"
     >

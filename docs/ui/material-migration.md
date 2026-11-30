@@ -53,3 +53,24 @@ progress bar's clamped value and localized percentage. A Chromium check of the
 production build used stubbed API replies at 1440 × 800 and 375 × 800 in each
 language. It covered create, edit, remove, keyboard focus and Escape, and ran
 axe-core on the populated page, editor and confirmation.
+
+## Navigation and household forms
+
+[Issue #75](https://github.com/seregka23/finance-repo/issues/75) applies the shared
+theme to outlined form fields and Material buttons for sign-in, registration,
+settings, categories and feedback. Settings and categories keep their inline
+forms. Category and shell selectors retain native keyboard and touch behavior.
+Feedback uses a Material dialog and retains unsent text when the dialog closes.
+The navigation keeps native router links, with a Material ripple, an active
+indicator, and a two-row layout on narrow phones.
+
+Sign-in and feedback controls load through Angular deferred views. The
+production build measures 451.63 kB raw and 111.33 kB estimated transfer
+initially, compared with the pilot's 473.17 kB and 117.28 kB. The deferred
+components share Material code with the lazy routes.
+
+Chromium verification against a disposable Worker and D1 database covers
+registration, sign-in, settings and invitations, category actions, and
+feedback draft recovery. The navigation checks exercise keyboard activation,
+route heading focus, and small-screen layout. Axe scans cover the sign-in,
+registration, settings, categories, navigation, and feedback states.

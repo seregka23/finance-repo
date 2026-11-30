@@ -168,7 +168,7 @@ try {
           .getByRole("button", { name: "Sign in", exact: true })
           .click();
         await page
-          .getByText("Invalid email or password", { exact: true })
+          .getByText("Invalid email or password.", { exact: true })
           .waitFor();
         await page.getByLabel("Password", { exact: true }).fill(password);
         await page

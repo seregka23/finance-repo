@@ -39,6 +39,22 @@ const names = [
   "Reserves",
   "Reports",
 ];
+const selectedNavColor = "rgb(48, 62, 105)";
+
+function navigationStates(links, selectedColor) {
+  return links.map((link) => {
+    const iconFrame = link.querySelector(".nav-icon-frame");
+    return {
+      current: link.getAttribute("aria-current") === "page",
+      highlighted: [link, iconFrame].some(
+        (element) =>
+          element &&
+          getComputedStyle(element).backgroundColor === selectedColor,
+      ),
+    };
+  });
+}
+
 async function check(name, fn) {
   await fn();
   checks.push(name);
@@ -181,7 +197,7 @@ async function run() {
     },
   );
   await check(
-    "profile feedback is accessible and sends an issue on mobile",
+    "profile feedback is accessible, preserves drafts and sends an issue on mobile",
     async () => {
       const profile = page.locator(".profile-menu summary");
       const feedback = page.getByRole("button", {
@@ -208,29 +224,27 @@ async function run() {
         assert.ok(
           await dialog.getByText(/will be public on GitHub/).isVisible(),
         );
-        assert.ok(
-          await title.evaluate((field) => field === document.activeElement),
+        await page.waitForFunction(
+          () => document.activeElement?.id === "feedback-title",
         );
         const bounds = await dialog.boundingBox();
         assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
         await axe(page, `${width}px feedback dialog`);
         await screenshot(page, `feedback-${width}px`);
         if (width === 1440) {
+          await title.fill("Feedback fixture browser");
+          await message.fill("Synthetic feedback message");
           await page.keyboard.press("Escape");
           await dialog.waitFor({ state: "hidden" });
-          assert.ok(
-            await profile.evaluate(
-              (summary) =>
-                summary === document.activeElement ||
-                summary.parentElement.contains(document.activeElement),
-            ),
+          await page.waitForFunction(() =>
+            Boolean(document.activeElement?.closest(".profile-menu")),
           );
           if (await profile.evaluate((summary) => summary.parentElement.open))
             await profile.click();
         }
       }
-      await title.fill("Feedback fixture browser");
-      await message.fill("Synthetic feedback message");
+      assert.equal(await title.inputValue(), "Feedback fixture browser");
+      assert.equal(await message.inputValue(), "Synthetic feedback message");
       await dialog
         .getByRole("button", { name: "Send feedback", exact: true })
         .click();
@@ -301,27 +315,29 @@ async function run() {
             );
           const colors = await nav()
             .getByRole("link")
-            .evaluateAll((links) =>
-              links.map((link) => ({
-                current: link.getAttribute("aria-current") === "page",
-                background: getComputedStyle(link).backgroundColor,
-              })),
-            );
+            .evaluateAll(navigationStates, selectedNavColor);
           assert.equal(
-            colors.filter((link) => link.background === "rgb(48, 62, 105)")
-              .length,
+            colors.filter((link) => link.highlighted).length,
             1,
             "Only the current destination is visually selected",
           );
-          assert.ok(
-            colors.find((link) => link.current)?.background ===
-              "rgb(48, 62, 105)",
-          );
+          assert.ok(colors.find((link) => link.current)?.highlighted);
           if (name === "Dashboard") await screenshot(page, `${size}-dashboard`);
           if (size === "mobile" && name === "Reports")
             await screenshot(page, "mobile-reports");
           await axe(page, `${size} ${name}`);
         }
+        const dashboard = nav().getByRole("link", {
+          name: "Dashboard",
+          exact: true,
+        });
+        await dashboard.focus();
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(
+          () =>
+            location.pathname === "/dashboard" &&
+            document.activeElement?.tagName === "H1",
+        );
       },
     );
     await check(
@@ -341,11 +357,9 @@ async function run() {
             .getByRole("button", { name: "Enter manually", exact: true })
             .isDisabled(),
         );
-        assert.ok(
-          await dialog
-            .getByRole("link", { name: "Go to accounts", exact: true })
-            .isVisible(),
-        );
+        await dialog
+          .getByRole("link", { name: "Go to accounts", exact: true })
+          .waitFor();
         for (let i = 0; i < 6; i++) {
           await page.keyboard.press("Tab");
           assert.ok(
@@ -398,10 +412,20 @@ async function run() {
     );
   }
   await check(
-    "profile settings entry, refresh and browser history",
+    "profile settings entry, rename, invitation, refresh and browser history",
     async () => {
       await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.locator("summary").click();
+      const profile = page.locator(".profile-menu summary");
+      await profile.focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Escape");
+      assert.equal(
+        await page.locator(".profile-menu").getAttribute("open"),
+        null,
+      );
+      assert.ok(await profile.evaluate((el) => el === document.activeElement));
+      await page.keyboard.press("Enter");
       await page
         .locator(".profile-links")
         .getByRole("link", { name: "Household settings", exact: true })
@@ -419,17 +443,38 @@ async function run() {
       );
       assert.equal(await nav().locator('[aria-current="page"]').count(), 0);
       assert.ok(
-        await nav()
-          .getByRole("link")
-          .evaluateAll((links) =>
-            links.every(
-              (link) =>
-                getComputedStyle(link).backgroundColor !== "rgb(48, 62, 105)",
-            ),
-          ),
+        (
+          await nav()
+            .getByRole("link")
+            .evaluateAll(navigationStates, selectedNavColor)
+        ).every((link) => !link.highlighted),
       );
       await screenshot(page, "desktop-settings");
       await axe(page, "settings");
+      const householdName = page.getByLabel("Household name", { exact: true });
+      await householdName.fill("Renamed navigation household");
+      await page
+        .getByLabel("Time zone", { exact: true })
+        .fill("Europe/Belgrade");
+      await page
+        .getByRole("button", { name: "Save changes", exact: true })
+        .click();
+      await page
+        .getByText("Household settings saved.", { exact: true })
+        .waitFor();
+      await page
+        .getByLabel("Email address", { exact: true })
+        .fill("invitee@example.invalid");
+      await page
+        .getByRole("button", { name: "Create invitation", exact: true })
+        .click();
+      const link = page.getByLabel("Invitation link", { exact: true });
+      await link.waitFor();
+      assert.match(await link.inputValue(), /\/#invite=[A-Za-z0-9_-]{43}$/);
+      await page
+        .getByRole("button", { name: "Cancel invitation", exact: true })
+        .click();
+      await page.getByText("Invitation cancelled.", { exact: true }).waitFor();
       await navigate("Accounts");
       await navigate("Reports");
       await page.goBack();
@@ -1020,9 +1065,7 @@ async function run() {
       await expense
         .getByLabel(/^Reserve \(optional\)/)
         .selectOption(reserve.id);
-      const reserveAmount = expense.getByLabel("Amount from reserve", {
-        exact: true,
-      });
+      const reserveAmount = expense.getByLabel(/^Amount from reserve/);
       await reserveAmount.fill("8.00");
       await api(
         `${path}/reserves/${reserve.id}/movements`,
@@ -1145,6 +1188,9 @@ async function run() {
       await opener.focus();
       await opener.press("Enter");
       const dialog = page.getByRole("dialog");
+      await page.waitForFunction(
+        () => document.activeElement?.matches('[role="dialog"] h2'),
+      );
       await dialog.getByLabel(/^Category/).selectOption(category.id);
       await dialog.getByLabel(/^Monthly limit/).fill("10000.00");
       await axe(page, "320px monthly budget dialog");
@@ -1211,10 +1257,13 @@ async function run() {
       await page.getByText(/Known spending subtotal/).waitFor();
       assert.equal(await page.getByRole("progressbar").count(), 0);
       await axe(page, "320px incomplete budget");
-      page.once("dialog", (confirmation) => confirmation.accept());
       await page.getByRole("button", { name: /^Delete budget/ }).click();
       await page
-        .getByText(category.name, { exact: true })
+        .getByRole("alertdialog", { name: "Delete this budget?" })
+        .getByRole("button", { name: "Delete", exact: true })
+        .click();
+      await page
+        .getByRole("heading", { name: category.name, exact: true, level: 3 })
         .waitFor({ state: "hidden" });
     },
   );
@@ -1520,6 +1569,9 @@ async function run() {
       await page
         .getByRole("heading", { name: "Review draft", exact: true })
         .waitFor();
+      await review
+        .getByRole("radio", { name: "Attach to an existing expense" })
+        .check();
       await review
         .locator('select[formcontrolname="existingExpenseId"]')
         .selectOption(transactionId);

@@ -8,7 +8,7 @@
   <section class="panel">
     <h2>{{ i18n.t('Create a household first') }}</h2>
     <p class="sub">{{ i18n.t('Categories belong to a shared household.') }}</p>
-    <a class="btn" routerLink="/settings">{{ i18n.t('Go to household settings') }}</a>
+    <a matButton="outlined" routerLink="/settings">{{ i18n.t('Go to household settings') }}</a>
   </section>
 } @else {
   @if (error()) {
@@ -28,14 +28,15 @@
         }}
       </p>
       <div class="filters category-filters">
-        <label
-          >{{ i18n.t('Search categories')
-          }}<input class="field" type="search" [value]="query()" (input)="setQuery($event)"
-        /></label>
-        <div class="category-status">
-          <label for="category-status">{{ i18n.t('Status') }}</label><select
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Search categories') }}</mat-label>
+          <input matInput type="search" [value]="query()" (input)="setQuery($event)" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Status') }}</mat-label>
+          <select
+            matNativeControl
             id="category-status"
-            class="field"
             [value]="status()"
             (change)="setStatus($event)"
           >
@@ -43,13 +44,15 @@
             <option value="active">{{ i18n.t('Active') }}</option>
             <option value="archived">{{ i18n.t('Archived') }}</option>
           </select>
-        </div>
+        </mat-form-field>
       </div>
       @if (loading()) {
         <p role="status">{{ i18n.t('Loading categories…') }}</p>
       } @else if (loadError()) {
         <div class="alert" role="alert">{{ i18n.t(loadError()) }}</div>
-        <button class="btn" type="button" (click)="retry()">{{ i18n.t('Try again') }}</button>
+        <button matButton="outlined" type="button" (click)="retry()">
+          {{ i18n.t('Try again') }}
+        </button>
       } @else if (!rows().length) {
         <app-results-state [message]="i18n.t('No categories yet. Create one to get started.')" />
       } @else if (!filtered().length) {
@@ -59,14 +62,14 @@
           <div class="category-row">
             @if (editing() === row.id) {
               <form [formGroup]="editForm" (ngSubmit)="rename(row)">
-                <label
-                  >{{ i18n.t('Category name')
-                  }}<input #editInput class="field" formControlName="name" maxlength="80" required
-                /></label>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>{{ i18n.t('Category name') }}</mat-label>
+                  <input #editInput matInput formControlName="name" maxlength="80" required />
+                </mat-form-field>
                 <div class="actions">
-                  <button class="btn primary" type="submit" [disabled]="busy()">
+                  <button matButton="filled" type="submit" [disabled]="busy()">
                     {{ busy() ? i18n.t('Saving…') : i18n.t('Save name') }}</button><button
-                    class="btn"
+                    matButton="outlined"
                     type="button"
                     [disabled]="busy()"
                     (click)="cancelEdit(row.id)"
@@ -92,7 +95,7 @@
               </div>
               <div class="actions">
                 <button
-                  class="btn"
+                  matButton="outlined"
                   type="button"
                   [disabled]="busy()"
                   #renameButton
@@ -101,7 +104,7 @@
                   [attr.aria-label]="i18n.t('Rename {name}', { name: row.name })"
                 >
                   {{ i18n.t('Rename') }}</button><button
-                  class="btn"
+                  matButton="outlined"
                   type="button"
                   [disabled]="busy()"
                   (click)="toggle(row)"
@@ -125,20 +128,18 @@
         {{ i18n.t('Choose a type for this category. You can rename or archive it later.') }}
       </p>
       <form [formGroup]="form" (ngSubmit)="create()">
-        <label
-          >{{ i18n.t('Name') }}<input class="field" formControlName="name" maxlength="80" required
-        /></label>
-        <div class="category-type">
-          <label for="category-type">{{ i18n.t('Type') }}</label><select
-            id="category-type"
-            class="field"
-            formControlName="type"
-          >
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Name') }}</mat-label>
+          <input matInput formControlName="name" maxlength="80" required />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Type') }}</mat-label>
+          <select matNativeControl id="category-type" formControlName="type">
             <option value="expense">{{ i18n.t('Expense') }}</option>
             <option value="income">{{ i18n.t('Income') }}</option>
           </select>
-        </div>
-        <button class="btn primary" type="submit" [disabled]="busy()">
+        </mat-form-field>
+        <button matButton="filled" type="submit" [disabled]="busy()">
           {{ busy() ? i18n.t('Saving…') : i18n.t('Create category') }}
         </button>
       </form>
@@ -149,7 +150,7 @@
           </p>
           @for (name of suggestions().expense; track name) {
             <button
-              class="btn"
+              matButton="outlined"
               type="button"
               [disabled]="busy()"
               (click)="suggest(i18n.t(name), 'expense')"
@@ -159,7 +160,7 @@
           }
           @for (name of suggestions().income; track name) {
             <button
-              class="btn"
+              matButton="outlined"
               type="button"
               [disabled]="busy()"
               (click)="suggest(i18n.t(name), 'income')"

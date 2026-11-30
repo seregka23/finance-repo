@@ -21,19 +21,23 @@
             routerLinkActive="active"
             ariaCurrentWhenActive="page"
             [attr.aria-label]="i18n.t(item.label)"
+            matRipple
+            matRippleColor="rgba(197, 206, 255, 0.18)"
           >
-            <svg
-              class="nav-icon"
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.65"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path [attr.d]="item.icon" /></svg
-            ><span>{{ i18n.t(item.label) }}</span>
+            <span class="nav-icon-frame" aria-hidden="true">
+              <svg
+                class="nav-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path [attr.d]="item.icon" />
+              </svg>
+            </span>
+            <span class="nav-label">{{ i18n.t(item.label) }}</span>
           </a>
         }
       </nav>
@@ -84,14 +88,16 @@
         </div>
       }
       @if (api.session()) {
-        <details class="profile-menu">
+        <details #profile class="profile-menu" (keydown.escape)="closeProfile($event, profile)">
           <summary>{{ i18n.t('Profile') }}</summary>
           <div class="profile-links">
             <p>{{ api.session()!.user.email }}</p>
             <a routerLink="/settings">{{ i18n.t('Household settings') }}</a>
             <a routerLink="/categories">{{ i18n.t('Categories') }}</a>
-            <app-feedback />
-            <button type="button" class="textbtn" (click)="logout()">
+            @defer (when api.session()) {
+              <app-feedback />
+            }
+            <button type="button" matButton class="profile-action" (click)="logout()">
               {{ i18n.t('Sign out') }}
             </button>
           </div>
@@ -105,7 +111,7 @@
         @if (error()) {
           <div class="alert" role="alert">
             {{ i18n.t(error()) }}
-            <button class="textbtn" type="button" (click)="load()">{{ i18n.t('Retry') }}</button>
+            <button matButton type="button" (click)="load()">{{ i18n.t('Retry') }}</button>
             <a href="/">{{ i18n.t('Reload page') }}</a>
           </div>
         }
@@ -115,10 +121,16 @@
             <p>
               {{ i18n.t('Sign-in is temporarily unavailable. Please try again.') }}
             </p>
-            <button class="btn" (click)="load()">{{ i18n.t('Try again') }}</button>
+            <button matButton="outlined" type="button" (click)="load()">
+              {{ i18n.t('Try again') }}
+            </button>
           </section>
         } @else if (config()?.configured && !api.session()) {
-          <app-auth-panel [invite]="invite()" />
+          @defer (when config()?.configured) {
+            <app-auth-panel [invite]="invite()" />
+          } @loading {
+            <p role="status">{{ i18n.t('Loading your workspace…') }}</p>
+          }
         } @else if (api.session()) {
           @if (invite()) {
             <section class="panel invite-review">
@@ -132,10 +144,15 @@
                 }}
               </p>
               <div class="actions">
-                <button class="btn primary" [disabled]="accepting()" (click)="accept()">
-                  {{
-                    accepting() ? i18n.t('Accepting…') : i18n.t('Accept invitation')
-                  }}</button><button class="btn" (click)="dismissInvite()">
+                <button
+                  matButton="filled"
+                  type="button"
+                  [disabled]="accepting()"
+                  (click)="accept()"
+                >
+                  {{ accepting() ? i18n.t('Accepting…') : i18n.t('Accept invitation') }}
+                </button>
+                <button matButton="outlined" type="button" (click)="dismissInvite()">
                   {{ i18n.t('Dismiss') }}
                 </button>
               </div>

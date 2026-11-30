@@ -10,13 +10,16 @@ import {
   viewChildren,
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { MatButton } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
 import { CategoriesService, Category, CategoryStatus, CategoryType } from './categories.service';
 import { ResultsState } from '../../shared/ui/results-state';
 
 @Component({
-  imports: [ReactiveFormsModule, RouterLink, ResultsState],
+  imports: [ReactiveFormsModule, MatButton, MatFormFieldModule, MatInput, RouterLink, ResultsState],
   templateUrl: './categories.html',
   styleUrl: './categories.css',
 })
@@ -24,8 +27,10 @@ export class Categories {
   protected readonly i18n = inject(Localization);
   protected readonly api = inject(Api);
   private readonly service = inject(CategoriesService);
-  private readonly editInput = viewChild<ElementRef<HTMLInputElement>>('editInput');
-  private readonly renameButtons = viewChildren<ElementRef<HTMLButtonElement>>('renameButton');
+  private readonly editInput = viewChild('editInput', { read: ElementRef<HTMLInputElement> });
+  private readonly renameButtons = viewChildren('renameButton', {
+    read: ElementRef<HTMLButtonElement>,
+  });
   protected readonly rows = signal<Category[]>([]);
   protected readonly loading = signal(false);
   protected readonly loadError = signal('');

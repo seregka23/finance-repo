@@ -1,21 +1,37 @@
-import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  TemplateRef,
+  viewChild,
+} from '@angular/core';
 import { form, FormField, maxLength, required } from '@angular/forms/signals';
+import { MatButton } from '@angular/material/button';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
 import { Api, ApiError } from '../../core/api';
 import { Localization } from '../../core/i18n/localization';
-import { containDialogFocus, openCreationDialog } from '../../shared/ui/creation-dialog';
 
 @Component({
   selector: 'app-feedback',
-  imports: [FormField],
+  imports: [FormField, MatButton, MatDialogModule, MatFormFieldModule, MatInput],
   templateUrl: './feedback.html',
   styleUrl: './feedback.css',
 })
 export class Feedback {
   protected readonly i18n = inject(Localization);
   private readonly api = inject(Api);
-  private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
-  private readonly trigger = viewChild<ElementRef<HTMLButtonElement>>('trigger');
-  protected readonly containFocus = containDialogFocus;
+  private readonly dialogs = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly dialog = viewChild.required<TemplateRef<unknown>>('dialog');
+  private readonly trigger = viewChild.required('trigger', { read: ElementRef<HTMLButtonElement> });
+  private dialogRef: MatDialogRef<unknown> | null = null;
   protected readonly pending = signal(false);
   protected readonly error = signal('');
   protected readonly issue = signal<{ number: number; url: string } | null>(null);
@@ -26,21 +42,33 @@ export class Feedback {
     required(path.message);
     maxLength(path.message, 2000);
   });
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.dialogRef?.close());
+  }
+
   protected open(): void {
+    if (this.dialogRef) return;
     if (this.issue()) {
       this.model.set({ title: '', message: '' });
       this.issue.set(null);
       this.error.set('');
     }
-    openCreationDialog(this.dialog()?.nativeElement);
-  }
-  protected close(): void {
-    this.dialog()?.nativeElement.close();
-  }
-  protected restore(): void {
-    const trigger = this.trigger()?.nativeElement;
-    if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus();
-    else document.querySelector<HTMLElement>('.profile-menu summary')?.focus();
+    const trigger = this.trigger().nativeElement;
+    const ref = this.dialogs.open(this.dialog(), {
+      width: '480px',
+      maxWidth: 'calc(100vw - 32px)',
+      ariaModal: true,
+      autoFocus: '#feedback-title',
+      restoreFocus: false,
+    });
+    this.dialogRef = ref;
+    ref.afterClosed().subscribe(() => {
+      this.dialogRef = null;
+      if (this.destroyRef.destroyed) return;
+      const profile = trigger.closest('details');
+      (profile && !profile.open ? profile.querySelector('summary') : trigger)?.focus();
+    });
   }
   protected async send(): Promise<void> {
     if (this.pending()) return;
@@ -67,9 +95,9 @@ export class Feedback {
         this.error.set('Feedback may have been sent. Check GitHub before trying again.');
       } else {
         this.issue.set({ number: result.issueNumber, url: result.issueUrl });
-        setTimeout(() =>
-          this.dialog()?.nativeElement.querySelector<HTMLElement>('#feedback-issue-link')?.focus(),
-        );
+        afterNextRender(() => document.getElementById('feedback-issue-link')?.focus(), {
+          injector: this.injector,
+        });
       }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {

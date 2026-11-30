@@ -141,7 +141,11 @@ async function run() {
   const owner = await cookie("owner"),
     member = await cookie("member"),
     stranger = await cookie("newcomer");
-  const h = (await api("/api/v1/session", owner)).households[0];
+  const h = await api("/api/v1/households", owner, {
+    method: "POST",
+    body: { name: "Category verification household" },
+    status: 201,
+  });
   const other = await api("/api/v1/households", stranger, {
     method: "POST",
     body: { name: "Unrelated category household" },
@@ -451,6 +455,7 @@ async function run() {
     "category browser flow creates, renames, archives, restores and resets real filters",
     async () => {
       await page.goto(base + "/_verification/sign-in/owner");
+      await page.locator("#household-selector").selectOption(h.id);
       await page.locator("summary").click();
       await page
         .locator(".profile-links")
@@ -546,6 +551,7 @@ async function run() {
         await screenshot(page, name + "-categories");
       }
       await page.reload();
+      await page.locator("#household-selector").selectOption(h.id);
       await page
         .getByRole("button", { name: "Archive Browser renamed", exact: true })
         .waitFor();
@@ -564,6 +570,7 @@ async function run() {
         await route.continue();
       });
       const reloading = page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator("#household-selector").selectOption(h.id);
       await page.getByText("Loading categories…", { exact: true }).waitFor();
       assert.equal(
         await page
@@ -595,9 +602,12 @@ async function run() {
         else await route.continue();
       });
       await page.reload();
+      await page.locator("#household-selector").selectOption(h.id);
       await page
         .getByRole("alert")
-        .filter({ hasText: "Category service unavailable" })
+        .filter({
+          hasText: "The service is temporarily unavailable. Please try again later.",
+        })
         .waitFor();
       assert.equal(
         await page

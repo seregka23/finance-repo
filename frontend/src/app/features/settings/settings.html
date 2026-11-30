@@ -23,22 +23,22 @@
       </p>
       @if (!household() || household()!.role === 'owner') {
         <form [formGroup]="form" (ngSubmit)="save()">
-          <label
-            >{{ i18n.t('Household name')
-            }}<input class="field" formControlName="name" maxlength="100" required /></label
-          ><label
-            >{{ i18n.t('Time zone') }}
-            <span class="hint">{{
-              i18n.t('Optional · IANA name, for example Europe/Belgrade')
-            }}</span><input class="field" formControlName="timeZone" placeholder="Europe/Belgrade"
-          /></label>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{ i18n.t('Household name') }}</mat-label>
+            <input matInput formControlName="name" maxlength="100" required />
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{ i18n.t('Time zone') }}</mat-label>
+            <input matInput formControlName="timeZone" placeholder="Europe/Belgrade" />
+            <mat-hint>{{ i18n.t('Optional · IANA name, for example Europe/Belgrade') }}</mat-hint>
+          </mat-form-field>
           @if (household()) {
             <p class="sub">
               {{ i18n.t('Base currency:') }} <strong>{{ household()!.baseCurrency }}</strong>
             </p>
           }
           <div class="actions">
-            <button class="btn primary" type="submit" [disabled]="busy()">
+            <button matButton="filled" type="submit" [disabled]="busy()">
               {{
                 busy()
                   ? i18n.t('Saving…')
@@ -71,7 +71,7 @@
       <section class="panel">
         <h2>{{ i18n.t('Categories') }}</h2>
         <p class="sub">{{ i18n.t('Manage the categories shared by this household.') }}</p>
-        <a class="btn" routerLink="/categories">{{ i18n.t('Manage categories') }}</a>
+        <a matButton="outlined" routerLink="/categories">{{ i18n.t('Manage categories') }}</a>
       </section>
       <section class="panel">
         <h2>{{ i18n.t('People') }}</h2>
@@ -97,17 +97,18 @@
                 @if (confirmMember() === member.id) {
                   <div class="confirm">
                     <span>{{ i18n.t('Revoke access?') }}</span><button
-                      class="textbtn danger"
+                      matButton
+                      class="danger"
                       [disabled]="busy()"
                       (click)="remove('members', member.id)"
                     >
                       {{ i18n.t('Yes, revoke') }}</button
-                    ><button class="textbtn" (click)="confirmMember.set(null)">
+                    ><button matButton (click)="confirmMember.set(null)">
                       {{ i18n.t('Keep') }}
                     </button>
                   </div>
                 } @else {
-                  <button class="textbtn danger" (click)="confirmMember.set(member.id)">
+                  <button matButton class="danger" (click)="confirmMember.set(member.id)">
                     {{ i18n.t('Revoke access') }}
                   </button>
                 }
@@ -136,7 +137,8 @@
               </div>
               @if (household()!.role === 'owner') {
                 <button
-                  class="textbtn danger"
+                  matButton
+                  class="danger"
                   [disabled]="busy()"
                   (click)="remove('invitations', inv.id)"
                 >
@@ -147,7 +149,7 @@
           }
         } @else {
           <p class="empty">{{ i18n.t('People could not be loaded.') }}</p>
-          <button class="btn" (click)="loadMembers(household()!.id)">
+          <button matButton="outlined" (click)="loadMembers(household()!.id)">
             {{ i18n.t('Try again') }}
           </button>
         }
@@ -165,26 +167,21 @@
         }}
       </p>
       <form [formGroup]="invitationForm" (ngSubmit)="invite()">
-        <label
-          >{{ i18n.t('Email address')
-          }}<input
-            class="field"
-            type="email"
-            autocomplete="email"
-            formControlName="email"
-            required /></label
-        ><button class="btn primary" type="submit" [disabled]="busy()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Email address') }}</mat-label>
+          <input matInput type="email" autocomplete="email" formControlName="email" required />
+        </mat-form-field>
+        <button matButton="filled" type="submit" [disabled]="busy()">
           {{ i18n.t('Create invitation') }}
         </button>
       </form>
       @if (inviteLink()) {
         <div class="linkbox">
-          <label for="invite-link">{{ i18n.t('Invitation link') }}</label><input
-            id="invite-link"
-            class="field"
-            readonly
-            [value]="inviteLink()"
-          /><button class="btn" type="button" (click)="copy()">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{ i18n.t('Invitation link') }}</mat-label>
+            <input matInput id="invite-link" readonly [value]="inviteLink()" />
+          </mat-form-field>
+          <button matButton="outlined" type="button" (click)="copy()">
             {{ i18n.t('Copy link') }}
           </button>
           <p class="sub">
