@@ -1,10 +1,15 @@
 import { Localization } from '../../../core/i18n/localization';
 import { Component, inject, input, signal } from '@angular/core';
+import { MatButton } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
 import { Api, ApiError } from '../../../core/api';
 
 @Component({
   selector: 'app-auth-panel',
+  imports: [MatButton, MatFormFieldModule, MatInput],
   templateUrl: './auth-panel.html',
+  styleUrl: './auth-panel.css',
 })
 export class AuthPanel {
   protected readonly i18n = inject(Localization);

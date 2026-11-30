@@ -1,23 +1,21 @@
-form {
+.feedback-content {
   display: grid;
-  gap: 8px;
-  margin-top: 16px;
+  gap: 12px;
+  padding-block: 4px;
 }
-form label {
-  font-weight: 650;
+
+.feedback-content :is(.notice, .alert) {
+  margin: 0;
 }
+
+form {
+  margin-top: 0;
+}
+
 textarea {
-  width: 100%;
   resize: vertical;
 }
-form button {
+
+a {
   justify-self: start;
-  margin-top: 8px;
-}
-.notice,
-.alert {
-  margin-top: 16px;
-}
-dialog .btn {
-  padding-inline: 14px;
 }

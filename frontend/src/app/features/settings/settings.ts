@@ -1,9 +1,16 @@
 import { Localization } from '../../core/i18n/localization';
 import { Component, computed, effect, inject, signal } from '@angular/core';
+import { MatButton } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Api, Household, Members } from '../../core/api';
-@Component({ imports: [ReactiveFormsModule, RouterLink], templateUrl: './settings.html' })
+@Component({
+  imports: [ReactiveFormsModule, MatButton, MatFormFieldModule, MatInput, RouterLink],
+  templateUrl: './settings.html',
+  styleUrl: './settings.css',
+})
 export class Settings {
   protected readonly i18n = inject(Localization);
   protected readonly api = inject(Api);

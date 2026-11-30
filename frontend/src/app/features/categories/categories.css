@@ -4,22 +4,15 @@
   gap: 8px;
   margin: 16px 0 15px;
 }
-.category-filters .field {
-  width: 100%;
+.category-filters mat-form-field {
+  flex: 1 1 140px;
   min-width: 0;
 }
-.category-filters > label,
-.category-status {
-  display: grid;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 650;
-  flex: 1;
-  min-width: 140px;
+.panel > a {
+  margin-top: 12px;
 }
-.category-type {
-  display: grid;
-  gap: 4px;
+form > button {
+  justify-self: start;
 }
 .category-row {
   padding: 14px 0;
@@ -47,6 +40,6 @@
 .category-suggestions {
   margin-top: 16px;
 }
-.category-suggestions .btn {
+.category-suggestions button {
   margin: 8px 6px 0 0;
 }

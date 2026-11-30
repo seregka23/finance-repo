@@ -1,0 +1,12 @@
+form > button,
+.linkbox > button {
+  justify-self: start;
+}
+
+.panel > a {
+  margin-top: 12px;
+}
+
+button.danger {
+  --mat-button-text-label-text-color: var(--mat-sys-error);
+}

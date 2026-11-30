@@ -2,12 +2,14 @@ import { Localization } from './core/i18n/localization';
 import { Component, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { MatButton } from '@angular/material/button';
+import { MatRipple } from '@angular/material/core';
 import { Api, ApiError, AuthConfig } from './core/api';
 import { Feedback } from './features/feedback/feedback';
 import { AuthPanel } from './features/auth/auth-panel/auth-panel';
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, AuthPanel, Feedback],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, MatButton, MatRipple, AuthPanel, Feedback],
   templateUrl: './app.html',
   host: { '(window:hashchange)': 'captureInvitation()' },
 })
@@ -36,6 +38,12 @@ export class App {
   }
   protected selectHousehold(event: Event): void {
     this.api.selectedId.set((event.target as HTMLSelectElement).value);
+  }
+  protected closeProfile(event: Event, profile: HTMLDetailsElement): void {
+    if (!profile.open) return;
+    event.preventDefault();
+    profile.open = false;
+    profile.querySelector('summary')?.focus();
   }
   private readonly router = inject(Router);
   protected readonly config = signal<AuthConfig | null>(null);

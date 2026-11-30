@@ -1,0 +1,21 @@
+.auth-choices {
+  margin-top: 20px;
+}
+
+h2 {
+  margin-top: 24px;
+}
+
+form .alert {
+  margin: 0;
+}
+
+.auth-switch {
+  margin-top: 18px;
+  max-width: 100%;
+  min-height: 36px;
+  height: auto;
+  padding-block: 8px;
+  white-space: normal;
+  text-align: start;
+}

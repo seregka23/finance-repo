@@ -1,9 +1,18 @@
+import { OverlayContainer } from '@angular/cdk/overlay';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
+import { MATERIAL_ANIMATIONS } from '@angular/material/core';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
 import { vi } from 'vitest';
 import { Api, ApiError } from '../../core/api';
 import { Feedback } from './feedback';
 
 describe('feedback', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } }],
+    });
+  });
   afterEach(() => vi.restoreAllMocks());
   it('sends only trimmed text once and displays the verified issue link', async () => {
     const api = TestBed.inject(Api);
@@ -15,7 +24,10 @@ describe('feedback', () => {
     );
     const fixture = TestBed.createComponent(Feedback);
     fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
+    const trigger = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    const el = TestBed.inject(OverlayContainer).getContainerElement();
     const title = el.querySelector<HTMLInputElement>('#feedback-title')!;
     const message = el.querySelector<HTMLTextAreaElement>('#feedback-message')!;
     title.value = '  A useful title  ';
@@ -37,13 +49,23 @@ describe('feedback', () => {
       'https://github.com/seregka23/finance-repo/issues/42',
     );
     expect(el.textContent).toContain('View issue #42');
+    const dialogs = TestbedHarnessEnvironment.documentRootLoader(fixture);
+    await (await dialogs.getHarness(MatDialogHarness)).close();
+    expect(document.activeElement).toBe(trigger);
+    trigger.click();
+    await fixture.whenStable();
+    expect(el.querySelector<HTMLInputElement>('#feedback-title')?.value).toBe('');
+    expect(el.querySelector<HTMLTextAreaElement>('#feedback-message')?.value).toBe('');
   });
   it('preserves typed values and explains uncertain delivery', async () => {
     const api = TestBed.inject(Api);
     vi.spyOn(api, 'request').mockRejectedValue(new ApiError('FEEDBACK_FAILED', 'failure', 502));
     const fixture = TestBed.createComponent(Feedback);
     fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
+    const trigger = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    const el = TestBed.inject(OverlayContainer).getContainerElement();
     const title = el.querySelector<HTMLInputElement>('#feedback-title')!;
     const message = el.querySelector<HTMLTextAreaElement>('#feedback-message')!;
     title.value = 'Useful title';
@@ -58,5 +80,13 @@ describe('feedback', () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('Check GitHub');
     expect(title.value).toBe('Useful title');
     expect(message.value).toBe('Useful feedback message');
+    const dialogs = TestbedHarnessEnvironment.documentRootLoader(fixture);
+    await (await dialogs.getHarness(MatDialogHarness)).close();
+    trigger.click();
+    await fixture.whenStable();
+    expect(el.querySelector<HTMLInputElement>('#feedback-title')?.value).toBe('Useful title');
+    expect(el.querySelector<HTMLTextAreaElement>('#feedback-message')?.value).toBe(
+      'Useful feedback message',
+    );
   });
 });
