@@ -1,11 +1,9 @@
-// jsdom does not implement native dialog methods.
-HTMLDialogElement.prototype.showModal ??= function () {
-  this.setAttribute('open', '');
-};
-HTMLDialogElement.prototype.close ??= function () {
-  this.removeAttribute('open');
-};
+import { OverlayContainer } from '@angular/cdk/overlay';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MATERIAL_ANIMATIONS } from '@angular/material/core';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { Transactions } from './transactions';
@@ -15,6 +13,12 @@ import { AccountsService } from '../accounts/accounts.service';
 import { ReservesService } from '../reserves/reserves.service';
 import { CategoriesService } from '../categories/categories.service';
 import { FormGroup } from '@angular/forms';
+
+beforeEach(() => {
+  TestBed.configureTestingModule({
+    providers: [{ provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } }],
+  });
+});
 
 it('keeps pagination on applied filters and suppresses duplicate rows', async () => {
   const request = vi
@@ -162,15 +166,14 @@ it('validates transfer fields and asks before discarding an edited creation draf
   const fixture = TestBed.createComponent(Transactions);
   await fixture.whenStable();
   const component = fixture.componentInstance as unknown as {
-    create(): void;
     save(): Promise<void>;
-    cancelCreate(event?: Event, force?: boolean): void;
-    keepEditing(): void;
-    discardPrompt(): boolean;
     fieldIssue(): { field: string; message: string } | null;
     form: FormGroup;
   };
-  component.create();
+  const page = TestbedHarnessEnvironment.loader(fixture);
+  const overlays = TestbedHarnessEnvironment.documentRootLoader(fixture);
+  const opener = await page.getHarness(MatButtonHarness.with({ text: 'Add transaction' }));
+  await opener.click();
   component.form.patchValue({ type: 'transfer', fromAccountId: 'a', toAccountId: 'a' });
   await component.save();
   expect(component.fieldIssue()?.field).toBe('transaction-toAccountId');
@@ -180,13 +183,23 @@ it('validates transfer fields and asks before discarding an edited creation draf
   expect(request.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
 
   component.form.markAsDirty();
-  component.cancelCreate(new Event('cancel', { cancelable: true }));
-  expect(component.discardPrompt()).toBe(true);
-  component.keepEditing();
+  await fixture.whenStable();
+  const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+  const credit = overlay.querySelector<HTMLInputElement>('#transaction-creditAmount')!;
+  credit.focus();
+  credit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  const dialog = await overlays.getHarness(MatDialogHarness);
+  expect(await dialog.getTitleText()).toBe('Discard this transaction draft?');
+  expect(await dialog.getAriaLabelledby()).toBe('discard-transaction-heading');
+  expect(document.activeElement?.id).toBe('keep-transaction-draft');
+  await (await dialog.getHarness(MatButtonHarness.with({ text: 'Keep editing' }))).click();
   expect(component.form.value.creditAmount).toBe('6');
-  component.cancelCreate();
-  component.cancelCreate(undefined, true);
-  component.create();
+  expect(document.activeElement).toBe(credit);
+  await (await dialog.getHarness(MatButtonHarness.with({ text: 'Cancel' }))).click();
+  await (await dialog.getHarness(MatButtonHarness.with({ text: 'Discard draft' }))).click();
+  expect(await overlays.hasHarness(MatDialogHarness)).toBe(false);
+  expect(await (await opener.host()).isFocused()).toBe(true);
+  await opener.click();
   expect(component.form.value.creditAmount).toBe('');
 });
 
@@ -247,9 +260,8 @@ it('keeps expense drafts and requires confirmation of a revised reserve split', 
   };
   c.create();
   await fixture.whenStable();
-  const disclosure = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
-    '.transaction-optional-toggle',
-  )!;
+  const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+  const disclosure = overlay.querySelector<HTMLButtonElement>('.transaction-optional-toggle')!;
   expect(disclosure.getAttribute('aria-expanded')).toBe('false');
 
   c.form.patchValue({
@@ -265,30 +277,37 @@ it('keeps expense drafts and requires confirmation of a revised reserve split', 
   await c.save();
   await fixture.whenStable();
   expect(disclosure.getAttribute('aria-expanded')).toBe('true');
-  const reserveAmount = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
-    '#transaction-reserveAmount',
-  )!;
+  const reserveAmount = overlay.querySelector<HTMLInputElement>('#transaction-reserveAmount')!;
   expect(reserveAmount.getAttribute('aria-invalid')).toBe('true');
+  expect(reserveAmount.getAttribute('aria-describedby')).toBe('transaction-reserveAmount-error');
   expect(request.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
 
   c.form.controls['reserveAmount'].setValue('4.00');
   disclosure.click();
   await fixture.whenStable();
   expect(disclosure.getAttribute('aria-expanded')).toBe('false');
-  await c.save();
-  await fixture.whenStable();
+  const overlays = TestbedHarnessEnvironment.documentRootLoader(fixture);
+  const dialog = await overlays.getHarness(MatDialogHarness);
+  const save = await dialog.getHarness(MatButtonHarness.with({ text: 'Save' }));
+  await save.click();
   expect(disclosure.getAttribute('aria-expanded')).toBe('true');
-  expect(request.mock.calls.find((call) => call[1] === 'POST')?.[2]).toMatchObject({
+  const firstAttempt = request.mock.calls.find((call) => call[1] === 'POST');
+  expect(firstAttempt?.[2]).toMatchObject({
     reserveFunding: { reserveId: 'r', amountMinor: '400' },
   });
+  expect(firstAttempt?.[3]).toEqual({ 'Idempotency-Key': expect.any(String) });
   expect(c.revisedAllocation()).toBe('250');
   expect(c.form.value.merchant).toBe('Draft');
+  await save.click();
+  const attempts = request.mock.calls.filter((call) => call[1] === 'POST');
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1][3]).toEqual(firstAttempt?.[3]);
   c.useRevisedAllocation();
   await fixture.whenStable();
-  expect(reserveAmount.getAttribute('aria-invalid')).toBeNull();
+  expect(reserveAmount.getAttribute('aria-invalid')).toBe('false');
   expect(c.form.value.reserveAmount).toBe('2.50');
   expect(c.revisedAllocation()).toBeNull();
-  expect(request.mock.calls.filter((call) => call[1] === 'POST')).toHaveLength(1);
+  expect(request.mock.calls.filter((call) => call[1] === 'POST')).toHaveLength(2);
 });
 
 it('exports applied filters without pagination and shows an actionable size error', async () => {
@@ -332,7 +351,7 @@ it('exports applied filters without pagination and shows an actionable size erro
   await c.exportCsv();
   expect(requestBlob).toHaveBeenCalledWith('/households/h/transactions/export?search=100%25_');
   expect(c.exportError()).toContain('Narrow the filters');
-  requestBlob.mockResolvedValueOnce(new Blob(['<html>'], {type:'text/html'}));
+  requestBlob.mockResolvedValueOnce(new Blob(['<html>'], { type: 'text/html' }));
   await c.exportCsv();
   expect(c.exportError()).toContain('not a CSV file');
 });
@@ -341,16 +360,46 @@ it('does not download an export that resolves after a household switch', async (
   const { signal } = await import('@angular/core');
   const selectedId = signal('first');
   let resolveExport!: (value: Blob) => void;
-  const requestBlob = vi.fn().mockImplementation(() => new Promise<Blob>((resolve) => { resolveExport = resolve; }));
-  TestBed.configureTestingModule({ imports:[Transactions], providers:[provideRouter([]),
-    { provide:Api, useValue:{ selectedId, session:()=>({households:[]}), request:vi.fn().mockResolvedValue({transactions:[],nextCursor:null}), requestBlob, handleError:async()=> 'error' } },
-    { provide:Workspace, useValue:{load:vi.fn()} },
-    { provide:AccountsService, useValue:{list:async()=>({accounts:[]}),members:async()=>({members:[]})} },
-    { provide:CategoriesService, useValue:{list:async()=>({categories:[]})} },
-    { provide:ReservesService, useValue:{list:async()=>({reserves:[]})} },
-  ] });
-  const fixture=TestBed.createComponent(Transactions); await fixture.whenStable();
-  const c=fixture.componentInstance as unknown as {exportCsv():Promise<void>; exporting():boolean};
-  const pending=c.exportCsv(); selectedId.set('second'); TestBed.tick(); resolveExport(new Blob(['old'])); await pending;
-  expect(c.exporting()).toBe(false); expect(fixture.nativeElement.querySelector('a[download]')).toBeNull();
+  const requestBlob = vi.fn().mockImplementation(
+    () =>
+      new Promise<Blob>((resolve) => {
+        resolveExport = resolve;
+      }),
+  );
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId,
+          session: () => ({ households: [] }),
+          request: vi.fn().mockResolvedValue({ transactions: [], nextCursor: null }),
+          requestBlob,
+          handleError: async () => 'error',
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: { list: async () => ({ accounts: [] }), members: async () => ({ members: [] }) },
+      },
+      { provide: CategoriesService, useValue: { list: async () => ({ categories: [] }) } },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  const c = fixture.componentInstance as unknown as {
+    exportCsv(): Promise<void>;
+    exporting(): boolean;
+  };
+  const pending = c.exportCsv();
+  selectedId.set('second');
+  TestBed.tick();
+  resolveExport(new Blob(['old']));
+  await pending;
+  expect(c.exporting()).toBe(false);
+  expect(fixture.nativeElement.querySelector('a[download]')).toBeNull();
 });

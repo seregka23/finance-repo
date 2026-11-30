@@ -881,7 +881,7 @@ async function run() {
           .balanceMinor;
       const editor = page.locator(".entry-form");
       const field = (name) => editor.getByLabel(name);
-      const save = editor.getByRole("button", { name: "Save", exact: true });
+      const save = page.getByRole("button", { name: "Save", exact: true });
       const transactionUrl = `${base}/api/v1${path}/transactions`;
       const mutation = (method, url = transactionUrl) =>
         page.waitForResponse(
@@ -899,12 +899,17 @@ async function run() {
       const creation = page.getByRole("dialog").filter({ has: editor });
       await creation.waitFor();
       assert.notEqual(
-        await creation.evaluate((el) => getComputedStyle(el).backgroundColor),
+        await creation
+          .locator(".mat-mdc-dialog-surface")
+          .evaluate((el) => getComputedStyle(el).backgroundColor),
         "rgba(0, 0, 0, 0)",
       );
-      assert.ok(
-        await creation.evaluate((el) => el.contains(document.activeElement)),
+      await page.waitForFunction(
+        (element) => element.contains(document.activeElement),
+        await creation.elementHandle(),
       );
+      const saveBounds = await save.boundingBox();
+      assert.ok(saveBounds && saveBounds.y + saveBounds.height <= 740);
       await editor.waitFor();
       assert.equal(await field("Account").inputValue(), account.id);
       const today = Intl.DateTimeFormat("en-CA", {
@@ -931,6 +936,7 @@ async function run() {
         ),
       );
       await axe(page, "320px expense form");
+      await screenshot(page, "mobile-transaction-editor");
       const created = await submit("POST", 201);
       assert.equal(created.amountMinor, "1234");
       await creation.waitFor({ state: "hidden" });
@@ -1034,6 +1040,18 @@ async function run() {
       await page.getByRole("button", { name: "Void", exact: true }).click();
       assert.equal((await pendingVoid).status(), 200);
       assert.equal(await balance(), "100000");
+      const moreFilters = page.getByRole("button", {
+        name: "More filters",
+        exact: true,
+      });
+      await moreFilters.press("Enter");
+      const advanced = page.locator("#advanced-transaction-filters");
+      await advanced.waitFor();
+      assert.equal(await moreFilters.getAttribute("aria-expanded"), "true");
+      await advanced
+        .getByLabel("From date", { exact: true })
+        .fill(created.transactionDate);
+      await advanced.getByLabel(/^Status/).selectOption("void");
       const search = page.getByLabel("Search transactions", { exact: true });
       await search.fill("100%_");
       await page
@@ -1042,9 +1060,12 @@ async function run() {
       await page.getByRole("button", { name: merchant, exact: true }).waitFor();
       await search.fill("unapplied draft search");
       assert.ok(
-        await page.locator("#transaction-filter-status").getByText("100%_", {
-          exact: true,
-        }).isVisible(),
+        await page
+          .locator("#transaction-filter-status")
+          .getByText("100%_", {
+            exact: true,
+          })
+          .isVisible(),
       );
       const pendingExport = page.waitForRequest((request) =>
         new URL(request.url()).pathname.endsWith("/transactions/export"),
@@ -1056,6 +1077,8 @@ async function run() {
       const exportRequest = await pendingExport;
       const exportParams = new URL(exportRequest.url()).searchParams;
       assert.equal(exportParams.get("search"), "100%_");
+      assert.equal(exportParams.get("dateFrom"), created.transactionDate);
+      assert.equal(exportParams.get("status"), "void");
       assert.equal(exportParams.has("cursor"), false);
       assert.equal(exportParams.has("limit"), false);
       const downloaded = await pendingDownload;
@@ -1089,10 +1112,12 @@ async function run() {
       );
       await axe(page, "320px transaction list and detail");
       await screenshot(page, "mobile-manual-transaction");
+      await moreFilters.press("Enter");
+      await advanced.waitFor({ state: "hidden" });
     },
   );
   await check(
-    "desktop income, transfer with fee, and linked refund",
+    "desktop drafts and create, edit, and void for income, transfers, and refunds",
     async () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       const selected = await page
@@ -1160,15 +1185,25 @@ async function run() {
         exact: true,
       });
       const dialog = page.getByRole("dialog");
+      const waitForEditorFocus = () =>
+        page.waitForFunction(
+          () => document.activeElement?.id === "create-transaction-heading",
+        );
       await opener.focus();
       await page.keyboard.press("Enter");
       await dialog.waitFor();
+      await waitForEditorFocus();
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
-      assert.ok(await opener.evaluate((el) => el === document.activeElement));
+      const openerElement = await opener.elementHandle();
+      await page.waitForFunction(
+        (el) => el === document.activeElement,
+        openerElement,
+      );
       async function start(type) {
         await opener.click();
         await dialog.waitFor();
+        await waitForEditorFocus();
         await field("Type").selectOption(type);
       }
       async function save(merchant) {
@@ -1179,19 +1214,52 @@ async function run() {
             response.url() === `${base}/api/v1${path}/transactions` &&
             response.request().method() === "POST",
         );
-        await editor.getByRole("button", { name: "Save", exact: true }).click();
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
         const response = await pending;
         assert.equal(response.status(), 201, await response.text());
         await editor.waitFor({ state: "hidden" });
         return response.json();
       }
+      await start("expense");
+      const draft = field("Amount");
+      await draft.fill("17.50");
+      await draft.focus();
+      await page.keyboard.press("Escape");
+      const discardHeading = page.getByRole("heading", {
+        name: "Discard this transaction draft?",
+      });
+      await discardHeading.waitFor();
+      await page.waitForFunction(
+        () => document.activeElement?.id === "keep-transaction-draft",
+      );
+      await page
+        .getByRole("button", { name: "Keep editing", exact: true })
+        .click();
+      assert.equal(await draft.inputValue(), "17.50");
+      await page.waitForFunction(
+        (el) => el === document.activeElement,
+        await draft.elementHandle(),
+      );
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await discardHeading.waitFor();
+      await page
+        .getByRole("button", { name: "Discard draft", exact: true })
+        .click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.waitForFunction(
+        (el) => el === document.activeElement,
+        openerElement,
+      );
+
       await start("income");
+      assert.equal(await field("Amount").inputValue(), "");
       await field("Account").selectOption(eur.id);
       await field("Amount").fill("5.00");
       await field("Category").selectOption(income.id);
       await field("Exchange rate").fill("120");
       await field("Rate source").fill("Manual");
-      assert.equal((await save("Browser income")).rsdEquivalentMinor, "60000");
+      const postedIncome = await save("Browser income");
+      assert.equal(postedIncome.rsdEquivalentMinor, "60000");
 
       await start("transfer");
       await field("From account").selectOption(cash.id);
@@ -1200,7 +1268,18 @@ async function run() {
       await field("Credit amount").fill("5");
       await field("Fee amount (optional)").fill("1");
       await field("Fee category").selectOption(expense.id);
+      for (const [part, currency] of [
+        ["debit", "RSD"],
+        ["credit", "EUR"],
+        ["fee", "RSD"],
+      ]) {
+        assert.equal(
+          await editor.locator(`#transaction-${part}-currency`).textContent(),
+          currency,
+        );
+      }
       await axe(page, "desktop transfer form");
+      await screenshot(page, "desktop-transfer-editor");
       const transfer = await save("Browser transfer");
       assert.deepEqual(
         [
@@ -1231,6 +1310,95 @@ async function run() {
       );
       await axe(page, "desktop transaction details");
       await screenshot(page, "desktop-manual-transactions");
+
+      async function change(row, fields) {
+        await page
+          .getByRole("button", { name: row.merchant, exact: true })
+          .click();
+        await page.getByRole("button", { name: "Edit", exact: true }).click();
+        for (const [name, value] of Object.entries(fields)) {
+          await field(name).fill(value);
+        }
+        const pending = page.waitForResponse(
+          (response) =>
+            response.url() === `${base}/api/v1${path}/transactions/${row.id}` &&
+            response.request().method() === "PATCH",
+        );
+        await editor.getByRole("button", { name: "Save", exact: true }).click();
+        const response = await pending;
+        assert.equal(response.status(), 200, await response.text());
+        const updated = await response.json();
+        assert.equal(updated.version, row.version + 1);
+        await editor.waitFor({ state: "hidden" });
+        return updated;
+      }
+      const editedIncome = await change(postedIncome, { Amount: "5.50" });
+      assert.deepEqual(
+        [
+          editedIncome.amountMinor,
+          editedIncome.currency,
+          editedIncome.rsdEquivalentMinor,
+        ],
+        ["550", "EUR", "66000"],
+      );
+      const editedTransfer = await change(transfer, {
+        "Credit amount": "5.25",
+        "Fee amount (optional)": "1.23",
+      });
+      assert.deepEqual(
+        [
+          editedTransfer.debitAmountMinor,
+          editedTransfer.creditAmountMinor,
+          editedTransfer.fee.amountMinor,
+        ],
+        ["60000", "525", "123"],
+      );
+      const editedRefund = await change(refund, { Amount: "2.25" });
+      assert.deepEqual(
+        [editedRefund.amountMinor, editedRefund.purchaseTransactionId],
+        ["225", purchase.id],
+      );
+      assert.equal(
+        (await api(`${path}/accounts/${cash.id}`, "GET", undefined, 200))
+          .balanceMinor,
+        "39302",
+      );
+      assert.equal(
+        (await api(`${path}/accounts/${eur.id}`, "GET", undefined, 200))
+          .balanceMinor,
+        "1075",
+      );
+
+      for (const row of [editedRefund, editedTransfer, editedIncome]) {
+        await page
+          .getByRole("button", { name: row.merchant, exact: true })
+          .click();
+        const pending = page.waitForResponse(
+          (response) =>
+            response.url() ===
+              `${base}/api/v1${path}/transactions/${row.id}/void` &&
+            response.request().method() === "POST",
+        );
+        page.once("dialog", (confirmation) => confirmation.accept());
+        await page.getByRole("button", { name: "Void", exact: true }).click();
+        const response = await pending;
+        assert.equal(response.status(), 200, await response.text());
+        const voided = await response.json();
+        assert.deepEqual(
+          [voided.status, voided.version],
+          ["void", row.version + 1],
+        );
+      }
+      assert.equal(
+        (await api(`${path}/accounts/${cash.id}`, "GET", undefined, 200))
+          .balanceMinor,
+        "99200",
+      );
+      assert.equal(
+        (await api(`${path}/accounts/${eur.id}`, "GET", undefined, 200))
+          .balanceMinor,
+        "0",
+      );
     },
   );
   await check(

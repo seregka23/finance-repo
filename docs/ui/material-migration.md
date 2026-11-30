@@ -118,3 +118,26 @@ The browser verifier compares the displayed balances, totals, and category
 breakdowns with the Worker and D1 fixtures. It exercises month changes,
 category and merchant filters, localized activity dates, and the loading,
 empty, and retry states.
+
+## Transactions
+
+[Issue #78](https://github.com/seregka23/finance-repo/issues/78) migrates the
+search and advanced filters, editor fields, and action buttons to Material.
+The list retains its responsive layout and cursor pagination. Date and
+selection values use native controls, and amount fields retain the existing
+exact decimal parsing. Transfer amounts and fees show their currencies
+alongside the inputs.
+
+The creation dialog keeps its actions visible while the form scrolls.
+Escape, Cancel, and backdrop clicks go through the draft confirmation
+when the form has changes. Keeping the draft returns focus to the form.
+Closing the dialog restores focus to its opener.
+
+The initial production bundle measures 451.81 kB raw and 111.31 kB estimated
+transfer. The named Transactions lazy chunk measures 68.77 kB raw and
+13.58 kB estimated transfer.
+
+The browser verifier covers posting, editing, and voiding all four transaction
+types, including cross-currency transfers with fees and refunds linked to a
+purchase. It also checks stale-edit recovery, draft confirmation, focus,
+and CSV export using the applied mobile filters.
