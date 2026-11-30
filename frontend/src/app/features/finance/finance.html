@@ -1,70 +1,83 @@
 <div class="pagehead">
   <div>
-    <h1 tabindex="-1">{{ i18n.t(page) }}</h1>
+    <h1 #heading tabindex="-1">{{ i18n.t(page) }}</h1>
     <p>{{ i18n.t('Your household finances, in one place.') }}</p>
   </div>
   @if (page === 'Dashboard' && household()) {
-    <button class="btn primary" type="button" (click)="open($event)">
+    <button matButton="filled" type="button" (click)="open($event)">
       {{ i18n.t('Add transaction') }}
     </button>
   }
 </div>
 @if (!household()) {
-  <section class="panel">
+  <mat-card appearance="outlined" class="panel">
     <h2>{{ i18n.t('Create your household') }}</h2>
     <p class="sub">{{ i18n.t('Create a household to start managing your finances together.') }}</p>
-    <a class="btn primary" routerLink="/settings">{{ i18n.t('Create household') }}</a>
-  </section>
+    <a class="card-action" matButton="filled" routerLink="/settings">{{
+      i18n.t('Create household')
+    }}</a>
+  </mat-card>
 } @else {
   @if (page === 'Reports') {
-    <form class="filters panel" [formGroup]="filters" (ngSubmit)="apply()">
-      <label for="report-month"
-        >{{ i18n.t('Month')
-        }}<input id="report-month" class="field" type="month" formControlName="month" required
-      /></label>
-      <div class="filter-field">
-        <label for="report-category">{{ i18n.t('Category') }}</label
-        ><select id="report-category" class="field" formControlName="categoryId">
-          <option value="">{{ i18n.t('All categories') }}</option>
-          @for (c of categories(); track c.id) {
-            <option [value]="c.id">
-              {{ c.name }}
-              @if (c.status === 'archived') {
-                ({{ i18n.t('archived') }})
-              }
-            </option>
-          }
-        </select>
-      </div>
-      <label for="report-merchant"
-        >{{ i18n.t('Merchant')
-        }}<input id="report-merchant" class="field" formControlName="merchant" maxlength="200"
-      /></label>
-      <div class="filter-actions">
-        <button class="btn primary" type="submit">{{ i18n.t('Apply filters') }}</button
-        ><button class="btn" type="button" (click)="reset()">{{ i18n.t('Reset filters') }}</button>
-      </div>
-      @if (categoryError()) {
-        <p role="status">
-          {{ i18n.t('Categories could not be loaded.') }}
-          <button class="textbtn" type="button" (click)="retryCategories()">
-            {{ i18n.t('Retry') }}
+    <mat-card appearance="outlined" class="panel">
+      <form class="filters" [formGroup]="filters" (ngSubmit)="apply()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
+          <mat-label>{{ i18n.t('Month') }}</mat-label>
+          <input
+            matInput
+            id="report-month"
+            type="month"
+            [attr.lang]="i18n.locale()"
+            formControlName="month"
+            required
+          />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Category') }}</mat-label>
+          <select matNativeControl id="report-category" formControlName="categoryId">
+            <option value="">{{ i18n.t('All categories') }}</option>
+            @for (c of categories(); track c.id) {
+              <option [value]="c.id">
+                {{ c.name }}
+                @if (c.status === 'archived') {
+                  ({{ i18n.t('archived') }})
+                }
+              </option>
+            }
+          </select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Merchant') }}</mat-label>
+          <input matInput id="report-merchant" formControlName="merchant" maxlength="200" />
+        </mat-form-field>
+        <div class="filter-actions">
+          <button matButton="filled" type="submit">{{ i18n.t('Apply filters') }}</button>
+          <button matButton="outlined" type="button" (click)="reset()">
+            {{ i18n.t('Reset filters') }}
           </button>
-        </p>
-      }
-    </form>
+        </div>
+        @if (categoryError()) {
+          <p class="filter-status" role="status">
+            {{ i18n.t('Categories could not be loaded.') }}
+            <button matButton type="button" (click)="retryCategories()">
+              {{ i18n.t('Retry') }}
+            </button>
+          </p>
+        }
+      </form>
+    </mat-card>
   }
   @if (reportLoading()) {
     <p role="status">{{ i18n.t('Loading {page}…', { page: i18n.t(page) }) }}</p>
   } @else if (reportError()) {
     <div class="alert" role="alert">
       {{ i18n.t(reportError()) }}
-      <button class="textbtn" type="button" (click)="retryReport()">{{ i18n.t('Retry') }}</button>
+      <button matButton type="button" (click)="retryReport()">{{ i18n.t('Retry') }}</button>
     </div>
   }
   @if (page === 'Dashboard') {
     @if (dashboard(); as d) {
-      <section class="panel balance-panel">
+      <mat-card appearance="outlined" class="panel balance-panel">
         <h2>{{ i18n.t('Household balance') }}</h2>
         @if (!d.balances.length) {
           <p class="amount">{{ zero(household()!.baseCurrency) }}</p>
@@ -80,11 +93,15 @@
             </div>
           }
         </div>
-        <a class="btn" routerLink="/accounts" [queryParams]="{ create: 1 }">{{
-          i18n.t('Add account')
-        }}</a>
-      </section>
-      <section class="panel">
+        <a
+          class="card-action"
+          matButton="outlined"
+          routerLink="/accounts"
+          [queryParams]="{ create: 1 }"
+          >{{ i18n.t('Add account') }}</a
+        >
+      </mat-card>
+      <mat-card appearance="outlined" class="panel">
         <h2>{{ i18n.t('Cash flow') }} · {{ monthTitle(d.month) }}</h2>
         @if (d.totals.missingFxCount) {
           <p class="notice" role="status">
@@ -105,8 +122,8 @@
             {{ i18n.t('Net cash flow') }}<strong>{{ money(d.totals.netMinor, 'RSD') }}</strong>
           </p>
         </div>
-      </section>
-      <section class="panel">
+      </mat-card>
+      <mat-card appearance="outlined" class="panel">
         <div class="section-head">
           <h2>{{ i18n.t('Recent activity') }}</h2>
           <a routerLink="/transactions">{{ i18n.t('View all transactions') }}</a>
@@ -135,7 +152,7 @@
             </strong>
           </div>
         }
-      </section>
+      </mat-card>
     }
   }
   @if (page === 'Reports') {
@@ -145,7 +162,7 @@
       } @else if (!r.matchedTransactionCount && applied()) {
         <p class="notice">{{ i18n.t('No transactions match these filters.') }}</p>
       }
-      <section class="panel">
+      <mat-card appearance="outlined" class="panel">
         <h2>{{ i18n.t('Cash flow') }} · {{ monthTitle(r.month) }}</h2>
         @if (r.totals.missingFxCount) {
           <p class="notice" role="status">
@@ -170,14 +187,14 @@
         }
         @for (f of r.totals.originalCurrencies; track f.currency) {
           <div class="summary-row">
-            <strong>{{ f.currency }}</strong
-            ><span>{{ i18n.t('Income') }}: {{ money(f.incomeMinor, f.currency) }}</span
+            <strong>{{ f.currency }}</strong><span
+              >{{ i18n.t('Income') }}: {{ money(f.incomeMinor, f.currency) }}</span
             ><span>{{ i18n.t('Expenses') }}: {{ money(f.expenseMinor, f.currency) }}</span
             ><span>{{ i18n.t('Net cash flow') }}: {{ money(f.netMinor, f.currency) }}</span>
           </div>
         }
-      </section>
-      <section class="panel">
+      </mat-card>
+      <mat-card appearance="outlined" class="panel">
         <h2>{{ i18n.t('Balances at month end') }}</h2>
         <p class="sub">{{ i18n.t('Balances are not affected by report filters.') }}</p>
         @if (!r.balances.length) {
@@ -185,15 +202,15 @@
         }
         @for (b of r.balances; track b.currency) {
           <div class="summary-row">
-            <strong>{{ b.currency }}</strong
-            ><span>{{ i18n.t('Balance') }}: {{ money(b.balanceMinor, b.currency) }}</span
+            <strong>{{ b.currency }}</strong><span
+              >{{ i18n.t('Balance') }}: {{ money(b.balanceMinor, b.currency) }}</span
             ><span>{{ i18n.t('Available') }}: {{ money(b.availableMinor, b.currency) }}</span
             ><span>{{ i18n.t('Reserved') }}: {{ money(b.reservedMinor, b.currency) }}</span>
           </div>
         }
-      </section>
+      </mat-card>
       <div class="report-grid">
-        <section class="panel">
+        <mat-card appearance="outlined" class="panel">
           <h2>{{ i18n.t('Spending by category') }}</h2>
           @if (!r.byCategory.length) {
             <p class="empty">{{ i18n.t('No breakdown for this selection.') }}</p>
@@ -212,8 +229,8 @@
               <strong>{{ money(item.expenseMinor, 'RSD') }}</strong>
             </div>
           }
-        </section>
-        <section class="panel">
+        </mat-card>
+        <mat-card appearance="outlined" class="panel">
           <h2>{{ i18n.t('Spending by merchant') }}</h2>
           @if (!r.byMerchant.length) {
             <p class="empty">{{ i18n.t('No breakdown for this selection.') }}</p>
@@ -232,62 +249,60 @@
               <strong>{{ money(item.expenseMinor, 'RSD') }}</strong>
             </div>
           }
-        </section>
+        </mat-card>
       </div>
     }
   }
 }
-<dialog
-  #chooser
-  aria-labelledby="chooser-title"
-  (close)="restore()"
-  (keydown)="containFocus($event)"
->
-  <div class="dialogbody">
-    <div class="dialoghead">
-      <h2 id="chooser-title" tabindex="-1" autofocus>{{ i18n.t('Add transaction') }}</h2>
-      <button class="btn" type="button" (click)="close()">{{ i18n.t('Close') }}</button>
-    </div>
-    <p class="sub">
-      {{ i18n.t('Choose how to add a transaction.') }}
-    </p>
+<ng-template #chooser>
+  <h2 mat-dialog-title id="chooser-title" tabindex="-1">{{ i18n.t('Add transaction') }}</h2>
+  <mat-dialog-content>
+    <p class="sub">{{ i18n.t('Choose how to add a transaction.') }}</p>
     @if (manualEntry() === 'no-account') {
-      <p class="notice">
+      <p class="notice chooser-status">
         {{ i18n.t('Add an active account to enter a transaction manually.') }}
         <a routerLink="/accounts" (click)="close()">{{ i18n.t('Go to accounts') }}</a>
       </p>
     } @else if (manualEntry() === 'loading') {
-      <p class="sub" role="status">{{ i18n.t('Loading accounts…') }}</p>
+      <p class="sub chooser-status" role="status">{{ i18n.t('Loading accounts…') }}</p>
     } @else if (manualEntry() === 'error') {
-      <p class="alert" role="status">
+      <p class="alert chooser-status" role="status">
         {{ i18n.t('Unable to load accounts.') }}
-        <button class="textbtn" type="button" (click)="loadManualEntry()">
-          {{ i18n.t('Retry') }}
-        </button>
+        <button matButton type="button" (click)="loadManualEntry()">{{ i18n.t('Retry') }}</button>
       </p>
     }
     <div class="chooser">
       @if (manualEntry() === 'available') {
-        <a class="btn" routerLink="/transactions" [queryParams]="{ create: 1 }" (click)="close()">{{
-          i18n.t('Enter manually')
-        }}</a>
+        <a
+          matButton="outlined"
+          routerLink="/transactions"
+          [queryParams]="{ create: 1 }"
+          (click)="close()"
+        >
+          {{ i18n.t('Enter manually') }}
+        </a>
       } @else {
-        <button class="btn" disabled>{{ i18n.t('Enter manually') }}</button>
+        <button matButton="outlined" type="button" disabled>{{ i18n.t('Enter manually') }}</button>
       }
       <a
-        class="btn"
+        matButton="outlined"
         routerLink="/transactions/import"
         [queryParams]="{ source: 'sms' }"
         (click)="close()"
-        >{{ i18n.t('Paste SMS') }}</a
       >
+        {{ i18n.t('Paste SMS') }}
+      </a>
       <a
-        class="btn"
+        matButton="outlined"
         routerLink="/transactions/import"
         [queryParams]="{ source: 'screenshot' }"
         (click)="close()"
-        >{{ i18n.t('Upload image') }}</a
       >
+        {{ i18n.t('Upload image') }}
+      </a>
     </div>
-  </div>
-</dialog>
+  </mat-dialog-content>
+  <mat-dialog-actions>
+    <button matButton type="button" (click)="close()">{{ i18n.t('Close') }}</button>
+  </mat-dialog-actions>
+</ng-template>

@@ -592,8 +592,14 @@ async function run() {
         });
         await opener.focus();
         await page.keyboard.press("Enter");
-        const dialog = page.getByRole("dialog");
+        const dialog = page.getByRole("dialog", {
+          name: "Add transaction",
+          exact: true,
+        });
         await dialog.waitFor();
+        await page.waitForFunction(
+          () => document.activeElement?.id === "chooser-title",
+        );
         assert.ok(
           await dialog
             .getByRole("button", { name: "Enter manually", exact: true })
@@ -606,7 +612,7 @@ async function run() {
           await page.keyboard.press("Tab");
           assert.ok(
             await page.evaluate(
-              () => !!document.activeElement?.closest("dialog"),
+              () => Boolean(document.activeElement?.closest('[role="dialog"]')),
             ),
           );
         }
@@ -614,7 +620,7 @@ async function run() {
           await page.keyboard.press("Shift+Tab");
           assert.ok(
             await page.evaluate(
-              () => !!document.activeElement?.closest("dialog"),
+              () => Boolean(document.activeElement?.closest('[role="dialog"]')),
             ),
           );
         }
@@ -622,19 +628,19 @@ async function run() {
         if (size === "mobile") await screenshot(page, "mobile-chooser");
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
-        assert.ok(
-          await opener.evaluate(
-            (element) => element === document.activeElement,
-          ),
+        const openerElement = await opener.elementHandle();
+        await page.waitForFunction(
+          (element) => element === document.activeElement,
+          openerElement,
         );
         await opener.click();
         await dialog
           .getByRole("button", { name: "Close", exact: true })
           .click();
-        assert.ok(
-          await opener.evaluate(
-            (element) => element === document.activeElement,
-          ),
+        await dialog.waitFor({ state: "hidden" });
+        await page.waitForFunction(
+          (element) => element === document.activeElement,
+          openerElement,
         );
         for (const [name, source] of [
           ["Paste SMS", "sms"],
@@ -734,53 +740,50 @@ async function run() {
     },
   );
   await check(
-    "loading, failure and retry remain distinct from empty data",
+    "dashboard and reports distinguish loading, failure, retry and empty data",
     async () => {
-      let release;
-      const held = new Promise((resolve) => {
-        release = resolve;
-      });
-      const reports = "**/reports/monthly*";
-      await page.route(reports, async (route) => {
-        await held;
-        await route.continue();
-      });
-      const reload = page.reload();
-      await page.getByText("Loading Reports…", { exact: true }).waitFor();
-      assert.equal(await page.locator(".empty").count(), 0);
-      release();
-      await reload;
-      await page
-        .getByText(/No transactions (yet|(?:in|for) (this|the selected) month)/)
-        .waitFor();
-      await page.unroute(reports);
-      let fail = true;
-      await page.route(reports, async (route) => {
-        if (fail)
-          await route.fulfill({
-            status: 503,
-            contentType: "application/json",
-            body: JSON.stringify({
-              error: {
-                code: "DATABASE_UNAVAILABLE",
-                message: "Workspace unavailable. Please retry.",
-              },
+      for (const [name, path, emptyMessage] of [
+        ["Dashboard", "dashboard", "No transactions yet."],
+        ["Reports", "reports/monthly*", "No transactions in this month."],
+      ]) {
+        await navigate(name);
+        const endpoint = `**/api/v1/households/*/${path}`;
+        const empty = page.getByText(emptyMessage, { exact: true });
+        let release;
+        const held = new Promise((resolve) => {
+          release = resolve;
+        });
+        await page.route(endpoint, async (route) => {
+          await held;
+          await route.continue();
+        });
+        const reload = page.reload();
+        await page.getByText(`Loading ${name}…`, { exact: true }).waitFor();
+        assert.equal(await empty.count(), 0);
+        release();
+        await reload;
+        await empty.waitFor();
+        await page.unroute(endpoint);
+        await page.route(
+          endpoint,
+          (route) =>
+            route.fulfill({
+              status: 503,
+              json: { error: { code: "DATABASE_UNAVAILABLE" } },
             }),
-          });
-        else await route.continue();
-      });
-      await page.reload();
-      await page
-        .getByRole("alert")
-        .filter({ hasText: "The service is temporarily unavailable." })
-        .waitFor();
-      assert.equal(await page.locator(".empty").count(), 0);
-      fail = false;
-      await page.getByRole("button", { name: "Retry", exact: true }).click();
-      await page
-        .getByText(/No transactions (yet|(?:in|for) (this|the selected) month)/)
-        .waitFor();
-      await page.unroute(reports);
+          { times: 1 },
+        );
+        await page.reload();
+        await page
+          .getByRole("alert")
+          .filter({
+            hasText: "The service is temporarily unavailable.",
+          })
+          .waitFor();
+        assert.equal(await empty.count(), 0);
+        await page.getByRole("button", { name: "Retry", exact: true }).click();
+        await empty.waitFor();
+      }
     },
   );
   await check(
@@ -811,12 +814,10 @@ async function run() {
       await dialog.waitFor();
       // A membership change from another tab can occur while a modal is open.
       // Exercise the actual select event to verify stale modal state is closed.
-      await page
-        .getByLabel("Household", { exact: true })
-        .evaluate((select, id) => {
-          select.value = id;
-          select.dispatchEvent(new Event("change", { bubbles: true }));
-        }, created.id);
+      await page.locator("#household-selector").evaluate((select, id) => {
+        select.value = id;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }, created.id);
       await dialog.waitFor({ state: "hidden" });
       await navigate("Transactions");
       await page
@@ -872,7 +873,7 @@ async function run() {
         .click();
       await page
         .getByRole("dialog")
-        .getByText("Enter manually", { exact: true })
+        .getByRole("link", { name: "Enter manually", exact: true })
         .click();
       await page.waitForURL("**/transactions**");
       const balance = async () =>
@@ -895,7 +896,7 @@ async function run() {
         return response.json();
       };
       const merchant = "Browser market 100%_";
-      const creation = page.getByRole("dialog");
+      const creation = page.getByRole("dialog").filter({ has: editor });
       await creation.waitFor();
       assert.notEqual(
         await creation.evaluate((el) => getComputedStyle(el).backgroundColor),
@@ -1510,7 +1511,7 @@ async function run() {
     },
   );
   await check(
-    "dashboard activity and monthly report filters at 320px",
+    "dashboard and monthly report fixture values, dates and filters",
     async () => {
       const householdId = await page
         .getByLabel("Household", { exact: true })
@@ -1591,6 +1592,65 @@ async function run() {
       await page.setViewportSize({ width: 320, height: 740 });
       await navigate("Dashboard");
       await page.getByText(merchant, { exact: true }).waitFor();
+      const numbers = new Intl.NumberFormat("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      const money = (minor, currency) =>
+        `${BigInt(minor) < 0n ? "−" : ""}${numbers.format(Math.abs(Number(minor)) / 100)} ${currency}`;
+      async function assertCashFlow(totals) {
+        await page.locator(".flow-grid").waitFor();
+        assert.deepEqual(
+          await page.locator(".flow-grid strong").allTextContents(),
+          [totals.incomeMinor, totals.expenseMinor, totals.netMinor].map(
+            (minor) => money(minor, "RSD"),
+          ),
+        );
+      }
+      const dashboard = await api(`${path}/dashboard`, "GET", undefined, 200);
+      assert.equal(dashboard.month, month);
+      await assertCashFlow(dashboard.totals);
+      const balances = page.locator(".balance-grid");
+      for (const balance of dashboard.balances) {
+        const card = balances.locator(":scope > div").filter({
+          has: page.getByRole("heading", {
+            name: balance.currency,
+            exact: true,
+          }),
+        });
+        for (const [label, minor] of [
+          ["Available", balance.availableMinor],
+          ["Reserved", balance.reservedMinor],
+        ]) {
+          await card
+            .getByText(`${label}: ${money(minor, balance.currency)}`, {
+              exact: true,
+            })
+            .waitFor();
+        }
+        await card
+          .getByText(money(balance.balanceMinor, balance.currency), {
+            exact: true,
+          })
+          .waitFor();
+      }
+      const activity = page
+        .locator(".activity-row")
+        .filter({ hasText: merchant });
+      await activity.getByText("11.99 RSD", { exact: true }).waitFor();
+      for (const [language, locale] of [
+        ["en", "en-US"],
+        ["ru", "ru-RU"],
+        ["sr", "sr-Latn-RS"],
+      ]) {
+        await page.locator("#app-language").selectOption(language);
+        const date = new Intl.DateTimeFormat(locale, {
+          dateStyle: "medium",
+          timeZone: "UTC",
+        }).format(new Date(`${month}-02T00:00:00Z`));
+        await activity.getByText(date, { exact: false }).waitFor();
+      }
+      await page.locator("#app-language").selectOption("en");
       await page
         .getByText(/Report browser cash\s*→\s*Report browser euros/)
         .waitFor();
@@ -1603,12 +1663,84 @@ async function run() {
       await page.waitForFunction(() =>
         Boolean(document.querySelector('input[type="month"]')?.value),
       );
+      assert.equal(await picker.inputValue(), month);
+      const report = await api(
+        `${path}/reports/monthly?month=${month}`,
+        "GET",
+        undefined,
+        200,
+      );
+      await assertCashFlow(report.totals);
+      const flow = page.locator(".panel").filter({
+        has: page.getByRole("heading", {
+          name: "Cash flow by original currency",
+          exact: true,
+        }),
+      });
+      for (const item of report.totals.originalCurrencies) {
+        const row = flow
+          .locator(".summary-row")
+          .filter({ hasText: item.currency });
+        for (const [label, minor] of [
+          ["Income", item.incomeMinor],
+          ["Expenses", item.expenseMinor],
+          ["Net cash flow", item.netMinor],
+        ]) {
+          await row
+            .getByText(`${label}: ${money(minor, item.currency)}`, {
+              exact: true,
+            })
+            .waitFor();
+        }
+      }
+      const monthEndBalances = page.locator(".panel").filter({
+        has: page.getByRole("heading", {
+          name: "Balances at month end",
+          exact: true,
+        }),
+      });
+      const monthEndText = await monthEndBalances.innerText();
+      for (const balance of report.balances) {
+        assert.ok(
+          monthEndText.includes(
+            `Balance: ${money(balance.balanceMinor, balance.currency)}`,
+          ),
+        );
+      }
+      const categoryFilter = page.getByLabel("Category", { exact: true });
+      await categoryFilter.selectOption(category.id);
+      await page.getByRole("button", { name: /apply filters/i }).click();
+      const filteredReport = await api(
+        `${path}/reports/monthly?month=${month}&categoryId=${category.id}`,
+        "GET",
+        undefined,
+        200,
+      );
+      assert.equal(filteredReport.matchedTransactionCount, 1);
+      await page
+        .locator(".breakdown-row")
+        .filter({ hasText: category.name })
+        .getByText("11.99 RSD", { exact: true })
+        .waitFor();
+      await assertCashFlow(filteredReport.totals);
+      assert.equal(await monthEndBalances.innerText(), monthEndText);
+      await page.getByRole("button", { name: /reset filters/i }).click();
+      await page.getByText(merchant, { exact: true }).waitFor();
       const filter = page.getByLabel(/^Merchant/);
       await filter.fill("missing merchant 100%_");
       await page.getByRole("button", { name: /apply filters/i }).click();
       await page.getByText(/No transactions match/).waitFor();
       await page.getByRole("button", { name: /reset filters/i }).click();
       await page.getByText(merchant, { exact: true }).waitFor();
+      await picker.fill("2000-01");
+      await page.getByRole("button", { name: /apply filters/i }).click();
+      await page
+        .getByText("No transactions in this month.", { exact: true })
+        .waitFor();
+      await page
+        .getByRole("heading", { name: "Cash flow · January 2000", exact: true })
+        .waitFor();
+      assert.equal(await picker.inputValue(), "2000-01");
       await picker.fill("2025-10");
       await page.getByRole("button", { name: /apply filters/i }).click();
       await page

@@ -3,10 +3,12 @@ import { Localization } from '../../core/i18n/localization';
 import {
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
   OnDestroy,
+  TemplateRef,
   viewChild,
   signal,
   untracked,
@@ -15,9 +17,13 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
 import { Workspace } from '../../core/workspace';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { MatButton } from '@angular/material/button';
+import { MatCard } from '@angular/material/card';
+import { MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
 import { CategoriesService, Category } from '../categories/categories.service';
 import { AccountsService } from '../accounts/accounts.service';
-import { containDialogFocus, openCreationDialog } from '../../shared/ui/creation-dialog';
 
 interface Balance {
   currency: string;
@@ -68,7 +74,15 @@ interface Monthly {
   byMerchant: Breakdown[];
 }
 @Component({
-  imports: [RouterLink, ReactiveFormsModule],
+  imports: [
+    RouterLink,
+    ReactiveFormsModule,
+    MatButton,
+    MatCard,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInput,
+  ],
   templateUrl: './finance.html',
   styleUrl: './finance.css',
 })
@@ -113,8 +127,16 @@ export class Finance implements OnDestroy {
   private request = 0;
   private categoryRequest = 0;
   private appliedValues = { month: '', categoryId: '', merchant: '' };
-  protected date(value: string) { return formatCalendarDate(value, this.i18n.locale()); }
-  protected monthTitle(value: string) { return new Intl.DateTimeFormat(this.i18n.locale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(value + '-01T00:00:00Z')); }
+  protected date(value: string) {
+    return formatCalendarDate(value, this.i18n.locale());
+  }
+  protected monthTitle(value: string) {
+    return new Intl.DateTimeFormat(this.i18n.locale(), {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(value + '-01T00:00:00Z'));
+  }
   protected money(v: string | null | undefined, currency: string | null | undefined) {
     return v != null && currency ? formatMinor(v, currency, this.i18n.locale()) : '—';
   }
@@ -191,8 +213,11 @@ export class Finance implements OnDestroy {
     this.filters.patchValue({ categoryId: '', merchant: '' });
     this.apply();
   }
-  private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('chooser');
-  private opener: HTMLElement | null = null;
+  private readonly dialogs = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+  private readonly chooser = viewChild.required<TemplateRef<unknown>>('chooser');
+  private dialogRef: MatDialogRef<unknown> | null = null;
   private accountRequest = 0;
   constructor() {
     effect((onCleanup) => {
@@ -220,13 +245,25 @@ export class Finance implements OnDestroy {
     });
   }
   protected open(event: Event): void {
-    const dialog = this.dialog()?.nativeElement;
-    if (!dialog || dialog.open) return;
-    this.opener = event.currentTarget as HTMLElement;
-    openCreationDialog(dialog);
+    if (this.dialogRef) return;
+    const opener = event.currentTarget as HTMLButtonElement;
+    const ref = this.dialogs.open(this.chooser(), {
+      width: '540px',
+      maxWidth: 'calc(100vw - 32px)',
+      ariaModal: true,
+      autoFocus: 'first-heading',
+      delayFocusTrap: false,
+      restoreFocus: false,
+      closeOnNavigation: false,
+    });
+    this.dialogRef = ref;
+    ref.afterClosed().subscribe(() => {
+      this.dialogRef = null;
+      if (this.destroyRef.destroyed) return;
+      (opener.isConnected ? opener : this.heading().nativeElement).focus();
+    });
     void this.loadManualEntry();
   }
-  protected readonly containFocus = containDialogFocus;
   protected async loadManualEntry(): Promise<void> {
     const id = this.api.selectedId();
     if (!id) return;
@@ -254,12 +291,7 @@ export class Finance implements OnDestroy {
     }
   }
   protected close(): void {
-    const dialog = this.dialog()?.nativeElement;
-    if (dialog?.open) dialog.close();
-  }
-  protected restore(): void {
-    if (this.opener?.isConnected) this.opener.focus();
-    this.opener = null;
+    if (this.dialogRef?.getState() === MatDialogState.OPEN) this.dialogRef.close();
   }
   ngOnDestroy(): void {
     this.generation++;
