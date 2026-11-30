@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { logEvent } from '../backend-logger.js';
 
 export async function readProviderBody(
   response: Response,
@@ -67,6 +68,12 @@ export function createOpenAIClient(
         redirect: 'error',
       });
       if (!response.ok) {
+        const errorMessage = `OpenAI returned HTTP ${response.status}`;
+        logEvent('error', 'upstream.openai.failed', errorMessage, {
+          errorMessage,
+          operation: endpoint,
+          upstreamStatus: response.status,
+        });
         if (response.body) void response.body.cancel().catch(() => undefined);
         throw new Error('provider');
       }

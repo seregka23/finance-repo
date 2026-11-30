@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { errorDetails, logEvent } from '../backend-logger.js';
 import {
   createOpenAIClient,
   readProviderBody,
@@ -144,7 +145,14 @@ export class CategoryDecisionService {
         householdId,
         usage,
       );
-    } catch {
+    } catch (error) {
+      const errorMessage =
+        'Could not load eligible categories for classification';
+      logEvent('error', 'categories.decision.failed', errorMessage, {
+        errorMessage,
+        provider,
+        ...errorDetails(error),
+      });
       return { ...skipped };
     }
     if (!eligible.length || eligible.length > 254) return { ...skipped };
@@ -174,8 +182,9 @@ export class CategoryDecisionService {
       provider,
       probability: null,
     };
+    let upstreamStatus: number | undefined;
+    const signal = AbortSignal.timeout(10000);
     try {
-      const signal = AbortSignal.timeout(10000);
       let response: Response;
       if (provider === 'openai') {
         const client = createOpenAIClient(key, 'decisions', 10000);
@@ -215,15 +224,30 @@ export class CategoryDecisionService {
           redirect: 'error',
         });
         if (!response.ok) {
+          const errorMessage = `Gemini returned HTTP ${response.status}`;
+          logEvent('error', 'categories.decision.failed', errorMessage, {
+            errorMessage,
+            provider,
+            upstreamStatus: response.status,
+          });
           if (response.body) void response.body.cancel().catch(() => undefined);
           return attempted;
         }
       }
+      upstreamStatus = response.status;
       const result = responseChoice(
         provider,
         JSON.parse(await readProviderBody(response, signal)),
       );
-      if (!result) return attempted;
+      if (!result) {
+        const errorMessage = 'Category provider returned an invalid decision';
+        logEvent('error', 'categories.decision.failed', errorMessage, {
+          errorMessage,
+          provider,
+          upstreamStatus,
+        });
+        return attempted;
+      }
       const selected = candidates.find((c) => c.alias === result.choice);
       if (result.choice !== 'needs_review' && !selected) return attempted;
       attempted.probability = result.probability;
@@ -236,7 +260,16 @@ export class CategoryDecisionService {
       if (!latest.some((c) => c.id === selected.id && c.name === selected.name))
         return attempted;
       return { ...attempted, categoryId: selected.id };
-    } catch {
+    } catch (error) {
+      const errorMessage = signal.aborted
+        ? 'Category decision request exceeded the timeout'
+        : 'Category decision could not be completed';
+      logEvent('error', 'categories.decision.failed', errorMessage, {
+        errorMessage,
+        provider,
+        upstreamStatus,
+        ...errorDetails(error),
+      });
       return attempted;
     }
   }

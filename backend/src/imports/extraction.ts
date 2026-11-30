@@ -1,3 +1,4 @@
+import { errorDetails, logEvent } from '../backend-logger.js';
 import type { ExtractionInputDto } from './imports.dto.js';
 import { SmsExtractionDto, ImageExtractionDto } from './imports.dto.js';
 import { validateRequest } from '../validation/request-dto.js';
@@ -326,14 +327,26 @@ export class ExtractionService {
       },
     };
     let payload: unknown;
+    let upstreamStatus: number | undefined;
+    const signal = AbortSignal.timeout(30000);
     try {
       const client = createOpenAIClient(this.key, 'responses', 30000);
-      const signal = AbortSignal.timeout(30000);
       const response = await client.responses
         .create(request, { signal })
         .asResponse();
+      upstreamStatus = response.status;
       payload = JSON.parse(await readProviderBody(response, signal));
-    } catch {
+    } catch (error) {
+      const errorMessage = signal.aborted
+        ? 'OpenAI recognition request exceeded the timeout'
+        : upstreamStatus === undefined
+          ? 'OpenAI recognition request failed'
+          : 'OpenAI recognition response could not be read';
+      logEvent('error', 'imports.extraction.failed', errorMessage, {
+        errorMessage,
+        upstreamStatus,
+        ...errorDetails(error),
+      });
       throw apiError(
         502,
         'EXTRACTION_UNAVAILABLE',

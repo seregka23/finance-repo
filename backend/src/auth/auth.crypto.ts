@@ -1,5 +1,6 @@
 import { scryptSync, timingSafeEqual } from 'node:crypto';
 import { apiError } from './auth.errors.js';
+import { errorDetails, logEvent } from '../backend-logger.js';
 
 const encoder = new TextEncoder();
 export const algorithm = 'scrypt-16384-8-5-v1';
@@ -57,12 +58,11 @@ export async function passwordHash(
       maxmem: 33554432,
     }).toString('hex');
   } catch (error) {
-    console.error(
-      JSON.stringify({
-        stage: 'password_hash',
-        errorName: error instanceof Error ? error.name : 'UnknownError',
-      }),
-    );
+    const errorMessage = 'Password hashing failed';
+    logEvent('error', 'auth.password_hash.failed', errorMessage, {
+      errorMessage,
+      ...errorDetails(error),
+    });
     throw apiError(503, 'AUTH_UNAVAILABLE', 'Authentication is unavailable');
   }
 }
