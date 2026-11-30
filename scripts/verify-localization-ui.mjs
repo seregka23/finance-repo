@@ -239,6 +239,30 @@ async function smokeRoutes(page, base) {
     for (const language of locales) {
       const t = (key) => translate(language, key);
       await change(page, language);
+      if (size.width === 320) {
+        const links = page
+          .getByRole("navigation", exact(t("Main navigation")))
+          .getByRole("link");
+        for (const viewportWidth of [320, 390]) {
+          await page.setViewportSize({ ...size, width: viewportWidth });
+          const bounds = await links.evaluateAll((items) =>
+            items.map((item) => item.getBoundingClientRect().toJSON()),
+          );
+          assert.equal(bounds.length, 6);
+          assert.ok(
+            bounds.every(
+              ({ top, left, right, width, height }) =>
+                top === bounds[0].top &&
+                left >= 0 &&
+                right <= viewportWidth &&
+                width >= 44 &&
+                height >= 44,
+            ),
+            `${language} ${viewportWidth}px bottom navigation fits in one row with 44px tap targets`,
+          );
+        }
+        await page.setViewportSize(size);
+      }
       for (const [path, title, ready, dialog] of routes) {
         const label = `${language} ${size.width}px ${path}`;
         await check(label, async () => {
