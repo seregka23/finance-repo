@@ -1,4 +1,4 @@
-.filters,
+.advanced-filters,
 .entry-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
@@ -33,6 +33,7 @@
   font: inherit;
   font-weight: 700;
   text-decoration: underline;
+  text-align: left;
   cursor: pointer;
 }
 .detail {
@@ -51,16 +52,8 @@
 .actions {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
   margin-top: 12px;
-}
-@media (max-width: 680px) {
-  .filters,
-  .entry-form {
-    grid-template-columns: 1fr 1fr;
-  }
-  .transaction-row {
-    align-items: start;
-  }
 }
 .filters label,
 .entry-form label,
@@ -75,13 +68,21 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 680px) {
-  .filters,
+  .advanced-filters,
   .entry-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .transaction-row {
+    align-items: start;
+    gap: 12px;
+  }
+  .row-link {
+    min-width: min(44px, 100%);
+    min-height: 44px;
+  }
 }
 @media (max-width: 360px) {
-  .filters,
+  .advanced-filters,
   .entry-form {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -89,4 +90,68 @@
 .reserve-field {
   display: grid;
   gap: 4px;
+}
+
+.journal-actions,
+.filter-state,
+.filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) auto auto;
+  align-items: end;
+  justify-content: start;
+  gap: 8px;
+}
+.advanced-filters {
+  grid-column: 1 / -1;
+  margin: 4px 0;
+}
+.filter-apply {
+  justify-self: start;
+}
+@media (max-width: 680px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: stretch;
+  }
+  .journal-search {
+    grid-column: 1 / -1;
+  }
+}
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.filter-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.filter-toggle svg {
+  flex: none;
+}
+.advanced-filters[hidden] {
+  display: none;
+}
+.filter-state {
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.filter-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.filter-status ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0;
+  margin: 4px 0 0;
+  list-style: none;
 }

@@ -127,6 +127,69 @@ it('keeps a new draft when an earlier detail request completes late', async () =
   expect(component.form.value.merchant).toBe('Draft');
 });
 
+it('validates transfer fields and asks before discarding an edited creation draft', async () => {
+  const request = vi.fn().mockResolvedValue({ transactions: [], nextCursor: null });
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [{ id: 'h', timeZone: 'UTC' }] }),
+          request,
+          handleError: async () => 'error',
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: {
+          list: async () => ({
+            accounts: [
+              { id: 'a', name: 'Cash', status: 'active', currency: 'RSD' },
+              { id: 'b', name: 'Bank', status: 'active', currency: 'RSD' },
+            ],
+          }),
+          members: async () => ({ members: [] }),
+        },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+      { provide: CategoriesService, useValue: { list: async () => ({ categories: [] }) } },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  const component = fixture.componentInstance as unknown as {
+    create(): void;
+    save(): Promise<void>;
+    cancelCreate(event?: Event, force?: boolean): void;
+    keepEditing(): void;
+    discardPrompt(): boolean;
+    fieldIssue(): { field: string; message: string } | null;
+    form: FormGroup;
+  };
+  component.create();
+  component.form.patchValue({ type: 'transfer', fromAccountId: 'a', toAccountId: 'a' });
+  await component.save();
+  expect(component.fieldIssue()?.field).toBe('transaction-toAccountId');
+  component.form.patchValue({ toAccountId: 'b', debitAmount: '5', creditAmount: '6' });
+  await component.save();
+  expect(component.fieldIssue()?.field).toBe('transaction-creditAmount');
+  expect(request.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
+
+  component.form.markAsDirty();
+  component.cancelCreate(new Event('cancel', { cancelable: true }));
+  expect(component.discardPrompt()).toBe(true);
+  component.keepEditing();
+  expect(component.form.value.creditAmount).toBe('6');
+  component.cancelCreate();
+  component.cancelCreate(undefined, true);
+  component.create();
+  expect(component.form.value.creditAmount).toBe('');
+});
+
 it('keeps expense drafts and requires confirmation of a revised reserve split', async () => {
   const { ApiError } = await import('../../core/api');
   const request = vi.fn().mockImplementation((path: string, method?: string) => {

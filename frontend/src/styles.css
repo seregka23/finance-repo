@@ -415,17 +415,28 @@ dd {
 }
 @media (max-width: 680px) {
   .shell {
-    display: block;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: 0;
+    height: 100dvh;
+  }
+  .shell > main {
+    grid-row: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scroll-padding-block: 8px;
   }
   .sidebar {
+    grid-row: 2;
     height: auto;
-    position: fixed;
-    top: auto;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    z-index: 2;
-    padding: 5px 12px max(5px, env(safe-area-inset-bottom));
+    position: static;
+    padding: 5px 3px max(5px, env(safe-area-inset-bottom));
+  }
+  .sidebar:has(.nav) {
+    border-top: 1px solid #384767;
+  }
+  .sidebar:not(:has(.nav)) {
+    display: none;
   }
   .brand {
     display: none;
@@ -448,7 +459,7 @@ dd {
   }
   .content {
     padding-top: 22px;
-    padding-bottom: 90px;
+    padding-bottom: 24px;
   }
   .pagehead {
     align-items: start;
@@ -531,6 +542,7 @@ dialog {
 dialog.creation-dialog {
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
+  scroll-padding-block: 12px;
   background: #fff;
   box-shadow: 0 16px 70px #19234130;
 }
@@ -553,10 +565,6 @@ dialog::backdrop {
   margin: 16px 0;
 }
 @media (max-width: 680px) {
-  .sidebar {
-    padding-left: 3px;
-    padding-right: 3px;
-  }
   .nav {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -565,8 +573,12 @@ dialog::backdrop {
   .nav a {
     display: flex;
     flex-direction: column;
+    align-items: center;
+    justify-content: center;
     gap: 3px;
     padding: 6px 1px;
+    min-height: 44px;
+    overflow-wrap: anywhere;
     font-size: 10px;
     min-width: 0;
   }
@@ -621,9 +633,6 @@ dialog::backdrop {
   .nav a {
     font-size: 12px;
   }
-  .content {
-    padding-bottom: 150px;
-  }
 }
 
 .auth-choices {
@@ -676,4 +685,14 @@ dialog::backdrop {
   .global-household {
     flex-basis: 100%;
   }
+}
+
+.field-error {
+  color: #943828;
+  font-size: 12px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.field[aria-invalid='true'] {
+  border-color: #943828;
 }

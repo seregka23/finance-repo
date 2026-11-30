@@ -16,6 +16,8 @@ import { Api } from '../../core/api';
 import { Workspace } from '../../core/workspace';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { CategoriesService, Category } from '../categories/categories.service';
+import { AccountsService } from '../accounts/accounts.service';
+import { containDialogFocus, openCreationDialog } from '../../shared/ui/creation-dialog';
 
 interface Balance {
   currency: string;
@@ -96,6 +98,10 @@ export class Finance implements OnDestroy {
     categoryId: '',
     merchant: '',
   });
+  private readonly accountsService = inject(AccountsService);
+  protected readonly manualEntry = signal<'loading' | 'available' | 'no-account' | 'error'>(
+    'loading',
+  );
   protected readonly dashboard = signal<Dashboard | null>(null);
   protected readonly report = signal<Monthly | null>(null);
   protected readonly reportLoading = signal(false);
@@ -187,6 +193,7 @@ export class Finance implements OnDestroy {
   }
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('chooser');
   private opener: HTMLElement | null = null;
+  private accountRequest = 0;
   constructor() {
     effect((onCleanup) => {
       const id = this.api.selectedId(),
@@ -216,34 +223,34 @@ export class Finance implements OnDestroy {
     const dialog = this.dialog()?.nativeElement;
     if (!dialog || dialog.open) return;
     this.opener = event.currentTarget as HTMLElement;
-    dialog.showModal();
+    openCreationDialog(dialog);
+    void this.loadManualEntry();
   }
-  protected containFocus(event: KeyboardEvent): void {
-    if (event.key !== 'Tab') return;
-    const dialog = this.dialog()?.nativeElement;
-    if (!dialog?.open) return;
-    const focusable = Array.from(
-      dialog.querySelectorAll<HTMLElement>(
-        'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-      ),
-    ).filter((element) => element.getClientRects().length > 0 && !element.closest('[inert]'));
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (!first || !last) {
-      event.preventDefault();
-      dialog.focus();
-    } else if (
-      event.shiftKey &&
-      (document.activeElement === first || !dialog.contains(document.activeElement))
-    ) {
-      event.preventDefault();
-      last.focus();
-    } else if (
-      !event.shiftKey &&
-      (document.activeElement === last || !dialog.contains(document.activeElement))
-    ) {
-      event.preventDefault();
-      first.focus();
+  protected readonly containFocus = containDialogFocus;
+  protected async loadManualEntry(): Promise<void> {
+    const id = this.api.selectedId();
+    if (!id) return;
+    const generation = this.generation;
+    const request = ++this.accountRequest;
+    this.manualEntry.set('loading');
+    try {
+      const { accounts } = await this.accountsService.list(id);
+      if (
+        this.api.selectedId() === id &&
+        this.generation === generation &&
+        request === this.accountRequest
+      ) {
+        this.manualEntry.set(
+          accounts.some((account) => account.status === 'active') ? 'available' : 'no-account',
+        );
+      }
+    } catch {
+      if (
+        this.api.selectedId() === id &&
+        this.generation === generation &&
+        request === this.accountRequest
+      )
+        this.manualEntry.set('error');
     }
   }
   protected close(): void {
@@ -255,6 +262,7 @@ export class Finance implements OnDestroy {
     this.opener = null;
   }
   ngOnDestroy(): void {
+    this.generation++;
     this.close();
   }
 }
