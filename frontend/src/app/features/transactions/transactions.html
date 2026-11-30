@@ -307,7 +307,7 @@
 
 <dialog
   #creationDialog
-  class="creation-dialog"
+  class="creation-dialog transaction-creation"
   [attr.aria-labelledby]="
     discardPrompt() ? 'discard-transaction-heading' : 'create-transaction-heading'
   "
@@ -316,14 +316,9 @@
 >
   <div class="dialogbody">
     <div [hidden]="discardPrompt()">
-      <div class="detail-head">
-        <h2 id="create-transaction-heading" tabindex="-1" autofocus>
-          {{ i18n.t('Add transaction') }}
-        </h2>
-        <button class="btn" type="button" [disabled]="busy()" (click)="cancelCreate()">
-          {{ i18n.t('Close') }}
-        </button>
-      </div>
+      <h2 id="create-transaction-heading" tabindex="-1" autofocus>
+        {{ i18n.t('Add transaction') }}
+      </h2>
       @if (error() && editing() && !selected()) {
         <div class="alert" role="alert">{{ i18n.t(error()) }}</div>
       }
@@ -371,17 +366,10 @@
         <option value="transfer">{{ i18n.t('transfer') }}</option>
         <option value="refund">{{ i18n.t('refund') }}</option>
       </select></label
-    ><label
-      >{{ i18n.t('Date')
-      }}<input
-        class="field"
-        type="date"
-        validationField="transaction-transactionDate"
-        [validationIssue]="fieldIssue()"
-        formControlName="transactionDate"
-        required /><ng-container
-        *ngTemplateOutlet="fieldError; context: { $implicit: 'transactionDate' }"
-    /></label>
+    >
+    @if (selected()) {
+      <ng-container *ngTemplateOutlet="transactionDate" />
+    }
     @if (formValue().type === 'refund') {
       <label
         >{{ i18n.t('Purchase')
@@ -580,52 +568,8 @@
           (input)="clearRevision()" /><ng-container
           *ngTemplateOutlet="fieldError; context: { $implicit: 'amount' }"
       /></label>
-      @if (formValue().type === 'expense') {
-        @if (reserveLoadError()) {
-          <div class="alert" role="status">
-            {{ i18n.t('Reserve options are unavailable.') }}
-            <button class="textbtn" type="button" (click)="retryReserves()">
-              {{ i18n.t('Retry') }}
-            </button>
-          </div>
-        }
-        <div class="reserve-field">
-          <label for="transaction-reserveId">{{ i18n.t('Reserve (optional)') }}</label><select
-            validationField="transaction-reserveId"
-            [validationIssue]="fieldIssue()"
-            class="field"
-            formControlName="reserveId"
-            (change)="fundingChanged()"
-          >
-            <option value="">{{ i18n.t('None') }}</option>
-            @for (r of eligibleReserves(); track r.id) {
-              <option [value]="r.id">{{ r.name }} · {{ money(r.balanceMinor, r.currency) }}</option>
-            }</select
-          ><ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'reserveId' }" />
-        </div>
-        @if (formValue().reserveId) {
-          <label
-            >{{ i18n.t('Amount from reserve')
-            }}<input
-              class="field"
-              inputmode="decimal"
-              validationField="transaction-reserveAmount"
-              [validationIssue]="fieldIssue()"
-              aria-required="true"
-              formControlName="reserveAmount"
-              (input)="clearRevision()" /><ng-container
-              *ngTemplateOutlet="fieldError; context: { $implicit: 'reserveAmount' }"
-          /></label>
-        }
-        @if (revisedAllocation() !== null) {
-          <div class="notice" role="status">
-            {{ i18n.t('Available reserve balance') }}:
-            {{ money(revisedAllocation()!, account(formValue().accountId)?.currency) }}
-            <button class="btn" type="button" (click)="useRevisedAllocation()">
-              {{ i18n.t('Use revised allocation') }}
-            </button>
-          </div>
-        }
+      @if (selected() && formValue().type === 'expense') {
+        <ng-container *ngTemplateOutlet="transactionReserve" />
       }
       @if (formValue().type !== 'refund') {
         <label
@@ -672,16 +616,133 @@
         }
       }
     }
-    <label>{{ i18n.t('Merchant') }}<input class="field" formControlName="merchant" /></label
-    ><label>{{ i18n.t('Note') }}<textarea class="field" formControlName="note"></textarea></label
-    ><button class="btn primary" type="submit" [disabled]="busy() || !!review()">
-      {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
-    </button>
-    @if (!selected()) {
-      <button class="btn" type="button" [disabled]="busy()" (click)="cancelCreate()">
-        {{ i18n.t('Cancel') }}
-      </button>
+    @if (selected()) {
+      <ng-container *ngTemplateOutlet="transactionMetadata" />
+      <ng-container *ngTemplateOutlet="transactionSubmit" />
+    } @else {
+      <ng-container *ngTemplateOutlet="transactionDate" />
+      <div class="transaction-optional">
+        <button
+          class="btn transaction-optional-toggle"
+          type="button"
+          [attr.aria-expanded]="optionalOpen()"
+          aria-controls="transaction-optional-fields"
+          (click)="optionalOpen.set(!optionalOpen())"
+        >
+          {{ i18n.t('Optional details') }}
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
+            <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+        </button>
+        <div
+          id="transaction-optional-fields"
+          class="transaction-optional-fields"
+          [hidden]="!optionalOpen()"
+        >
+          @if (formValue().type === 'expense') {
+            <ng-container *ngTemplateOutlet="transactionReserve" />
+          }
+          <ng-container *ngTemplateOutlet="transactionMetadata" />
+        </div>
+      </div>
+      <div class="transaction-form-actions">
+        <ng-container *ngTemplateOutlet="transactionSubmit" />
+        <button class="btn" type="button" [disabled]="busy()" (click)="cancelCreate()">
+          {{ i18n.t('Cancel') }}
+        </button>
+      </div>
     }
+    <ng-template #transactionSubmit>
+      <button class="btn primary" type="submit" [disabled]="busy() || !!review()">
+        {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
+      </button>
+    </ng-template>
+
+    <ng-template #transactionDate>
+      <label>
+        {{ i18n.t('Date') }}
+        <input
+          class="field"
+          type="date"
+          validationField="transaction-transactionDate"
+          [validationIssue]="fieldIssue()"
+          formControlName="transactionDate"
+          required
+        />
+        <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'transactionDate' }" />
+      </label>
+    </ng-template>
+
+    <ng-template #transactionMetadata>
+      <label>
+        {{ i18n.t('Merchant') }}
+        <input
+          class="field"
+          validationField="transaction-merchant"
+          [validationIssue]="fieldIssue()"
+          formControlName="merchant"
+        />
+        <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'merchant' }" />
+      </label>
+      <label>
+        {{ i18n.t('Note') }}
+        <textarea
+          class="field"
+          validationField="transaction-note"
+          [validationIssue]="fieldIssue()"
+          formControlName="note"
+        ></textarea>
+        <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'note' }" />
+      </label>
+    </ng-template>
+
+    <ng-template #transactionReserve>
+      @if (reserveLoadError()) {
+        <div class="alert" role="status">
+          {{ i18n.t('Reserve options are unavailable.') }}
+          <button class="textbtn" type="button" (click)="retryReserves()">
+            {{ i18n.t('Retry') }}
+          </button>
+        </div>
+      }
+      <div class="reserve-field">
+        <label for="transaction-reserveId">{{ i18n.t('Reserve (optional)') }}</label><select
+          validationField="transaction-reserveId"
+          [validationIssue]="fieldIssue()"
+          class="field"
+          formControlName="reserveId"
+          (change)="fundingChanged()"
+        >
+          <option value="">{{ i18n.t('None') }}</option>
+          @for (r of eligibleReserves(); track r.id) {
+            <option [value]="r.id">{{ r.name }} · {{ money(r.balanceMinor, r.currency) }}</option>
+          }</select
+        ><ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'reserveId' }" />
+      </div>
+      @if (formValue().reserveId) {
+        <label
+          >{{ i18n.t('Amount from reserve')
+          }}<input
+            class="field"
+            inputmode="decimal"
+            validationField="transaction-reserveAmount"
+            [validationIssue]="fieldIssue()"
+            aria-required="true"
+            formControlName="reserveAmount"
+            (input)="clearRevision()" /><ng-container
+            *ngTemplateOutlet="fieldError; context: { $implicit: 'reserveAmount' }"
+        /></label>
+      }
+      @if (revisedAllocation() !== null) {
+        <div class="notice" role="status">
+          {{ i18n.t('Available reserve balance') }}:
+          {{ money(revisedAllocation()!, account(formValue().accountId)?.currency) }}
+          <button class="btn" type="button" (click)="useRevisedAllocation()">
+            {{ i18n.t('Use revised allocation') }}
+          </button>
+        </div>
+      }
+    </ng-template>
   </form>
 </ng-template>
 

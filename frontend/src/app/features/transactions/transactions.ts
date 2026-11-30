@@ -80,6 +80,7 @@ export class Transactions {
   private readonly injector = inject(Injector);
   private discardOpener: HTMLElement | null = null;
   protected readonly discardPrompt = signal(false);
+  protected readonly optionalOpen = signal(false);
   protected readonly fieldIssue = signal<FieldIssue | null>(null);
   protected readonly containFocus = containDialogFocus;
   private opener: HTMLElement | null = null;
@@ -456,6 +457,7 @@ export class Transactions {
   }
   protected create(event?: Event) {
     if (this.busy() || this.editing() || !this.active().length) return;
+    this.optionalOpen.set(false);
     this.revisedAllocation.set(null);
     this.opener = (event?.currentTarget as HTMLElement | null) ?? null;
     this.detailGeneration++;
@@ -647,6 +649,7 @@ export class Transactions {
       this.revisedAllocation.set(null);
     }
     this.error.set('');
+    this.fieldIssue.set(null);
   }
   protected kindChanged() {
     this.resetFunding();
@@ -670,6 +673,9 @@ export class Transactions {
     if (fromAccountId.value === toAccountId.value) toAccountId.setValue('');
   }
   private invalid(field: keyof Transactions['form']['controls'], message: string): void {
+    if (!this.selected() && ['reserveId', 'reserveAmount', 'merchant', 'note'].includes(field)) {
+      this.optionalOpen.set(true);
+    }
     const issue = { field: 'transaction-' + field, message };
     this.fieldIssue.set(issue);
     afterNextRender(
@@ -809,6 +815,10 @@ export class Transactions {
         exchangeRateSource: account.currency === 'RSD' ? null : v.exchangeRateSource.trim(),
       };
     }
+    if (common.merchant && common.merchant.length > 200)
+      return this.invalid('merchant', 'Enter a merchant name up to 200 characters.');
+    if (common.note && common.note.length > 2000)
+      return this.invalid('note', 'Enter a note up to 2,000 characters.');
     const serialized = JSON.stringify(body);
     if (serialized !== this.lastPayload) {
       this.key = crypto.randomUUID();
@@ -854,7 +864,11 @@ export class Transactions {
         this.form.controls.type.value === v.type
       ) {
         this.revisedAllocation.set(e.availableReserveMinor);
-        this.error.set('The reserve balance changed. Review the available amount.');
+        if (this.dialog()?.nativeElement.open) {
+          this.invalid('reserveAmount', 'The reserve balance changed. Review the available amount.');
+        } else {
+          this.error.set('The reserve balance changed. Review the available amount.');
+        }
       } else if (
         row &&
         e instanceof ApiError &&

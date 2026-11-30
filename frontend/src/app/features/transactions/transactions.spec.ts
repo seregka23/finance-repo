@@ -239,11 +239,19 @@ it('keeps expense drafts and requires confirmation of a revised reserve split', 
   const fixture = TestBed.createComponent(Transactions);
   await fixture.whenStable();
   const c = fixture.componentInstance as unknown as {
+    create(): void;
     form: FormGroup;
     save(): Promise<void>;
     useRevisedAllocation(): void;
     revisedAllocation(): string | null;
   };
+  c.create();
+  await fixture.whenStable();
+  const disclosure = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+    '.transaction-optional-toggle',
+  )!;
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+
   c.form.patchValue({
     type: 'expense',
     transactionDate: '2026-11-19',
@@ -251,16 +259,33 @@ it('keeps expense drafts and requires confirmation of a revised reserve split', 
     categoryId: 'c',
     amount: '5.00',
     reserveId: 'r',
-    reserveAmount: '4.00',
+    reserveAmount: '6.00',
     merchant: 'Draft',
   });
   await c.save();
+  await fixture.whenStable();
+  expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+  const reserveAmount = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+    '#transaction-reserveAmount',
+  )!;
+  expect(reserveAmount.getAttribute('aria-invalid')).toBe('true');
+  expect(request.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
+
+  c.form.controls['reserveAmount'].setValue('4.00');
+  disclosure.click();
+  await fixture.whenStable();
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+  await c.save();
+  await fixture.whenStable();
+  expect(disclosure.getAttribute('aria-expanded')).toBe('true');
   expect(request.mock.calls.find((call) => call[1] === 'POST')?.[2]).toMatchObject({
     reserveFunding: { reserveId: 'r', amountMinor: '400' },
   });
   expect(c.revisedAllocation()).toBe('250');
   expect(c.form.value.merchant).toBe('Draft');
   c.useRevisedAllocation();
+  await fixture.whenStable();
+  expect(reserveAmount.getAttribute('aria-invalid')).toBeNull();
   expect(c.form.value.reserveAmount).toBe('2.50');
   expect(c.revisedAllocation()).toBeNull();
   expect(request.mock.calls.filter((call) => call[1] === 'POST')).toHaveLength(1);

@@ -625,6 +625,7 @@ async function run() {
       }).format(new Date());
       assert.equal(await field("Date").inputValue(), today);
       await field("Category").selectOption(category.id);
+      await creation.getByText("Optional details", { exact: true }).click();
       await field("Merchant").fill(merchant);
       await field("Amount").fill("1001.00");
       await submit("POST", 409);
@@ -883,6 +884,7 @@ async function run() {
         await field("Type").selectOption(type);
       }
       async function save(merchant) {
+        await dialog.getByText("Optional details", { exact: true }).click();
         await field("Merchant").fill(merchant);
         const pending = page.waitForResponse(
           (response) =>
@@ -1011,6 +1013,7 @@ async function run() {
       await expense.getByLabel(/^Account/).selectOption(account.id);
       await expense.getByLabel(/^Category/).selectOption(category.id);
       await expense.getByLabel("Amount", { exact: true }).fill("15.00");
+      await expense.getByText("Optional details", { exact: true }).click();
       await expense
         .getByLabel("Merchant", { exact: true })
         .fill("Browser reserve purchase");
