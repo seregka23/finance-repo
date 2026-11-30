@@ -34,16 +34,16 @@ focus, long localized labels, touch targets, and production size for each route.
 ## Production bundle
 
 Measured with `npm --prefix frontend run build` under Node 24.22.1 and
-Angular CLI 22.2.7, comparing the pilot to base commit `634b71d`.
+Angular CLI 22.2.7, comparing the pilot to base commit `f809139`.
 
 | Chunk | Baseline raw / transfer | Pilot raw / transfer | Change raw / transfer |
 | --- | ---: | ---: | ---: |
-| Initial total | 329.28 / 86.84 kB | 352.68 / 91.94 kB | +23.40 / +5.10 kB |
-| Named Budgets lazy chunk | 15.69 / 4.46 kB | 242.34 / 44.70 kB | +226.65 / +40.24 kB |
+| Initial total | 448.03 / 112.16 kB | 473.17 / 117.28 kB | +25.14 / +5.12 kB |
+| Named Budgets lazy chunk | 15.62 / 4.45 kB | 242.08 / 44.64 kB | +226.46 / +40.19 kB |
 
 Transfer sizes are Angular CLI estimates. The named chunk excludes shared
 chunks. The initial total stays below the configured 500 kB warning threshold
-and the 447.5 kB historical baseline recorded in [issue #73](https://github.com/seregka23/finance-repo/issues/73).
+and is 25.67 kB above the 447.5 kB historical baseline recorded in [issue #73](https://github.com/seregka23/finance-repo/issues/73).
 
 ## Pilot verification
 
