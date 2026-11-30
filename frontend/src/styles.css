@@ -545,10 +545,11 @@ a {
 }
 @media (max-width: 420px) {
   .nav {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    display: flex;
   }
   .nav a {
-    font-size: 12px;
+    flex: 1 1 auto;
+    min-width: 44px;
   }
 }
 
