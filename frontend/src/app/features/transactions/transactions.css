@@ -155,3 +155,90 @@
   margin: 4px 0 0;
   list-style: none;
 }
+
+.transaction-creation {
+  --control-border: #7c89a7;
+}
+.transaction-creation .dialogbody {
+  padding: clamp(16px, 4vw, 21px);
+}
+.transaction-creation h2[autofocus]:focus {
+  outline: none;
+}
+.transaction-creation .entry-form,
+.transaction-optional-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.transaction-creation .entry-form {
+  margin: 16px 0 0;
+}
+.transaction-creation .field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.transaction-creation .field:not([aria-invalid='true']),
+.transaction-creation .btn:not(.primary) {
+  border-color: var(--control-border);
+}
+.transaction-creation input[type='date'] {
+  text-align: start;
+}
+.transaction-creation input[type='date']::-webkit-date-and-time-value {
+  min-width: 0;
+  min-height: 1.35em;
+  margin: 0;
+  text-align: start;
+}
+.transaction-creation textarea {
+  resize: vertical;
+}
+.transaction-creation .btn,
+.transaction-creation .textbtn {
+  min-width: 44px;
+  min-height: 44px;
+}
+.transaction-optional,
+.transaction-form-actions {
+  grid-column: 1 / -1;
+}
+.transaction-optional-toggle {
+  width: 100%;
+  justify-content: space-between;
+  text-align: start;
+}
+.transaction-optional-toggle svg {
+  flex: none;
+}
+.transaction-optional-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.transaction-optional-fields:not([hidden]) {
+  display: grid;
+  align-items: end;
+  gap: 12px;
+  padding-top: 12px;
+}
+.transaction-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: end;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 520px) {
+  .transaction-creation .entry-form,
+  .transaction-optional-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transaction-form-actions .btn {
+    flex: 1 1 108px;
+  }
+}
