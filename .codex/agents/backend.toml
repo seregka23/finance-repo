@@ -1,7 +1,7 @@
 name = "backend"
 description = "Implements NestJS backend features, API endpoints, and business logic."
 
-model = "gpt-6.2-sol"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 
 developer_instructions = """
