@@ -13,6 +13,7 @@ import {
 } from '../finance/calendar.js';
 import { recordedValue } from '../finance/report-valuation.js';
 import { HouseholdAccessService } from '../households/household-access.service.js';
+import { ReportCache } from './report-cache.js';
 
 const invalid = () => apiError(400, 'INVALID_INPUT', 'Invalid input');
 interface ReportRow {
@@ -178,12 +179,186 @@ export function summarizeBalances(rows: BalanceRow[]) {
     availableMinor: (v.balance - v.reserve).toString(),
   })).sort((a, b) => a.currency.localeCompare(b.currency));
 }
+type ReportResult = {
+  month: string;
+  monthTransactionCount: number;
+  matchedTransactionCount: number;
+  totals: Totals;
+  byCategory: {
+    categoryId: string;
+    name: string | null;
+    expenseMinor: string;
+    missingFxCount: number;
+  }[];
+  byMerchant: {
+    name: string | null;
+    expenseMinor: string;
+    missingFxCount: number;
+  }[];
+  balances: {
+    currency: string;
+    balanceMinor: string;
+    reservedMinor: string;
+    availableMinor: string;
+  }[];
+};
+type DashboardResult = {
+  month: string;
+  totals: Totals;
+  balances: ReportResult['balances'];
+  recentTransactions: object[];
+};
+const object = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const amountString = (v: unknown): v is string =>
+  typeof v === 'string' && /^(?:0|-?[1-9]\d*)$/.test(v);
+const count = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const nullableString = (v: unknown) => v === null || typeof v === 'string';
+const amounts = (v: unknown) =>
+  object(v) &&
+  amountString(v.incomeMinor) &&
+  amountString(v.expenseMinor) &&
+  amountString(v.netMinor);
+const validTotals = (v: unknown) =>
+  object(v) &&
+  amounts(v) &&
+  count(v.missingFxCount) &&
+  Array.isArray(v.originalCurrencies) &&
+  v.originalCurrencies.every(
+    (x) => object(x) && typeof x.currency === 'string' && amounts(x),
+  );
+const validBalances = (v: unknown) =>
+  Array.isArray(v) &&
+  v.every(
+    (x) =>
+      object(x) &&
+      typeof x.currency === 'string' &&
+      amountString(x.balanceMinor) &&
+      amountString(x.reservedMinor) &&
+      amountString(x.availableMinor),
+  );
+const validReport =
+  (month: string) =>
+  (v: unknown): v is ReportResult =>
+    object(v) &&
+    v.month === month &&
+    count(v.monthTransactionCount) &&
+    count(v.matchedTransactionCount) &&
+    validTotals(v.totals) &&
+    validBalances(v.balances) &&
+    Array.isArray(v.byCategory) &&
+    v.byCategory.every(
+      (x) =>
+        object(x) &&
+        typeof x.categoryId === 'string' &&
+        nullableString(x.name) &&
+        amountString(x.expenseMinor) &&
+        count(x.missingFxCount),
+    ) &&
+    Array.isArray(v.byMerchant) &&
+    v.byMerchant.every(
+      (x) =>
+        object(x) &&
+        nullableString(x.name) &&
+        amountString(x.expenseMinor) &&
+        count(x.missingFxCount),
+    );
+const validDashboard =
+  (month: string) =>
+  (v: unknown): v is DashboardResult =>
+    object(v) &&
+    v.month === month &&
+    validTotals(v.totals) &&
+    validBalances(v.balances) &&
+    Array.isArray(v.recentTransactions) &&
+    v.recentTransactions.length <= 15 &&
+    v.recentTransactions.every(
+      (x) =>
+        object(x) &&
+        typeof x.id === 'string' &&
+        typeof x.transactionDate === 'string' &&
+        typeof x.type === 'string' &&
+        nullableString(x.merchant) &&
+        nullableString(x.categoryName) &&
+        (x.amountMinor === null || amountString(x.amountMinor)) &&
+        nullableString(x.currency) &&
+        nullableString(x.accountName) &&
+        (x.type !== 'transfer' ||
+          (nullableString(x.toAccountName) &&
+            (x.creditAmountMinor === null ||
+              amountString(x.creditAmountMinor)) &&
+            nullableString(x.creditCurrency))),
+    );
+
 @Injectable()
 export class ReportsService {
   constructor(
     private readonly access: HouseholdAccessService,
     private readonly prisma: PrismaService,
+    private readonly cache: ReportCache,
   ) {}
+  private async cacheScope(
+    i: Identity,
+    h: string,
+  ): Promise<{ timeZone: string; revision: string } | null> {
+    try {
+      const rows = await this.prisma.$queryRaw<
+        { timeZone: string; revision: string | null }[]
+      >(Prisma.sql`
+        SELECT h.time_zone AS timeZone,r.revision FROM households h JOIN household_members m ON m.household_id=h.id AND m.identity_subject=${i.subject} AND m.status='active'
+        LEFT JOIN household_report_revisions r ON r.household_id=h.id WHERE h.id=${h} AND h.status='active'`);
+      const row = rows[0];
+      return row &&
+        typeof row.timeZone === 'string' &&
+        typeof row.revision === 'string' &&
+        /^[a-f0-9]{32}$/.test(row.revision)
+        ? { timeZone: row.timeZone, revision: row.revision }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  private async cacheHit<T>(
+    i: Identity,
+    h: string,
+    scope: { timeZone: string; revision: string },
+    kind: 'monthly' | 'dashboard',
+    month: string,
+    valid: (v: unknown) => v is T,
+  ): Promise<{ value: T | null; available: boolean }> {
+    const cached = await this.cache.get(
+      this.cache.key(h, scope.revision, kind, month),
+      valid,
+    );
+    if (cached.value === null) return cached;
+    const after = await this.cacheScope(i, h);
+    return after &&
+      after.revision === scope.revision &&
+      after.timeZone === scope.timeZone
+      ? cached
+      : { value: null, available: false };
+  }
+  private async cacheSet(
+    i: Identity,
+    h: string,
+    scope: { timeZone: string; revision: string } | null,
+    kind: 'monthly' | 'dashboard',
+    month: string,
+    result: unknown,
+  ): Promise<void> {
+    if (!scope) return;
+    const after = await this.cacheScope(i, h);
+    if (
+      after &&
+      after.revision === scope.revision &&
+      after.timeZone === scope.timeZone
+    )
+      await this.cache.set(
+        this.cache.key(h, scope.revision, kind, month),
+        result,
+      );
+  }
   private report(h: string, m: string) {
     const { startDate, endDate } = monthDateRange(m);
     return Prisma.sql`SELECT t.id,t.type,t.category_id AS categoryId,c.name AS categoryName,CASE WHEN t.type='refund' THEN COALESCE(NULLIF(t.merchant,''),purchase.merchant) ELSE t.merchant END AS merchant,v.movement_id AS movementId,v.currency,CAST(v.amount_minor AS TEXT) AS amountMinor,CAST(v.rsd_equivalent_minor AS TEXT) AS rsdEquivalentMinor,am.exchange_rate AS exchangeRate FROM transactions t LEFT JOIN categories c ON c.household_id=t.household_id AND c.id=t.category_id LEFT JOIN transactions purchase ON purchase.household_id=t.household_id AND purchase.id=t.parent_transaction_id LEFT JOIN transaction_reporting_movements v ON v.household_id=t.household_id AND v.transaction_id=t.id LEFT JOIN account_movements am ON am.household_id=v.household_id AND am.id=v.movement_id WHERE t.household_id=${h} AND t.status='posted' AND t.transaction_date>=${startDate} AND t.transaction_date<=${endDate} ORDER BY t.id,v.movement_id`;
@@ -247,11 +422,28 @@ export class ReportsService {
     }
     const category = q.categoryId === undefined ? null : text(q.categoryId),
       merchant = q.merchant === undefined ? null : text(q.merchant);
-    const household = await this.access.get(i, h);
+    const scope =
+      !category && !merchant && this.cache.enabled
+        ? await this.cacheScope(i, h)
+        : null;
+    const household = scope ?? (await this.access.get(i, h));
     m ??= householdMonthForInstant(
       new Date().toISOString(),
       household.timeZone,
     );
+    let canFill = false;
+    if (scope) {
+      const hit = await this.cacheHit(
+        i,
+        h,
+        scope,
+        'monthly',
+        m,
+        validReport(m),
+      );
+      if (hit.value) return hit.value;
+      canFill = hit.available;
+    }
     const snapshot = await this.snapshot(
       i,
       h,
@@ -259,20 +451,36 @@ export class ReportsService {
       monthDateRange(m).endDate,
       false,
     );
-    return {
+    const result = {
       month: m,
       ...summarizeReport(snapshot.report, category, merchant),
       balances: summarizeBalances(snapshot.balances),
     };
+    await this.cacheSet(i, h, canFill ? scope : null, 'monthly', m, result);
+    return result;
   }
   async dashboard(i: Identity, h: string) {
-    const household = await this.access.get(i, h),
-      month = householdMonthForInstant(
-        new Date().toISOString(),
-        household.timeZone,
+    const scope = this.cache.enabled ? await this.cacheScope(i, h) : null;
+    const household = scope ?? (await this.access.get(i, h));
+    const month = householdMonthForInstant(
+      new Date().toISOString(),
+      household.timeZone,
+    );
+    let canFill = false;
+    if (scope) {
+      const hit = await this.cacheHit(
+        i,
+        h,
+        scope,
+        'dashboard',
+        month,
+        validDashboard(month),
       );
+      if (hit.value) return hit.value;
+      canFill = hit.available;
+    }
     const snapshot = await this.snapshot(i, h, month, null, true);
-    return {
+    const result = {
       month,
       totals: summarizeReport(snapshot.report).totals,
       balances: summarizeBalances(snapshot.balances),
@@ -294,6 +502,15 @@ export class ReportsService {
           : {}),
       })),
     };
+    await this.cacheSet(
+      i,
+      h,
+      canFill ? scope : null,
+      'dashboard',
+      month,
+      result,
+    );
+    return result;
   }
 }
 @Controller('api/v1/households/:householdId')

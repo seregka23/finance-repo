@@ -31,6 +31,12 @@ model Household {
   @@map("households")
 }
 
+model HouseholdReportRevision {
+  householdId String @id @map("household_id")
+  revision String
+  @@map("household_report_revisions")
+}
+
 model HouseholdMember {
   id String @id
   householdId String @map("household_id")

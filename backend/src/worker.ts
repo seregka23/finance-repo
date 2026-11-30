@@ -61,6 +61,19 @@ function initialize(): Promise<INestApplication> {
         typeof env.GITHUB_FEEDBACK_TOKEN === 'string'
         ? env.GITHUB_FEEDBACK_TOKEN
         : null,
+      {
+        environment: env.APP_ENVIRONMENT,
+        url:
+          'UPSTASH_REDIS_REST_URL' in env &&
+          typeof env.UPSTASH_REDIS_REST_URL === 'string'
+            ? env.UPSTASH_REDIS_REST_URL
+            : null,
+        token:
+          'UPSTASH_REDIS_REST_TOKEN' in env &&
+          typeof env.UPSTASH_REDIS_REST_TOKEN === 'string'
+            ? env.UPSTASH_REDIS_REST_TOKEN
+            : null,
+      },
     ),
     {
       logger: nestLogger,

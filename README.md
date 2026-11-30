@@ -82,6 +82,9 @@ The Worker name in `wrangler.jsonc` matches the existing `finance-repo` Worker.
 Use Workers Builds, rather than a Pages-only static deployment, because NestJS
 runs as Worker code.
 
+See [Redis for dashboard and reports](docs/database/redis-report-cache.md)
+for the optional server-side Redis configuration.
+
 ## Cloudflare branch previews
 
 In the **finance-repo** Worker's Builds settings, set the **Preview build

@@ -178,8 +178,37 @@ import {AccountsRepository} from '../../dist/accounts/accounts.repository.js';
 import {AccountsService} from '../../dist/accounts/accounts.service.js';
 const prisma=new PrismaService(env.DB);
 const auth=new AuthService(env.DB,prisma);
+const cacheEntries=new Map();
+const cacheStats={reads:0,hits:0,writes:0};
+let cacheFailureStatus=0;
+const originalFetch=globalThis.fetch.bind(globalThis);
+globalThis.fetch=async (resource,init) => {
+  const url=resource instanceof Request ? resource.url : resource;
+  if(new URL(url).hostname!=='redis.fixture.invalid') {
+    return originalFetch(resource,init);
+  }
+  const request=new Request(resource,init);
+  if(request.redirect!=='manual') throw new Error('Redis bearer requests must not follow redirects');
+  if(cacheFailureStatus) return new Response(null,{status:cacheFailureStatus,headers:{Location:'https://redirected.fixture.invalid/'}});
+  const [command,key,value,expiry,ttl]=await request.json();
+  if(command==='GET') {
+    cacheStats.reads++;
+    if(cacheEntries.has(key)) cacheStats.hits++;
+    return Response.json({result:cacheEntries.get(key)??null});
+  }
+  if(command==='SET' && expiry==='EX' && Number(ttl)>0) {
+    cacheStats.writes++;
+    cacheEntries.set(key,value);
+    return Response.json({result:'OK'});
+  }
+  return Response.json({error:'unexpected cache command'},{status:400});
+};
 export default {async fetch(request, bindings, context) {
   const url = new URL(request.url);
+  if(url.pathname === '/_verification/cache') {
+    if(request.method==='POST') cacheFailureStatus=(await request.json()).status;
+    return Response.json(cacheStats);
+  }
   if(url.pathname === '/_verification/sql' && request.method === 'POST') {
     const {sql} = await request.json();
     return Response.json(await env.DB.prepare(sql).all());
@@ -220,6 +249,11 @@ export default {async fetch(request, bindings, context) {
         "nodejs_compat",
         "enable_nodejs_http_server_modules",
       ],
+      vars: {
+        APP_ENVIRONMENT: "local",
+        UPSTASH_REDIS_REST_URL: "https://redis.fixture.invalid",
+        UPSTASH_REDIS_REST_TOKEN: "fixture-only",
+      },
       assets: {
         directory: join(root, "frontend/dist/frontend/browser"),
         binding: "ASSETS",
@@ -1269,6 +1303,80 @@ async function verify() {
         );
       }
       await api(`${route}/dashboard`, stranger, { status: 404 });
+    },
+  );
+  await check(
+    "Redis serves repeated reports, refreshes after writes, and respects live access",
+    async () => {
+      const cached = await api("/api/v1/households", owner, {
+        method: "POST",
+        body: { name: "Redis verification" },
+        status: 201,
+      });
+      const route = `/api/v1/households/${cached.id}`;
+      const cacheState = async () =>
+        (await fetch(base + "/_verification/cache")).json();
+      const setCacheFailure = async (status) => {
+        const response = await fetch(base + "/_verification/cache", {
+          method: "POST",
+          body: JSON.stringify({ status }),
+        });
+        assert.equal(response.status, 200);
+      };
+      const initial = await cacheState();
+      const first = await api(`${route}/dashboard`, owner);
+      assert.deepEqual(await api(`${route}/dashboard`, owner), first);
+      const reportPath = `${route}/reports/monthly?month=${first.month}`;
+      const firstReport = await api(reportPath, owner);
+      assert.deepEqual(await api(reportPath, owner), firstReport);
+      const warmed = await cacheState();
+      assert.equal(warmed.writes - initial.writes, 2);
+      assert.equal(warmed.hits - initial.hits, 2);
+
+      await api(reportPath + "&merchant=filter-test", owner);
+      await api(`${route}/dashboard`, stranger, { status: 404 });
+      assert.deepEqual(await cacheState(), warmed);
+
+      const invite = await api(`${route}/invitations`, owner, {
+        method: "POST",
+        body: { email: "member@example.invalid" },
+        status: 201,
+      });
+      await api("/api/v1/invitations/accept", member, {
+        method: "POST",
+        body: { token: invite.token },
+        status: 201,
+      });
+      assert.deepEqual(await api(`${route}/dashboard`, member), first);
+      await query(
+        `UPDATE household_members SET status='revoked' WHERE household_id=${quote(cached.id)} AND email='member@example.invalid'`,
+      );
+      const beforeDenied = await cacheState();
+      await api(`${route}/dashboard`, member, { status: 404 });
+      assert.deepEqual(await cacheState(), beforeDenied);
+
+      await api(`${route}/accounts`, owner, {
+        method: "POST",
+        body: input("Redis fixture cash", "2500", {
+          openingDate: `${first.month}-01`,
+        }),
+        status: 201,
+      });
+      const updated = await api(`${route}/dashboard`, owner);
+      assert.equal(
+        updated.balances.find((x) => x.currency === "RSD").balanceMinor,
+        "2500",
+      );
+      assert.equal((await cacheState()).writes, beforeDenied.writes + 1);
+
+      try {
+        for (const status of [503, 302]) {
+          await setCacheFailure(status);
+          assert.deepEqual(await api(`${route}/dashboard`, owner), updated);
+        }
+      } finally {
+        await setCacheFailure(0);
+      }
     },
   );
   await check(

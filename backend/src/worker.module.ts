@@ -51,6 +51,11 @@ import {
   FeedbackService,
 } from './feedback/feedback.js';
 import { DATABASE, HealthController } from './health.controller.js';
+import {
+  REPORT_CACHE_CONFIG,
+  ReportCache,
+  type ReportCacheConfig,
+} from './reports/report-cache.js';
 
 @Module({
   imports: [AppModule],
@@ -63,6 +68,7 @@ export class WorkerModule {
     extractionKey: string | null = null,
     decisionConfig: CategoryDecisionConfig = {},
     feedbackToken: string | null = null,
+    reportCache: ReportCacheConfig = {},
   ): DynamicModule {
     return {
       module: WorkerModule,
@@ -96,6 +102,8 @@ export class WorkerModule {
         ReservesService,
         PlansService,
         ReportsService,
+        ReportCache,
+        { provide: REPORT_CACHE_CONFIG, useValue: reportCache },
         ExtractionService,
         ImportReviewService,
         FeedbackService,
