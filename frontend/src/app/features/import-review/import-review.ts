@@ -7,10 +7,18 @@ import {
   inject,
   Injector,
   signal,
+  viewChild,
   viewChildren,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormArray, FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { MatButton } from '@angular/material/button';
+import { MatCard } from '@angular/material/card';
+import { MatCheckbox } from '@angular/material/checkbox';
+import { ErrorStateMatcher } from '@angular/material/core';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
+import { MatRadioButton, MatRadioGroup } from '@angular/material/radio';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, ApiError } from '../../core/api';
 import { Localization } from '../../core/i18n/localization';
@@ -79,7 +87,19 @@ interface ExpensePage {
 }
 
 @Component({
-  imports: [ReactiveFormsModule, RouterLink, NgTemplateOutlet, FieldValidation],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    NgTemplateOutlet,
+    FieldValidation,
+    MatButton,
+    MatCard,
+    MatCheckbox,
+    MatFormFieldModule,
+    MatInput,
+    MatRadioButton,
+    MatRadioGroup,
+  ],
   templateUrl: './import-review.html',
   styleUrl: './import-review.css',
 })
@@ -140,7 +160,20 @@ export class ImportReview {
     confirmationMode: '' as ConfirmationMode | '',
   });
   protected readonly items = new FormArray<ReturnType<ImportReview['itemGroup']>>([]);
+  protected readonly fieldErrorMatcher: ErrorStateMatcher = {
+    isErrorState: (control) => {
+      const field = this.fieldIssue()?.field.slice('import-'.length);
+      if (!field || !control) return false;
+      if (field === 'source-text') return control === this.source.controls.text;
+      const item = /^item-(.+)-(\d+)$/.exec(field);
+      return item
+        ? control === this.items.at(Number(item[2]))?.get(item[1])
+        : control === this.form.get(field);
+    },
+  };
   private readonly fileInputs = viewChildren<ElementRef<HTMLInputElement>>('sourceFile');
+  private readonly postChoice = viewChild<MatRadioButton>('postChoice');
+  private readonly settlementChoice = viewChild<MatCheckbox>('settlementChoice');
   private file: File | null = null;
   private lastSource: object | null = null;
   private generation = 0;
@@ -437,6 +470,10 @@ export class ImportReview {
     const { fromAccountId, toAccountId } = this.form.controls;
     if (fromAccountId.value === toAccountId.value) toAccountId.setValue('');
   }
+  protected describeField(field: string): string {
+    const id = 'import-' + field;
+    return this.fieldIssue()?.field === id ? id + '-error' : '';
+  }
   private invalid(field: string, message: string): void {
     const issue = { field: 'import-' + field, message };
     this.fieldIssue.set(issue);
@@ -444,7 +481,9 @@ export class ImportReview {
       () => {
         if (this.fieldIssue() !== issue) return;
         const control = document.getElementById(issue.field);
-        control?.focus({ preventScroll: true });
+        if (field === 'decision-post') this.postChoice()?.focus({ preventScroll: true });
+        else if (field === 'settlementConfirmed') this.settlementChoice()?.focus();
+        else control?.focus({ preventScroll: true });
         control?.scrollIntoView?.({ block: 'nearest' });
       },
       { injector: this.injector },

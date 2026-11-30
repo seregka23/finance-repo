@@ -141,3 +141,20 @@ The browser verifier covers posting, editing, and voiding all four transaction
 types, including cross-currency transfers with fees and refunds linked to a
 purchase. It also checks stale-edit recovery, draft confirmation, focus,
 and CSV export using the applied mobile filters.
+
+## Receipt and SMS import
+
+[Issue #79](https://github.com/seregka23/finance-repo/issues/79) applies
+outlined Material cards and fields to the source form, saved drafts, and review
+panel. Material radio buttons present duplicate handling choices, and the receipt
+line editor stacks its fields on narrow phones. Image selection and camera capture
+use native file inputs.
+
+The initial production bundle measures 452.07 kB raw and 111.38 kB estimated
+transfer. The named Import review lazy chunk measures 99.71 kB raw and
+17.50 kB estimated transfer.
+
+The browser verifier exercises SMS correction, failed recognition and retry,
+image replacement, and reopening a saved draft. It edits receipt lines at 320 px
+and checks the values stored in D1, the existing transaction ID, and the account
+balance after attachment. Axe scans cover the mobile review and receipt editor.

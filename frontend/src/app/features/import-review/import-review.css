@@ -10,20 +10,47 @@
   gap: 12px;
   min-width: 0;
 }
+.panel {
+  --mat-card-outlined-container-shape: 14px;
+  --mat-card-outlined-outline-color: var(--line);
+  min-width: 0;
+}
+.panel > a[matButton] {
+  align-self: flex-start;
+  margin-top: 12px;
+}
 .form {
   margin-top: 16px;
 }
-.form label,
-fieldset label {
+.form > button,
+.form > a,
+fieldset > button {
+  justify-self: start;
+}
+.form button {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  white-space: normal;
+  padding-block: 6px;
+  text-align: start;
+}
+.entry-field,
+.file-picker {
   display: grid;
   gap: 4px;
-  font-size: 12px;
-  font-weight: 650;
   min-width: 0;
 }
-.field {
+.file-picker .field {
   width: 100%;
   min-width: 0;
+}
+.file-picker .field:not([aria-invalid='true']) {
+  border-color: var(--mat-sys-outline);
+}
+input[type='date']::-webkit-calendar-picker-indicator {
+  display: block;
+  flex: none;
 }
 textarea {
   resize: vertical;
@@ -37,13 +64,11 @@ textarea {
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
-.draft-row .btn {
-  white-space: nowrap;
-}
 .facts {
   display: grid;
   gap: 6px;
   margin: 14px 0;
+  font-variant-numeric: tabular-nums;
 }
 fieldset {
   display: grid;
@@ -52,12 +77,23 @@ fieldset {
   border-radius: 8px;
   padding: 12px;
   min-width: 0;
+  margin: 0;
 }
-.form .check {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  gap: 8px;
+.decision-options {
+  display: grid;
+  min-width: 0;
+}
+.receipt-item {
+  gap: 12px;
+}
+@media (min-width: 900px) {
+  .receipt-item {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .receipt-item-name,
+  .receipt-item > button {
+    grid-column: 1 / -1;
+  }
 }
 .review h3 {
   margin-top: 12px;
@@ -68,9 +104,12 @@ fieldset {
   }
 }
 
-.decision legend {
+.decision legend,
+.receipt-item legend {
   font-weight: 700;
   padding-inline: 4px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .duplicate-evidence {
   margin: 0;

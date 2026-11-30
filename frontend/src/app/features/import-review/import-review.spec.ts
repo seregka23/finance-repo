@@ -1,8 +1,14 @@
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatCheckboxHarness } from '@angular/material/checkbox/testing';
+import { MatInputHarness, MatNativeSelectHarness } from '@angular/material/input/testing';
+import { MatRadioButtonHarness } from '@angular/material/radio/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { Api } from '../../core/api';
+import { Localization } from '../../core/i18n/localization';
 import { Workspace } from '../../core/workspace';
 import { AccountsService } from '../accounts/accounts.service';
 import { CategoriesService } from '../categories/categories.service';
@@ -88,7 +94,7 @@ async function setup() {
   return { fixture, component, request };
 }
 it('requires settlement and duplicate acknowledgement before posting', async () => {
-  const { component, request } = await setup();
+  const { fixture, component, request } = await setup();
   component.source.patchValue({ sourceType: 'sms', text: 'Example bank message' });
   await component.preview();
   component.form.patchValue({ accountId: 'a', categoryId: 'c' });
@@ -97,7 +103,14 @@ it('requires settlement and duplicate acknowledgement before posting', async () 
   component.form.patchValue({ confirmationMode: 'post' });
   await component.confirm();
   expect(component.fieldIssue()?.field).toBe('import-settlementConfirmed');
-  component.form.patchValue({ settlementConfirmed: true });
+  const page = TestbedHarnessEnvironment.loader(fixture);
+  const settlement = await page.getHarness(MatCheckboxHarness);
+  expect(document.activeElement?.id).toBe('import-settlementConfirmed-input');
+  expect(document.activeElement?.getAttribute('aria-describedby')).toBe(
+    'import-settlementConfirmed-error',
+  );
+  await settlement.check();
+  expect(component.fieldIssue()).toBeNull();
   await component.confirm();
   const call = request.mock.calls.find(([path]) => path.endsWith('/confirm'));
   expect(call?.[2]).toMatchObject({
@@ -106,18 +119,54 @@ it('requires settlement and duplicate acknowledgement before posting', async () 
     transaction: { accountId: 'a', categoryId: 'c', amountMinor: '1200' },
   });
 });
-it('attaches receipt to an expense without a posting body', async () => {
-  const { component, request } = await setup();
+it('edits receipt lines in Material fields and attaches without a posting body', async () => {
+  const { fixture, component, request } = await setup();
+  const i18n = TestBed.inject(Localization);
+  i18n.language.set('ru');
+  const page = TestbedHarnessEnvironment.loader(fixture);
+  const button = (text: string) => MatButtonHarness.with({ text: i18n.t(text) });
   component.source.patchValue({ sourceType: 'sms', text: 'Example bank message' });
-  await component.preview();
-  component.form.patchValue({ confirmationMode: 'attach' });
-  await component.confirm();
+  await (await page.getHarness(button('Preview and save'))).click();
+  const attach = await page.getHarness(
+    MatRadioButtonHarness.with({ label: i18n.t('Attach to an existing expense') }),
+  );
+  await attach.check();
+  const submit = await page.getHarness(button('Attach receipt'));
+  await submit.click();
   expect(component.fieldIssue()?.field).toBe('import-existingExpenseId');
+  expect(document.activeElement?.id).toBe('import-existingExpenseId');
+  expect(document.activeElement?.getAttribute('aria-describedby')).toBe(
+    'import-existingExpenseId-error',
+  );
   expect(request.mock.calls.some(([path]) => path.endsWith('/confirm'))).toBe(false);
-  component.form.patchValue({ existingExpenseId: 'old' });
-  await component.confirm();
+  const expense = await page.getHarness(
+    MatNativeSelectHarness.with({ selector: '#import-existingExpenseId' }),
+  );
+  await expense.selectOptions({ text: /Shop/ });
+  await (await page.getHarness(button('Add item'))).click();
+  const item = (field: string) =>
+    page.getHarness(MatInputHarness.with({ selector: '#import-item-' + field + '-0' }));
+  await (await item('name')).setValue('Test receipt line');
+  await (await item('quantity')).setValue('2');
+  const price = await item('unitPrice');
+  await price.setValue('1,255');
+  await submit.click();
+  expect(document.activeElement?.id).toBe('import-item-unitPrice-0');
+  expect(document.activeElement?.getAttribute('aria-invalid')).toBe('true');
+  expect(document.activeElement?.getAttribute('aria-describedby')).toBe(
+    'import-item-unitPrice-0-error',
+  );
+  await price.setValue('1,25');
+  await (await item('amount')).setValue('2,50');
+  await submit.click();
   const call = request.mock.calls.find(([path]) => path.endsWith('/confirm'));
-  expect(call?.[2]).toEqual({ mode: 'attach', transactionId: 'old', items: [] });
+  expect(call?.[2]).toEqual({
+    mode: 'attach',
+    transactionId: 'old',
+    items: [
+      { name: 'Test receipt line', quantity: '2', unitPriceMinor: '125', amountMinor: '250' },
+    ],
+  });
 });
 it('retries the original source after recognition fails', async () => {
   const { component, request } = await setup();
