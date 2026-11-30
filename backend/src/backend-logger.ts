@@ -36,7 +36,8 @@ export function errorDetails(error: unknown): Fields {
     /^[ \t]+at [^\r\n]*?((?:backend\/)?(?:src|dist)\/[\w./-]+\.[cm]?[jt]s:\d+:\d+|worker\.js:\d+:\d+)\)?$/m,
   );
   return {
-    errorType: error.constructor.name,
+    errorType:
+      error instanceof DOMException ? error.name : error.constructor.name,
     errorLocation: location?.[1],
   };
 }
