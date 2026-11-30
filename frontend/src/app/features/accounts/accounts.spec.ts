@@ -1,11 +1,10 @@
-// jsdom does not implement native dialog methods.
-HTMLDialogElement.prototype.showModal ??= function () {
-  this.setAttribute('open', '');
-};
-HTMLDialogElement.prototype.close ??= function () {
-  this.removeAttribute('open');
-};
+import { OverlayContainer } from '@angular/cdk/overlay';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MATERIAL_ANIMATIONS } from '@angular/material/core';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
+import { MatInputHarness, MatNativeSelectHarness } from '@angular/material/input/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { Accounts } from './accounts';
@@ -55,12 +54,14 @@ async function setup(list: (h: string) => Promise<{ accounts: Account[] }>) {
     create: vi.fn(),
     get: vi.fn(),
     movements: vi.fn(),
+    update: vi.fn(),
   };
   const load = vi.fn().mockResolvedValue(undefined);
   TestBed.configureTestingModule({
     imports: [Accounts],
     providers: [
       provideRouter([]),
+      { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
       { provide: AccountsService, useValue: service },
       { provide: Workspace, useValue: { load } },
     ],
@@ -73,7 +74,14 @@ async function setup(list: (h: string) => Promise<{ accounts: Account[] }>) {
   api.selectedId.set('one');
   const fixture = TestBed.createComponent(Accounts);
   await fixture.whenStable();
-  return { api, fixture, service, load, element: fixture.nativeElement as HTMLElement };
+  return {
+    api,
+    fixture,
+    service,
+    load,
+    element: fixture.nativeElement as HTMLElement,
+    overlay: TestBed.inject(OverlayContainer).getContainerElement(),
+  };
 }
 describe('account household boundaries', () => {
   afterEach(() => {
@@ -97,36 +105,76 @@ describe('account household boundaries', () => {
   });
   it('discards an in-flight creation result and clears inputs on household switch', async () => {
     const pending = deferred<Account>();
-    const { api, fixture, service, load, element } = await setup(async () => ({ accounts: [] }));
+    const { api, fixture, service, load, element, overlay } = await setup(async () => ({
+      accounts: [],
+    }));
     service.create.mockReturnValue(pending.promise);
     element.querySelector<HTMLButtonElement>('.pagehead button')!.click();
     await fixture.whenStable();
     await vi.waitFor(() =>
-      expect(element.querySelector('input[formcontrolname="name"]')).not.toBeNull(),
+      expect(overlay.querySelector('input[formcontrolname="name"]')).not.toBeNull(),
     );
-    const name = element.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+    const name = overlay.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
     name.value = 'Previous private account';
     name.dispatchEvent(new Event('input'));
-    element
+    overlay
       .querySelector('form')!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await Promise.resolve();
     expect(service.create).toHaveBeenCalledOnce();
+    const dialogs = TestbedHarnessEnvironment.documentRootLoader(fixture);
+    await (await dialogs.getHarness(MatDialogHarness)).close();
+    expect(await dialogs.hasHarness(MatDialogHarness)).toBe(true);
     api.selectedId.set('two');
     await fixture.whenStable();
     pending.resolve(account('private', 'Previous private account'));
     await Promise.resolve();
     await fixture.whenStable();
     expect(element.textContent).not.toContain('Previous private account');
-    expect(element.querySelector('input[formcontrolname="name"]')).toBeNull();
+    expect(await dialogs.hasHarness(MatDialogHarness)).toBe(false);
     expect(load).not.toHaveBeenCalled();
   });
   it('defaults financial dates to the household date around UTC midnight', async () => {
     vi.setSystemTime(new Date('2026-01-01T23:30:00Z'));
-    const { element, fixture } = await setup(async () => ({ accounts: [] }));
+    const { element, fixture, overlay } = await setup(async () => ({ accounts: [] }));
     element.querySelector<HTMLButtonElement>('.pagehead button')!.click();
     await fixture.whenStable();
-    await vi.waitFor(() => expect(element.querySelector('input[type="date"]')).not.toBeNull());
-    expect(element.querySelector<HTMLInputElement>('input[type="date"]')!.value).toBe('2026-01-02');
+    expect(overlay.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe('2026-01-02');
+  });
+
+  it('retains locked currency when saving changes in the account dialog', async () => {
+    const row: Account = {
+      ...account('one-account', 'Euro savings'),
+      currency: 'EUR',
+      currencyLocked: true,
+    };
+    const { fixture, service } = await setup(async () => ({ accounts: [row] }));
+    service.get.mockResolvedValue(row);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    service.update.mockResolvedValue({ ...row, name: 'Renamed savings' });
+    const page = TestbedHarnessEnvironment.loader(fixture);
+    const overlays = TestbedHarnessEnvironment.documentRootLoader(fixture);
+    await (await page.getHarness(MatButtonHarness.with({ text: 'Euro savings' }))).click();
+    const edit = await page.getHarness(MatButtonHarness.with({ text: 'Edit account' }));
+    await edit.click();
+    const dialog = await overlays.getHarness(MatDialogHarness);
+    expect(await dialog.getTitleText()).toBe('Edit account');
+    const currency = await dialog.getHarness(
+      MatNativeSelectHarness.with({
+        selector: '[formcontrolname="currency"]',
+      }),
+    );
+    expect(await currency.isDisabled()).toBe(true);
+    expect(await (await currency.getOptions({ isSelected: true }))[0].getText()).toBe('EUR');
+    await (
+      await dialog.getHarness(MatInputHarness.with({ selector: '[formcontrolname="name"]' }))
+    ).setValue('Renamed savings');
+    await (await dialog.getHarness(MatButtonHarness.with({ text: 'Save changes' }))).click();
+    expect(service.update).toHaveBeenCalledWith(
+      'one',
+      row.id,
+      expect.objectContaining({ name: 'Renamed savings', currency: 'EUR', version: row.version }),
+    );
+    expect(await overlays.hasHarness(MatDialogHarness)).toBe(false);
   });
 });

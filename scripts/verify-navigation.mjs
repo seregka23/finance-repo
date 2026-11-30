@@ -61,6 +61,16 @@ async function check(name, fn) {
   console.log(`PASS ${name}`);
 }
 async function axe(page, label) {
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    const animations = document
+      .getAnimations()
+      .filter((animation) =>
+        animation.playState === "running" &&
+        Number.isFinite(animation.effect?.getComputedTiming().endTime),
+      );
+    await Promise.allSettled(animations.map((animation) => animation.finished));
+  });
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
     .analyze();
@@ -69,6 +79,7 @@ async function axe(page, label) {
       id: v.id,
       impact: v.impact,
       targets: v.nodes.map((n) => n.target),
+      details: v.nodes.map((n) => n.failureSummary),
     })),
     [],
     `${label} accessibility`,
@@ -168,6 +179,237 @@ async function run() {
     );
     assert.equal(new URL(page.url()).pathname, "/" + name.toLowerCase());
     assert.equal(await page.title(), `${name} | Family Finance`);
+  }
+  async function verifyAccountsAndReserves() {
+    const button = (name, area = page) =>
+      area.getByRole("button", { name, exact: true });
+    const field = (name, area = page) => area.getByLabel(name, { exact: true });
+
+    async function openDialog(action, title) {
+      await action.click({ trial: true });
+      await action.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: title, exact: true });
+      const heading = await dialog
+        .getByRole("heading", { name: title })
+        .elementHandle();
+      await page.waitForFunction(
+        (element) => document.activeElement === element,
+        heading,
+      );
+      return dialog;
+    }
+    for (const [size, width, height, currency] of [
+      ["desktop", 1440, 1000, "EUR"],
+      ["mobile", 320, 740, "USD"],
+    ]) {
+      await check(
+        `${size}: account lifecycle, reconciliation and reserve movements`,
+        async () => {
+          await page.setViewportSize({ width, height });
+          await page.goto(base + "/_verification/sign-in/owner");
+          await page.locator("#app-language").selectOption("en");
+          await nav().waitFor();
+          if (size === "mobile") {
+            await page.goto(base + "/accounts?create=1");
+            const quickAdd = page.getByRole("dialog", { name: "Add account" });
+            await quickAdd.waitFor();
+            await page.waitForFunction(() => !location.search);
+            await button("Cancel", quickAdd).click();
+            await quickAdd.waitFor({ state: "hidden" });
+          }
+          const { id: householdId } = await api(
+            "/households",
+            "POST",
+            {
+              name: `Verification ${size} balances`,
+              timeZone: "Europe/Belgrade",
+            },
+            201,
+          );
+          await page.reload();
+          await field("Household").selectOption(householdId);
+          const path = `/households/${householdId}`;
+          const accountName = `Verification ${size} account`;
+          const renamed = `${accountName} edited`;
+          const reserveName = `Verification ${size} reserve`;
+
+          await navigate("Accounts");
+          const add = button("Add account");
+          let editor = await openDialog(add, "Add account");
+          const submitBounds = await button("Create account", editor).boundingBox();
+          assert.ok(submitBounds && submitBounds.y + submitBounds.height <= height);
+          await axe(page, `${size} account creation`);
+          await screenshot(page, `${size}-material-account-create`);
+          await page.keyboard.press("Escape");
+          await editor.waitFor({ state: "hidden" });
+          const addElement = await add.elementHandle();
+          await page.waitForFunction(
+            (element) => document.activeElement === element,
+            addElement,
+          );
+          editor = await openDialog(add, "Add account");
+          await field("Name", editor).fill(accountName);
+          await field("Currency", editor).selectOption(currency);
+          await field("Opening balance", editor).fill("1234.56");
+          await field("As of date", editor).fill("2025-04-03");
+          await button("Create account", editor).click();
+          await editor.waitFor({ state: "hidden" });
+          await page.getByText("Account created.", { exact: true }).waitFor();
+          const {
+            accounts: [account],
+          } = await api(`${path}/accounts`, "GET", undefined, 200);
+          const accountPath = `${path}/accounts/${account.id}`;
+          assert.deepEqual(
+            [account.currency, account.balanceMinor, account.availableMinor],
+            [currency, "123456", "123456"],
+          );
+
+          const edit = button("Edit account");
+          editor = await openDialog(edit, "Edit account");
+          assert.equal(await field("Currency", editor).inputValue(), currency);
+          assert.equal(await field("Opening balance", editor).count(), 0);
+          await field("Name", editor).fill(renamed);
+          await button("Save changes", editor).click();
+          await editor.waitFor({ state: "hidden" });
+          await page.getByText("Account updated.", { exact: true }).waitFor();
+          const updated = await api(accountPath, "GET", undefined, 200);
+          assert.deepEqual(
+            [updated.name, updated.currency, updated.balanceMinor],
+            [renamed, currency, "123456"],
+          );
+
+          await button("Archive account").click();
+          const restore = button("Restore account");
+          await restore.waitFor();
+          const archived = await api(accountPath, "GET", undefined, 200);
+          assert.deepEqual(
+            [archived.status, archived.currency, archived.balanceMinor],
+            ["archived", currency, "123456"],
+          );
+          await restore.click();
+          await page.getByText("Account restored.", { exact: true }).waitFor();
+
+          await field(`Signed change (${currency})`).fill("+1.23");
+          await field("Date").fill("2025-04-09");
+          await button("Review change").click();
+          await page.getByText(/Review: change/).waitFor();
+          await button("Confirm balance change").click();
+          await page
+            .getByText("Balance change recorded.", { exact: true })
+            .waitFor();
+          await page.getByText("Apr 9, 2025", { exact: false }).waitFor();
+          const { movements } = await api(
+            `${accountPath}/movements`,
+            "GET",
+            undefined,
+            200,
+          );
+          assert.deepEqual(
+            movements.map((item) => [
+              item.movementDate,
+              item.amountMinor,
+              item.currency,
+            ]),
+            [
+              ["2025-04-09", "123", currency],
+              ["2025-04-03", "123456", currency],
+            ],
+          );
+          await axe(page, `${size} account balances and movements`);
+
+          await navigate("Reserves");
+          const create = button("Create reserve");
+          const reserve = await openDialog(create, "Create reserve");
+          await field("Name", reserve).fill(reserveName);
+          await field("Account", reserve).selectOption(account.id);
+          await button("Save", reserve).click();
+          await reserve.waitFor({ state: "hidden" });
+          await page.getByText("Reserve created.", { exact: true }).waitFor();
+          const {
+            reserves: [created],
+          } = await api(`${path}/reserves`, "GET", undefined, 200);
+          const reservePath = `${path}/reserves/${created.id}`;
+          assert.deepEqual(
+            [created.accountId, created.currency, created.balanceMinor],
+            [account.id, currency, "0"],
+          );
+          for (const [title, amount] of [
+            ["Allocate funds", "22.34"],
+            ["Release funds", "12.34"],
+          ]) {
+            const action = button(title);
+            const movement = await openDialog(action, title);
+            await field("Amount", movement).fill(amount);
+            if (title === "Release funds") {
+              await axe(page, `${size} reserve release`);
+              await screenshot(page, `${size}-material-reserve-release`);
+            }
+            await button("Save", movement).click();
+            await movement.waitFor({ state: "hidden" });
+            await page.getByText("Reserve updated.", { exact: true }).waitFor();
+          }
+          const accountAfter = await api(accountPath, "GET", undefined, 200);
+          const reserveAfter = await api(reservePath, "GET", undefined, 200);
+          assert.deepEqual(
+            [
+              accountAfter.balanceMinor,
+              accountAfter.reservedMinor,
+              accountAfter.availableMinor,
+              reserveAfter.balanceMinor,
+            ],
+            ["123579", "1000", "122579", "1000"],
+          );
+          const { movements: reserveMovements } = await api(
+            `${reservePath}/movements`,
+            "GET",
+            undefined,
+            200,
+          );
+          const allocation = reserveMovements.find(
+            (item) => item.type === "allocation",
+          );
+          const release = reserveMovements.find(
+            (item) => item.type === "release",
+          );
+          assert.deepEqual(
+            [allocation.amountMinor, release.amountMinor],
+            ["2234", "-1234"],
+          );
+          await page.getByText(`+22.34 ${currency}`, { exact: true }).waitFor();
+          await page.getByText(`−12.34 ${currency}`, { exact: true }).waitFor();
+          assert.match(release.movementDate, /^\d{4}-\d{2}-\d{2}$/);
+          await page
+            .getByText(new RegExp(`^${release.movementDate} ·`))
+            .first()
+            .waitFor();
+          assert.ok(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth,
+            ),
+          );
+          await axe(page, `${size} reserve movements`);
+
+          await navigate("Accounts");
+          const balances = page.locator(".accountrow").filter({
+            has: button(`View ${renamed}`),
+          });
+          for (const amount of ["1,235.79", "10.00", "1,225.79"]) {
+            await balances
+              .getByText(`${amount} ${currency}`, { exact: true })
+              .waitFor();
+          }
+        },
+      );
+    }
+  }
+  if (process.argv.includes("--accounts-reserves")) {
+    await verifyAccountsAndReserves();
+    assert.deepEqual(pageErrors, [], "browser page errors");
+    console.log(
+      "Accounts and Reserves verification passed on desktop and mobile.",
+    );
+    return;
   }
   await check(
     "no-household guidance leads to real household creation",
@@ -1605,6 +1847,7 @@ async function run() {
         .waitFor();
     },
   );
+  await verifyAccountsAndReserves();
   assert.deepEqual(pageErrors, [], "browser page errors");
   await writeFile(
     join(artifacts, "report.json"),

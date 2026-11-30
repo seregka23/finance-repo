@@ -3,17 +3,21 @@ import { Localization } from '../../core/i18n/localization';
 import {
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
   signal,
+  TemplateRef,
   untracked,
   viewChild,
 } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
+import { MatButton } from '@angular/material/button';
+import { MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { NgTemplateOutlet } from '@angular/common';
-import { containDialogFocus, openCreationDialog } from '../../shared/ui/creation-dialog';
 import { Api, Members } from '../../core/api';
 import { AccountsService } from './accounts.service';
 import type { Account, AccountInput, Movement } from './account.model';
@@ -25,7 +29,14 @@ import {
 import { Workspace } from '../../core/workspace';
 
 @Component({
-  imports: [ReactiveFormsModule, RouterLink, NgTemplateOutlet],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    MatButton,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInput,
+  ],
   templateUrl: './accounts.html',
   styleUrl: './accounts.css',
 })
@@ -36,11 +47,14 @@ export class Accounts {
   private readonly workspace = inject(Workspace);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('creationDialog');
-  protected readonly creating = signal(false);
-  protected readonly containFocus = containDialogFocus;
-  private opener: HTMLElement | null = null;
-  private operation = 0;
+  private readonly dialogs = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly editor = viewChild.required<TemplateRef<unknown>>('editor');
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+  private readonly addButton = viewChild('addButton', { read: ElementRef<HTMLButtonElement> });
+  private editorRef: MatDialogRef<unknown> | null = null;
+  protected readonly editorMode = signal<'create' | 'edit' | null>(null);
+  protected readonly editing = computed(() => this.editorMode() === 'edit');
   private pendingCreate = this.route.snapshot.queryParamMap.has('create');
   protected readonly rows = signal<Account[]>([]);
   protected readonly members = signal<Members['members']>([]);
@@ -58,7 +72,6 @@ export class Accounts {
   protected readonly error = signal('');
   protected readonly success = signal('');
   protected readonly busy = signal(false);
-  protected readonly editing = signal(false);
   protected readonly adjustmentReview = signal(false);
   protected readonly format = (value: string, currency: string) =>
     formatMinor(value, currency, this.i18n.locale());
@@ -82,6 +95,7 @@ export class Accounts {
   private generation = 0;
   private detailGeneration = 0;
   constructor() {
+    this.destroyRef.onDestroy(() => this.closeEditor());
     effect((onCleanup) => {
       const id = this.api.selectedId();
       const generation = ++this.generation;
@@ -89,7 +103,8 @@ export class Accounts {
         this.generation++;
         this.detailGeneration++;
       });
-      untracked(() => this.cancelCreate(undefined, true));
+      this.busy.set(false);
+      untracked(() => this.closeEditor());
       this.rows.set([]);
       this.members.set([]);
       this.selected.set(null);
@@ -99,8 +114,6 @@ export class Accounts {
       this.loadError.set('');
       this.error.set('');
       this.success.set('');
-      this.busy.set(false);
-      this.editing.set(false);
       this.adjustmentReview.set(false);
       this.adjustment.reset({ amount: '', date: this.today() });
       this.status.set('all');
@@ -158,7 +171,6 @@ export class Accounts {
     this.detailGeneration++;
     this.selected.set(null);
     this.historyLoading.set(false);
-    this.resetForm();
   }
   protected async open(row: Account): Promise<void> {
     if (this.busy()) return;
@@ -168,8 +180,6 @@ export class Accounts {
     const d = ++this.detailGeneration;
     this.selected.set(row);
     this.adjustmentReview.set(false);
-    this.editing.set(false);
-    this.form.controls.currency.enable({ emitEvent: false });
     this.movements.set([]);
     this.cursor.set(null);
     this.historyError.set('');
@@ -219,34 +229,45 @@ export class Accounts {
     }
   }
   protected create(event?: Event): void {
-    if (this.busy() || this.editing() || this.creating()) return;
-    this.opener = (event?.currentTarget as HTMLElement | null) ?? null;
+    if (this.busy() || this.editorRef) return;
     this.error.set('');
     this.resetForm();
-    this.creating.set(true);
-    openCreationDialog(this.dialog()?.nativeElement);
+    this.openEditor('create', event);
   }
-  protected cancelCreate(event?: Event, force = false): void {
-    event?.preventDefault();
-    if (this.busy() && !force) return;
-    if (!this.creating()) return;
-    this.operation++;
-    this.busy.set(false);
-    this.creating.set(false);
-    this.dialog()?.nativeElement.close();
-    this.error.set('');
-    const opener = this.opener;
-    this.opener = null;
-    requestAnimationFrame(() => {
-      const fallback = document.querySelector<HTMLElement>(
-        '.pagehead button:not(:disabled), .pagehead h1',
-      );
-      (opener?.isConnected ? opener : fallback)?.focus();
+
+  private openEditor(mode: 'create' | 'edit', event?: Event): void {
+    const opener = event?.currentTarget as HTMLButtonElement | null | undefined;
+    this.editorMode.set(mode);
+    const ref = this.dialogs.open(this.editor(), {
+      width: '540px',
+      maxWidth: 'calc(100vw - 32px)',
+      ariaModal: true,
+      autoFocus: 'first-heading',
+      delayFocusTrap: false,
+      restoreFocus: false,
+      closeOnNavigation: false,
+      closePredicate: () => this.destroyRef.destroyed || !this.busy(),
+    });
+    this.editorRef = ref;
+    ref.afterClosed().subscribe(() => {
+      this.editorRef = null;
+      if (this.destroyRef.destroyed) return;
+      this.editorMode.set(null);
+      this.error.set('');
+      this.resetForm();
+      const addButton = this.addButton()?.nativeElement;
+      const fallback =
+        addButton?.isConnected && !addButton.disabled ? addButton : this.heading().nativeElement;
+      (opener?.isConnected && !opener.disabled ? opener : fallback).focus();
     });
   }
-  protected beginEdit(row: Account): void {
-    if (this.busy() || this.historyLoading()) return;
-    this.editing.set(true);
+
+  protected closeEditor(): void {
+    if (this.editorRef?.getState() === MatDialogState.OPEN) this.editorRef.close();
+  }
+
+  protected beginEdit(row: Account, event: Event): void {
+    if (this.busy() || this.historyLoading() || this.editorRef) return;
     if (row.currencyLocked) this.form.controls.currency.disable({ emitEvent: false });
     else this.form.controls.currency.enable({ emitEvent: false });
     this.error.set('');
@@ -259,9 +280,9 @@ export class Accounts {
       bankName: row.bankName ?? '',
       cardLastFour: row.cardLastFour ?? '',
     });
+    this.openEditor('edit', event);
   }
   protected resetForm(): void {
-    this.editing.set(false);
     this.form.controls.currency.enable({ emitEvent: false });
     this.form.reset({
       name: '',
@@ -276,6 +297,7 @@ export class Accounts {
     });
   }
   protected async save(): Promise<void> {
+    if (this.editorRef?.getState() !== MatDialogState.OPEN) return;
     const v = this.form.getRawValue();
     const opening = decimalToMinor(v.opening, false, this.i18n.locale());
     const row = this.editing() ? this.selected() : null;
@@ -317,8 +339,7 @@ export class Accounts {
             }),
       (saved) => {
         this.replace(saved);
-        if (!row) this.cancelCreate(undefined, true);
-        this.resetForm();
+        this.closeEditor();
         this.selected.set(saved);
         this.success.set(row ? 'Account updated.' : 'Account created.');
         const resume = this.route.snapshot.queryParamMap.get('importDraft');
@@ -335,7 +356,6 @@ export class Accounts {
       (saved) => {
         this.replace(saved);
         this.selected.set(saved);
-        this.resetForm();
         this.success.set(
           saved.status === 'active'
             ? 'Account restored.'
@@ -382,24 +402,23 @@ export class Accounts {
     const id = this.api.selectedId();
     if (!id || this.busy()) return;
     const g = this.generation;
-    const operation = this.operation;
     this.busy.set(true);
     this.error.set('');
     this.success.set('');
     try {
       const saved = await action(id);
-      if (this.current(id, g) && operation === this.operation) {
+      if (this.current(id, g)) {
         this.busy.set(false);
         apply(saved);
         void this.workspace.load(id);
       }
     } catch (e) {
-      if (this.current(id, g) && operation === this.operation) {
+      if (this.current(id, g)) {
         const m = await this.api.handleError(e);
-        if (this.current(id, g) && operation === this.operation) this.error.set(m);
+        if (this.current(id, g)) this.error.set(m);
       }
     } finally {
-      if (this.current(id, g) && operation === this.operation) this.busy.set(false);
+      if (this.current(id, g)) this.busy.set(false);
     }
   }
 }
