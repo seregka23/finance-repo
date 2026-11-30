@@ -14,6 +14,7 @@ import type { AuthRequest, Identity } from '../auth/auth.types.js';
 import { DATABASE } from '../database/database.tokens.js';
 import type { Database } from '../database/database.types.js';
 import { readProviderBody } from '../finance/provider-transport.js';
+import { traceIdFromResponse } from '../request-logging.js';
 
 export const FEEDBACK_TOKEN = Symbol('FEEDBACK_TOKEN');
 const invalid = () => apiError(400, 'INVALID_INPUT', 'Invalid input');
@@ -120,7 +121,12 @@ export class FeedbackService {
       throw unavailable();
     }
   }
-  async submit(identity: Identity, ip: string, body: unknown) {
+  async submit(
+    identity: Identity,
+    ip: string,
+    body: unknown,
+    traceId?: string,
+  ) {
     const { title, message } = validate(body);
     if (!this.token?.trim()) throw unavailable();
     await this.throttle(identity, ip);
@@ -130,8 +136,9 @@ export class FeedbackService {
         .split('\n')
         .map((line) => '    ' + line)
         .join('\n');
+    const signal = AbortSignal.timeout(10000);
+    let upstreamStatus: number | undefined;
     try {
-      const signal = AbortSignal.timeout(10000);
       const response = await fetch(
         'https://api.github.com/repos/seregka23/finance-repo/issues',
         {
@@ -148,7 +155,8 @@ export class FeedbackService {
           redirect: 'error',
         },
       );
-      if (response.status !== 201) {
+      upstreamStatus = response.status;
+      if (upstreamStatus !== 201) {
         if (response.body) void response.body.cancel().catch(() => undefined);
         throw new Error('delivery');
       }
@@ -167,6 +175,16 @@ export class FeedbackService {
         issueUrl: `https://github.com/seregka23/finance-repo/issues/${number}`,
       };
     } catch {
+      let reason = 'request_failed';
+      if (signal.aborted) reason = 'timeout';
+      else if (upstreamStatus === 201) reason = 'invalid_response';
+      else if (upstreamStatus !== undefined) reason = 'unexpected_status';
+      console.error({
+        event: 'feedback.github.failed',
+        traceId,
+        reason,
+        upstreamStatus,
+      });
       throw failed();
     }
   }
@@ -182,6 +200,7 @@ export class FeedbackController {
       req.identity,
       req.get('x-internal-client-ip') ?? '',
       body,
+      req.res && traceIdFromResponse(req.res),
     );
   }
 }
