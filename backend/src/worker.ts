@@ -1,10 +1,17 @@
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import { httpServerHandler } from 'cloudflare:node';
 import { env } from 'cloudflare:workers';
 import { NestFactory } from '@nestjs/core';
 import { INestApplication } from '@nestjs/common';
 import { WorkerModule } from './worker.module.js';
 import express from 'express';
+import {
+  INTERNAL_TRACE_HEADER,
+  TRACE_HEADER,
+  logBackendError,
+  requestLogging,
+} from './request-logging.js';
 
 const handler = httpServerHandler({ port: 3000 });
 let application: Promise<INestApplication> | undefined;
@@ -56,6 +63,7 @@ function initialize(): Promise<INestApplication> {
     },
   )
     .then(async (app) => {
+      app.use(requestLogging(true));
       app.use(
         '/api/v1',
         (
@@ -92,11 +100,13 @@ function initialize(): Promise<INestApplication> {
 
 export default {
   async fetch(request, bindings, context) {
+    const traceId = randomUUID();
     try {
       // Initialize in the first request context, never perform I/O at module load.
       await initialize();
       if (!handler.fetch) throw new Error('Node HTTP handler is unavailable');
       const headers = new Headers(request.headers);
+      headers.set(INTERNAL_TRACE_HEADER, traceId);
       headers.set('x-internal-request-origin', new URL(request.url).origin);
       headers.set(
         'x-internal-client-ip',
@@ -107,8 +117,12 @@ export default {
         bindings,
         context,
       );
-    } catch {
-      return Response.json({ status: 'error' }, { status: 503 });
+    } catch (error) {
+      logBackendError('worker.request.failed', traceId, 503, error);
+      return Response.json(
+        { status: 'error' },
+        { status: 503, headers: { [TRACE_HEADER]: traceId } },
+      );
     }
   },
 } satisfies ExportedHandler<Env>;
