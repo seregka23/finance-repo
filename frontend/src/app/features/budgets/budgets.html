@@ -1,11 +1,11 @@
 <div class="pagehead">
   <div>
-    <h1 tabindex="-1">{{ i18n.t('Budgets') }}</h1>
+    <h1 #heading tabindex="-1">{{ i18n.t('Budgets') }}</h1>
     <p>{{ i18n.t('Plan and track monthly spending in RSD.') }}</p>
   </div>
   @if (api.selectedId()) {
     <button
-      class="btn primary"
+      matButton="filled"
       type="button"
       [disabled]="
         loading() ||
@@ -24,19 +24,26 @@
 @if (!api.selectedId()) {
   <section class="panel">
     <h2>{{ i18n.t('Create a household first') }}</h2>
-    <a class="btn" routerLink="/settings">{{ i18n.t('Go to household settings') }}</a>
+    <a matButton="outlined" routerLink="/settings">{{ i18n.t('Go to household settings') }}</a>
   </section>
 } @else {
-  <div class="month-field">
-    <label for="budget-month">{{ i18n.t('Month') }}</label><input
+  <mat-form-field
+    class="month-field"
+    appearance="outline"
+    subscriptSizing="dynamic"
+    floatLabel="always"
+  >
+    <mat-label>{{ i18n.t('Month') }}</mat-label>
+    <input
+      matInput
       id="budget-month"
-      class="field"
       type="month"
+      [attr.lang]="i18n.locale()"
       [value]="month()"
       [disabled]="busy() || opened()"
       (change)="changeMonth($event)"
     />
-  </div>
+  </mat-form-field>
   @if (loadError()) {
     <div class="alert" role="alert">
       {{ i18n.t(loadError()) }}
@@ -92,18 +99,20 @@
           </div>
           <div class="actions">
             <button
-              class="btn"
+              matButton="outlined"
               type="button"
               [attr.aria-label]="i18n.t('Edit budget') + ' ' + row.categoryName"
               [disabled]="busy()"
               (click)="start($event, row)"
             >
-              {{ i18n.t('Edit') }}</button><button
-              class="btn"
+              {{ i18n.t('Edit') }}
+            </button>
+            <button
+              matButton="outlined"
               type="button"
               [attr.aria-label]="i18n.t('Delete budget') + ' ' + row.categoryName"
               [disabled]="busy()"
-              (click)="remove(row)"
+              (click)="confirmRemove($event, row)"
             >
               {{ i18n.t('Delete') }}
             </button>
@@ -122,17 +131,13 @@
         } @else {
           @if (row.utilizationBasisPoints !== null) {
             <p>{{ i18n.t('Used') }}: {{ percent(row.utilizationBasisPoints) }}</p>
-            <div
+            <mat-progress-bar
               class="track"
-              role="progressbar"
+              mode="determinate"
+              [value]="progress(row.utilizationBasisPoints)"
               [attr.aria-label]="row.categoryName + ' ' + i18n.t('budget progress')"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              [attr.aria-valuenow]="progress(row.utilizationBasisPoints)"
               [attr.aria-valuetext]="percent(row.utilizationBasisPoints)"
-            >
-              <span [style.width.%]="progress(row.utilizationBasisPoints)"></span>
-            </div>
+            />
           } @else {
             <p>{{ i18n.t('No percentage for a zero limit.') }}</p>
           }
@@ -146,57 +151,66 @@
     }
   </section>
 }
-<dialog
-  #dialog
-  class="creation-dialog"
-  aria-labelledby="budget-dialog-heading"
-  (cancel)="close($event)"
-  (keydown)="containFocus($event)"
->
-  <div class="dialogbody">
-    <div class="detail-head">
-      <h2 id="budget-dialog-heading" tabindex="-1" autofocus>
-        {{ i18n.t(editing() ? 'Edit budget' : 'Add budget') }}
-      </h2>
-      <button class="btn" type="button" [disabled]="busy()" (click)="close()">
-        {{ i18n.t('Close') }}
+<ng-template #editor>
+  <form [formGroup]="form" (ngSubmit)="save()" [attr.aria-busy]="busy()">
+    <h2 mat-dialog-title class="editor-title" tabindex="-1">
+      {{ i18n.t(editing() ? 'Edit budget' : 'Add budget') }}
+    </h2>
+    <mat-dialog-content>
+      <div class="entry-form editor-fields">
+        @if (error()) {
+          <div class="alert" role="alert">{{ i18n.t(error()) }}</div>
+        }
+        @if (editing(); as row) {
+          <p class="category-name">{{ i18n.t('Category') }}: {{ row.categoryName }}</p>
+        } @else {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{ i18n.t('Category') }}</mat-label>
+            <select matNativeControl formControlName="categoryId" required>
+              @for (c of available(); track c.id) {
+                <option [value]="c.id">{{ c.name }}</option>
+              }
+            </select>
+          </mat-form-field>
+        }
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Monthly limit') }}</mat-label>
+          <input matInput formControlName="amount" inputmode="decimal" required />
+          <span matTextSuffix>&nbsp;RSD</span>
+        </mat-form-field>
+      </div>
+    </mat-dialog-content>
+    <mat-dialog-actions>
+      <button matButton type="button" [disabled]="busy()" (click)="close()">
+        {{ i18n.t('Cancel') }}
       </button>
-    </div>
+      <button matButton="filled" type="submit" [disabled]="busy()">
+        {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</ng-template>
+
+<ng-template #confirmation>
+  <h2 mat-dialog-title>{{ i18n.t('Delete this budget?') }}</h2>
+  <mat-dialog-content class="entry-form" [attr.aria-busy]="busy()">
+    <p class="category-name">{{ editing()?.categoryName }}</p>
     @if (error()) {
       <div class="alert" role="alert">{{ i18n.t(error()) }}</div>
     }
-    <form [formGroup]="form" (ngSubmit)="save()" class="entry-form">
-      @if (editing(); as row) {
-        <p>{{ i18n.t('Category') }}: {{ row.categoryName }}</p>
-      } @else {
-        <div class="form-field">
-          <label for="budget-category">{{ i18n.t('Category') }}</label><select
-            id="budget-category"
-            class="field"
-            formControlName="categoryId"
-          >
-            @for (c of available(); track c.id) {
-              <option [value]="c.id">{{ c.name }}</option>
-            }
-          </select>
-        </div>
-      }
-      <label
-        >{{ i18n.t('Monthly limit')
-        }}<input class="field" formControlName="amount" inputmode="decimal" required
-      /></label>
-      <p class="sub">RSD</p>
-      <div class="actions">
-        <button class="btn primary" type="submit" [disabled]="busy()">
-          {{ i18n.t(busy() ? 'Saving…' : 'Save') }}</button><button
-          class="btn"
-          type="button"
-          [disabled]="busy()"
-          (click)="close()"
-        >
-          {{ i18n.t('Cancel') }}
-        </button>
-      </div>
-    </form>
-  </div>
-</dialog>
+  </mat-dialog-content>
+  <mat-dialog-actions>
+    <button matButton type="button" [disabled]="busy()" (click)="close()">
+      {{ i18n.t('Cancel') }}
+    </button>
+    <button
+      matButton="filled"
+      class="budget-delete-confirm"
+      type="button"
+      [disabled]="busy()"
+      (click)="remove()"
+    >
+      {{ i18n.t('Delete') }}
+    </button>
+  </mat-dialog-actions>
+</ng-template>

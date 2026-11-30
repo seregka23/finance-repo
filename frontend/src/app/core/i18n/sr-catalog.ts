@@ -441,6 +441,8 @@ export const sr: Record<Message, string> = {
   'A budget already exists for this category and month.':
     'Budžet za ovu kategoriju i mesec već postoji.',
   'Delete this budget?': 'Obrisati ovaj budžet?',
+  Delete: 'Obriši',
+  Save: 'Sačuvaj',
   'This budget is linked to other records and cannot be deleted.':
     'Budžet je povezan sa drugim zapisima i ne može se obrisati.',
   'Budget categories are unavailable.': 'Kategorije budžeta nisu dostupne.',

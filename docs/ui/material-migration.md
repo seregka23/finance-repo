@@ -1,0 +1,55 @@
+# Angular Material pilot
+
+[Issue #74](https://github.com/seregka23/finance-repo/issues/74) introduces
+Angular Material and CDK 22.3.0 on the lazy-loaded Budgets route. The shared
+[theme](../../frontend/src/material-theme.scss) uses the Family Finance indigo,
+ink, white surfaces, terracotta error color and font stack. Density `-1` gives
+outlined fields a 52 px container and buttons a 36 px visual height with
+Material's 48 px touch target. Feature layouts and breakpoint rules stay in
+their respective stylesheets.
+
+## Budgets component choices
+
+| Control | Component | Behavior |
+| --- | --- | --- |
+| Month filter | `MatFormField` and `MatInput` wrapping `input[type="month"]` | The browser provides the picker and the control keeps the API's `YYYY-MM` string through month changes. Picker language and presentation follow browser and OS support. Chromium can render the native value in its own language even when the app label and `lang` attribute are localized. |
+| Category | `MatFormField` and `matNativeControl` on `select` | Native keyboard and mobile selection for a simple list. The reactive form retains the category ID, and the edit dialog shows the saved category as read-only text. |
+| Amount | `MatInput` text field with `inputmode="decimal"` | The RSD suffix stays visible. The existing parser converts the string to exact minor units and accepts the locale's decimal separator. Edit values display with the app locale's separator. |
+| Add, edit and delete | `MatDialog` and `MatButton` | The editor focuses its title and the delete confirmation starts on Cancel. Focus stays inside the overlay. Dismissal returns focus to the opener when available and to the page heading if the action disappears or is disabled. |
+| Utilization | Determinate `MatProgressBar` | The bar clamps to 0–100. Visible text and `aria-valuetext` keep the exact localized percentage. Incomplete FX data and zero limits keep their explanatory text. |
+
+## Choices for follow-up screens
+
+| Screen | Component choices |
+| --- | --- |
+| Accounts and Reserves | Use outlined `MatFormField` for text and localized amounts, native selects for simple currency/account choices, and `MatDialog` for mutations and confirmations. Keep the responsive rows and currency presentation. |
+| Transactions | Use `MatInput` and native selects in the responsive filters and editor. Evaluate `MatAutocomplete` for a genuinely searchable account or category field. Keep the transaction list's mobile layout and use dialogs for focused actions. |
+| Dashboard and Reports | Use `MatProgressBar` for determinate budget utilization and outlined filters where applicable. Keep tailored charts, cash-flow summaries, and responsive report layouts. |
+| Categories and Settings | Use `MatFormField`, `MatButton`, and `MatDialog` for editing and confirmations. Use a Material checkbox or slide toggle where the underlying state maps to a single Boolean. |
+
+Import these components from the lazy feature that uses them. Keep the shared
+theme registered globally so CDK overlays inherit the same tokens. Recheck
+focus, long localized labels, touch targets, and production size for each route.
+
+## Production bundle
+
+Measured with `npm --prefix frontend run build` under Node 24.22.1 and
+Angular CLI 22.2.7, comparing the pilot to base commit `634b71d`.
+
+| Chunk | Baseline raw / transfer | Pilot raw / transfer | Change raw / transfer |
+| --- | ---: | ---: | ---: |
+| Initial total | 329.28 / 86.84 kB | 352.68 / 91.94 kB | +23.40 / +5.10 kB |
+| Named Budgets lazy chunk | 15.69 / 4.46 kB | 242.34 / 44.70 kB | +226.65 / +40.24 kB |
+
+Transfer sizes are Angular CLI estimates. The named chunk excludes shared
+chunks. The initial total stays below the configured 500 kB warning threshold
+and the 447.5 kB historical baseline recorded in [issue #73](https://github.com/seregka23/finance-repo/issues/73).
+
+## Pilot verification
+
+The Budgets tests exercise the Material editor and delete confirmation in
+English, Russian and Serbian Latin, asserting exact request values and the
+progress bar's clamped value and localized percentage. A Chromium check of the
+production build used stubbed API replies at 1440 × 800 and 375 × 800 in each
+language. It covered create, edit, remove, keyboard focus and Escape, and ran
+axe-core on the populated page, editor and confirmation.

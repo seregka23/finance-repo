@@ -1,21 +1,27 @@
 import {
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
   signal,
+  TemplateRef,
   untracked,
   viewChild,
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { MatButton } from '@angular/material/button';
+import { MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
+import { MatProgressBar } from '@angular/material/progress-bar';
 import { RouterLink } from '@angular/router';
 import { Api, ApiError } from '../../core/api';
 import { Localization } from '../../core/i18n/localization';
 import { Workspace } from '../../core/workspace';
 import { CategoriesService, Category } from '../categories/categories.service';
 import { decimalToMinor, formatMinor } from '../../shared/formatters/formatters';
-import { containDialogFocus, openCreationDialog } from '../../shared/ui/creation-dialog';
 
 export interface Plan {
   id: string;
@@ -46,7 +52,15 @@ export function progress(basisPoints: string): number {
   return v <= 0n ? 0 : v >= 10000n ? 100 : Number(v) / 100;
 }
 @Component({
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    MatButton,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInput,
+    MatProgressBar,
+  ],
   templateUrl: './budgets.html',
   styleUrl: './budgets.css',
 })
@@ -56,8 +70,12 @@ export class Budgets {
   private categoriesService = inject(CategoriesService);
   private workspace = inject(Workspace);
   private fb = inject(FormBuilder);
-  private dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
-  protected containFocus = containDialogFocus;
+  private dialogs = inject(MatDialog);
+  private destroyRef = inject(DestroyRef);
+  private heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+  private editor = viewChild.required<TemplateRef<unknown>>('editor');
+  private confirmation = viewChild.required<TemplateRef<unknown>>('confirmation');
+  private dialogRef: MatDialogRef<unknown> | null = null;
   protected rows = signal<Plan[]>([]);
   protected categories = signal<Category[]>([]);
   protected month = signal('');
@@ -77,8 +95,8 @@ export class Budgets {
   private generation = 0;
   private request = 0;
   private categoryRequest = 0;
-  private opener: HTMLElement | null = null;
   constructor() {
+    this.destroyRef.onDestroy(() => this.close());
     effect((onCleanup) => {
       const id = this.api.selectedId(),
         g = ++this.generation;
@@ -87,7 +105,8 @@ export class Budgets {
         this.request++;
         this.categoryRequest++;
       });
-      untracked(() => this.close(undefined, true));
+      this.busy.set(false);
+      untracked(() => this.close());
       this.rows.set([]);
       this.categories.set([]);
       this.month.set('');
@@ -97,7 +116,6 @@ export class Budgets {
       this.loading.set(false);
       this.categoryLoading.set(false);
       this.categoryError.set(false);
-      this.busy.set(false);
       if (id) {
         void this.load(id, g);
         void this.loadCategories(id, g);
@@ -178,37 +196,66 @@ export class Budgets {
   }
   protected progress = progress;
   protected start(event: Event, row?: Plan) {
-    if (this.busy() || this.loading() || (!row && !this.available().length)) return;
-    this.opener = event.currentTarget as HTMLElement;
+    if (this.opened() || this.busy() || this.loading() || (!row && !this.available().length))
+      return;
     this.editing.set(row ?? null);
     this.error.set('');
-    const s = row?.limitMinor.padStart(3, '0');
     this.form.reset({
       categoryId: row?.categoryId ?? this.available()[0]?.id ?? '',
-      amount: s ? `${s.slice(0, -2)}.${s.slice(-2)}` : '',
+      amount: row ? this.editAmount(row.limitMinor) : '',
     });
-    this.opened.set(true);
-    openCreationDialog(this.dialog()?.nativeElement);
+    this.open(this.editor(), event, 'first-heading', 'dialog');
   }
-  protected close(event?: Event, force = false) {
-    event?.preventDefault();
-    if (this.busy() && !force) return;
-    if (!this.opened()) return;
-    this.opened.set(false);
-    this.dialog()?.nativeElement.close();
+
+  protected confirmRemove(event: Event, row: Plan) {
+    if (this.opened() || this.busy()) return;
+    this.editing.set(row);
     this.error.set('');
-    const opener = this.opener;
-    this.opener = null;
-    requestAnimationFrame(() =>
-      (opener?.isConnected ? opener : document.querySelector<HTMLElement>('.pagehead h1'))?.focus(),
-    );
+    this.open(this.confirmation(), event, 'first-tabbable', 'alertdialog');
+  }
+
+  private editAmount(limitMinor: string) {
+    const digits = limitMinor.padStart(3, '0');
+    const separator = this.i18n.language() === 'en' ? '.' : ',';
+    return `${digits.slice(0, -2)}${separator}${digits.slice(-2)}`;
+  }
+
+  private open(
+    template: TemplateRef<unknown>,
+    event: Event,
+    autoFocus: 'first-heading' | 'first-tabbable',
+    role: 'dialog' | 'alertdialog',
+  ) {
+    const opener = event.currentTarget as HTMLButtonElement;
+    const ref = this.dialogs.open(template, {
+      width: '420px',
+      maxWidth: 'calc(100vw - 32px)',
+      autoFocus,
+      role,
+      ariaModal: true,
+      restoreFocus: false,
+      closePredicate: () => this.destroyRef.destroyed || !this.busy(),
+    });
+    this.dialogRef = ref;
+    this.opened.set(true);
+    ref.afterClosed().subscribe(() => {
+      this.dialogRef = null;
+      if (this.destroyRef.destroyed) return;
+      this.opened.set(false);
+      this.error.set('');
+      (opener.isConnected && !opener.disabled ? opener : this.heading().nativeElement).focus();
+    });
+  }
+
+  protected close() {
+    if (this.dialogRef?.getState() === MatDialogState.OPEN) this.dialogRef.close();
   }
   protected async save() {
     const id = this.api.selectedId(),
       row = this.editing(),
       month = this.month(),
       v = this.form.getRawValue();
-    if (!id || !this.opened() || this.busy()) return;
+    if (!id || this.dialogRef?.getState() !== MatDialogState.OPEN || this.busy()) return;
     const amount = decimalToMinor(v.amount, false, this.i18n.locale());
     if (
       amount === null ||
@@ -243,17 +290,21 @@ export class Budgets {
       if (this.api.selectedId() === id && this.generation === g) this.busy.set(false);
     }
   }
-  protected async remove(row: Plan) {
+  protected async remove() {
     const id = this.api.selectedId();
-    if (!id || this.busy() || !confirm(this.i18n.t('Delete this budget?'))) return;
+    const row = this.editing();
+    if (!id || !row || this.dialogRef?.getState() !== MatDialogState.OPEN || this.busy()) return;
     const g = this.generation,
       m = this.month();
     this.busy.set(true);
     this.success.set('');
     this.loadError.set('');
+    this.error.set('');
     try {
       await this.api.request(`${this.base(id)}/${encodeURIComponent(row.id)}`, 'DELETE');
       if (this.api.selectedId() !== id || this.generation !== g) return;
+      this.busy.set(false);
+      this.close();
       this.success.set('Budget deleted.');
       void this.workspace.load(id);
       await this.load(id, g, m);
@@ -262,7 +313,7 @@ export class Budgets {
         e instanceof ApiError && e.code === 'PLAN_LINKED'
           ? 'This budget is linked to other records and cannot be deleted.'
           : await this.api.handleError(e);
-      if (this.api.selectedId() === id && this.generation === g) this.loadError.set(msg);
+      if (this.api.selectedId() === id && this.generation === g) this.error.set(msg);
     } finally {
       if (this.api.selectedId() === id && this.generation === g) this.busy.set(false);
     }

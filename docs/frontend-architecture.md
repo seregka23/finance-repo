@@ -58,6 +58,9 @@ remain consistent.
 
 ## Validation
 
+See the [Angular Material pilot](ui/material-migration.md) for the shared
+theme, follow-up component choices, and Budgets production bundle comparison.
+
 ```sh
 npm --prefix frontend run build
 npm --prefix frontend test -- --watch=false

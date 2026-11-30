@@ -1,0 +1,71 @@
+@use '@angular/material' as mat;
+
+$font: ('Instrument Sans', Inter, system-ui, sans-serif);
+
+:root {
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$violet-palette,
+        theme-type: light,
+      ),
+      typography: $font,
+      density: -1,
+    )
+  );
+
+  @include mat.theme-overrides(
+    (
+      primary: var(--pine),
+      on-primary: #fff,
+      primary-container: #e9edff,
+      on-primary-container: var(--ink),
+      surface: #fff,
+      on-surface: var(--ink),
+      on-surface-variant: var(--muted),
+      surface-variant: #ebeffa,
+      outline: #747f99,
+      outline-variant: var(--line),
+      error: #a64a34,
+      on-error: #fff,
+    )
+  );
+
+  @include mat.form-field-overrides(
+    (
+      outlined-container-shape: 8px,
+    )
+  );
+  @include mat.button-overrides(
+    (
+      filled-container-shape: 8px,
+      outlined-container-shape: 8px,
+      text-container-shape: 8px,
+    )
+  );
+  @include mat.dialog-overrides(
+    (
+      container-shape: 14px,
+      container-min-width: 0,
+      subhead-size: 19px,
+      subhead-weight: 650,
+    )
+  );
+  @include mat.progress-bar-overrides(
+    (
+      active-indicator-color: #6473d4,
+      active-indicator-height: 8px,
+      track-height: 8px,
+      track-shape: 4px,
+    )
+  );
+}
+
+.budget-delete-confirm {
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--mat-sys-error),
+      filled-label-text-color: var(--mat-sys-on-error),
+    )
+  );
+}

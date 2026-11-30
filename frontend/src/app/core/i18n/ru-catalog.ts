@@ -437,6 +437,8 @@ export const ru = {
   'A budget already exists for this category and month.':
     'Бюджет для этой категории и месяца уже существует.',
   'Delete this budget?': 'Удалить этот бюджет?',
+  Delete: 'Удалить',
+  Save: 'Сохранить',
   'This budget is linked to other records and cannot be deleted.':
     'Бюджет связан с другими записями и не может быть удалён.',
   'Budget categories are unavailable.': 'Категории бюджета недоступны.',
