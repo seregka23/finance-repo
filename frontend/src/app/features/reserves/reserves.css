@@ -19,6 +19,7 @@
 .reserve-row strong {
   margin-left: auto;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .detail {
   margin-top: 16px;
@@ -38,14 +39,27 @@
 .entry-form {
   display: grid;
   gap: 12px;
+  padding-block-start: 8px;
 }
-.entry-form label {
-  display: grid;
-  gap: 4px;
+.entry-form .alert {
+  margin: 0;
 }
-.form-field {
-  display: grid;
-  gap: 4px;
+.reserve-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  min-height: 0;
+}
+.editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-end: 16px;
+}
+.editor-head h2:focus-visible {
+  outline-offset: -4px;
+  border-radius: 8px;
 }
 @media (max-width: 400px) {
   .reserve-row {

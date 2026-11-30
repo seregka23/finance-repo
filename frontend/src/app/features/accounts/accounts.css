@@ -1,10 +1,6 @@
 .filter {
-  display: grid;
-  gap: 4px;
   width: min(100%, 200px);
   margin-top: 16px;
-  font-size: 12px;
-  font-weight: 650;
 }
 .accountrow {
   display: grid;
@@ -27,16 +23,16 @@
   font-variant-numeric: tabular-nums;
 }
 .account-link {
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--pine);
-  font: inherit;
-  font-weight: 700;
-  text-align: left;
+  --mat-button-text-label-text-weight: 700;
+  height: auto;
+  min-height: 44px;
+  min-width: min(44px, 100%);
+  max-width: 100%;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+  text-align: start;
   text-decoration: underline;
   text-underline-offset: 3px;
-  cursor: pointer;
 }
 .detail-head {
   display: flex;
@@ -63,20 +59,53 @@ h3 {
   padding: 9px 0;
   font-variant-numeric: tabular-nums;
 }
-form label {
+.account-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  min-height: 0;
+}
+.editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-end: 16px;
+}
+.editor-head h2:focus-visible {
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+.editor-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+  padding-block-start: 4px;
+}
+.editor-fields .wide {
+  grid-column: 1 / -1;
+}
+.editor-fields .alert {
+  margin: 0;
+}
+.card-field {
   display: grid;
   gap: 4px;
-  margin-top: 12px;
+  align-self: end;
+  min-width: 0;
+}
+.panel form > button {
+  justify-self: start;
+}
+@media (max-width: 560px) {
+  .editor-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 @media (max-width: 680px) {
   .accountrow {
     grid-template-columns: 1fr 1fr;
-  }
-  .account-link {
-    min-width: min(44px, 100%);
-    min-height: 44px;
-    max-width: 100%;
-    overflow-wrap: anywhere;
   }
   .accountrow > div:nth-child(2) {
     text-align: right;

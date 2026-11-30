@@ -74,3 +74,26 @@ registration, sign-in, settings and invitations, category actions, and
 feedback draft recovery. The navigation checks exercise keyboard activation,
 route heading focus, and small-screen layout. Axe scans cover the sign-in,
 registration, settings, categories, navigation, and feedback states.
+
+## Accounts and Reserves
+
+[Issue #76](https://github.com/seregka23/finance-repo/issues/76) moves account
+creation and editing into Material dialogs. The account status filter,
+reconciliation form, and reserve account picker use outlined fields. Currency
+and date controls retain native value semantics, and amount inputs continue to
+submit decimal text through the existing exact minor-unit parser.
+
+Reserves use the same dialog pattern for creation, allocation, and release.
+The responsive account balances and movement histories retain their existing
+layout and currency presentation.
+
+The initial production bundle measures 451.63 kB raw and 111.31 kB estimated
+transfer. The named Accounts and Reserves lazy chunks measure 26.65 kB and
+14.76 kB raw, respectively.
+
+The navigation verifier exercises account creation, editing, archiving,
+restoring, and dated balance changes alongside reserve creation, allocation,
+and release. It checks exact ledger amounts, dates, and currency display at
+1440 px and 320 px and scans the affected controls with axe. To run those
+checks alone after building the app, use
+`node scripts/verify-navigation.mjs --accounts-reserves`.

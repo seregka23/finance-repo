@@ -1,14 +1,20 @@
 import {
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
   signal,
+  TemplateRef,
   untracked,
   viewChild,
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { MatButton } from '@angular/material/button';
+import { MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
 import { Localization } from '../../core/i18n/localization';
@@ -17,10 +23,16 @@ import { Account } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { Reserve, ReserveMovement, ReservesService } from './reserves.service';
 import { decimalToMinor, formatMinor } from '../../shared/formatters/formatters';
-import { containDialogFocus, openCreationDialog } from '../../shared/ui/creation-dialog';
 
 @Component({
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    MatButton,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInput,
+  ],
   templateUrl: './reserves.html',
   styleUrl: './reserves.css',
 })
@@ -31,8 +43,11 @@ export class Reserves {
   private accountsService = inject(AccountsService);
   private workspace = inject(Workspace);
   private fb = inject(FormBuilder);
-  private dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
-  protected containFocus = containDialogFocus;
+  private readonly dialogs = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly editor = viewChild.required<TemplateRef<unknown>>('editor');
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+  private editorRef: MatDialogRef<unknown> | null = null;
   protected rows = signal<Reserve[]>([]);
   protected accounts = signal<Account[]>([]);
   protected active = computed(() => this.accounts().filter((a) => a.status === 'active'));
@@ -50,8 +65,8 @@ export class Reserves {
   protected form = this.fb.nonNullable.group({ name: '', accountId: '', amount: '' });
   private generation = 0;
   private detailGeneration = 0;
-  private opener: HTMLElement | null = null;
   constructor() {
+    this.destroyRef.onDestroy(() => this.close());
     effect((onCleanup) => {
       const id = this.api.selectedId(),
         g = ++this.generation;
@@ -59,7 +74,8 @@ export class Reserves {
         this.generation++;
         this.detailGeneration++;
       });
-      untracked(() => this.close(undefined, true));
+      this.busy.set(false);
+      untracked(() => this.close());
       this.rows.set([]);
       this.accounts.set([]);
       this.selected.set(null);
@@ -69,7 +85,6 @@ export class Reserves {
       this.success.set('');
       this.loadError.set('');
       this.historyError.set('');
-      this.busy.set(false);
       this.loading.set(false);
       this.historyLoading.set(false);
       if (id) void this.load(id, g);
@@ -108,7 +123,7 @@ export class Reserves {
   protected money(v: string, c: string) {
     return formatMinor(v, c, this.i18n.locale());
   }
-  protected async open(row: Reserve) {
+  protected async open(row: Reserve, focusDetail = true) {
     const id = this.api.selectedId();
     if (!id || this.busy()) return;
     const g = this.generation,
@@ -118,7 +133,8 @@ export class Reserves {
     this.cursor.set(null);
     this.historyError.set('');
     this.historyLoading.set(true);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('.detail h2')?.focus());
+    if (focusDetail)
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.detail h2')?.focus());
     try {
       const [r, p] = await Promise.all([
         this.service.get(id, row.id),
@@ -157,31 +173,38 @@ export class Reserves {
     }
   }
   protected start(mode: 'create' | 'allocation' | 'release', event: Event) {
-    if (this.busy() || (mode === 'create' && !this.active().length)) return;
-    this.opener = event.currentTarget as HTMLElement;
+    if (this.busy() || this.editorRef || (mode === 'create' && !this.active().length)) return;
+    const opener = event.currentTarget as HTMLButtonElement;
     this.error.set('');
     this.form.reset({ name: '', accountId: this.active()[0]?.id ?? '', amount: '' });
     this.mode.set(mode);
-    openCreationDialog(this.dialog()?.nativeElement);
+    const ref = this.dialogs.open(this.editor(), {
+      width: '420px',
+      maxWidth: 'calc(100vw - 32px)',
+      ariaModal: true,
+      autoFocus: 'first-heading',
+      delayFocusTrap: false,
+      restoreFocus: false,
+      closeOnNavigation: false,
+      closePredicate: () => this.destroyRef.destroyed || !this.busy(),
+    });
+    this.editorRef = ref;
+    ref.afterClosed().subscribe(() => {
+      this.editorRef = null;
+      if (this.destroyRef.destroyed) return;
+      this.mode.set(null);
+      this.error.set('');
+      (opener.isConnected && !opener.disabled ? opener : this.heading().nativeElement).focus();
+    });
   }
-  protected close(event?: Event, force = false) {
-    event?.preventDefault();
-    if (this.busy() && !force) return;
-    if (!this.mode()) return;
-    this.mode.set(null);
-    this.dialog()?.nativeElement.close();
-    this.error.set('');
-    const opener = this.opener;
-    this.opener = null;
-    requestAnimationFrame(() =>
-      (opener?.isConnected ? opener : document.querySelector<HTMLElement>('.pagehead h1'))?.focus(),
-    );
+  protected close() {
+    if (this.editorRef?.getState() === MatDialogState.OPEN) this.editorRef.close();
   }
   protected async save() {
     const id = this.api.selectedId(),
       mode = this.mode(),
       row = this.selected();
-    if (!id || !mode || this.busy()) return;
+    if (!id || !mode || this.busy() || this.editorRef?.getState() !== MatDialogState.OPEN) return;
     const v = this.form.getRawValue();
     let minor: string | null = null;
     if (mode === 'create') {
@@ -216,10 +239,13 @@ export class Reserves {
       await this.load(id, g);
       if (this.current(id, g)) {
         void this.workspace.load(id);
-        await this.open(saved);
+        await this.open(saved, false);
       }
     } catch (e) {
-      this.baseError(e, this.error, id, g);
+      if (this.current(id, g)) {
+        const message = await this.api.handleError(e);
+        if (this.current(id, g)) this.error.set(message);
+      }
     } finally {
       if (this.current(id, g)) this.busy.set(false);
     }
