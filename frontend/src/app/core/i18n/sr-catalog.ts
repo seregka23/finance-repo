@@ -1,6 +1,54 @@
 import type { Message } from './ru-catalog';
 
 export const sr: Record<Message, string> = {
+  Save: 'Sačuvaj',
+  Delete: 'Obriši',
+  'Search transactions': 'Pretraži transakcije',
+  'More filters': 'Dodatni filteri',
+  'Applied filters': 'Primenjeni filteri',
+  'Showing all transactions.': 'Prikazane su sve transakcije.',
+  'Add an active account to enter a transaction manually.':
+    'Dodajte aktivan račun za ručni unos transakcije.',
+  'Unable to load accounts.': 'Učitavanje računa nije uspelo.',
+  'Discard this transaction draft?': 'Odbaciti nacrt transakcije?',
+  'Your unsaved changes will be lost.': 'Nesačuvane izmene će biti izgubljene.',
+  'Keep editing': 'Nastavi uređivanje',
+  'Discard draft': 'Odbaci nacrt',
+  'Choose an active source account.': 'Izaberite aktivan račun sa kog se šalje novac.',
+  'Choose an active destination account.': 'Izaberite aktivan račun na koji se šalje novac.',
+  'Choose a different destination account.': 'Izaberite drugi račun na koji se šalje novac.',
+  'Enter a valid debit amount greater than zero.': 'Unesite ispravan iznos zaduženja veći od nule.',
+  'Enter a valid credit amount greater than zero.':
+    'Unesite ispravan iznos odobrenja veći od nule.',
+  'For a same-currency transfer, enter the same debit and credit amounts.':
+    'Za prenos u istoj valuti unesite isti iznos zaduženja i odobrenja.',
+  'Enter a valid fee amount greater than zero.': 'Unesite ispravan iznos naknade veći od nule.',
+  'Choose an active fee category.': 'Izaberite aktivnu kategoriju naknade.',
+  'Enter the fee exchange rate.': 'Unesite kurs za naknadu.',
+  'Enter the rate source.': 'Unesite izvor kursa.',
+  'Choose a posted purchase.': 'Izaberite knjiženu kupovinu.',
+  'Choose an active account.': 'Izaberite aktivan račun.',
+  'Choose an account in the purchase currency.': 'Izaberite račun u valuti kupovine.',
+  'Enter a valid amount greater than zero.': 'Unesite ispravan iznos veći od nule.',
+  'Choose an active category.': 'Izaberite aktivnu kategoriju.',
+  'Enter the exchange rate.': 'Unesite devizni kurs.',
+  'Choose a reserve belonging to this account.': 'Izaberite rezervu povezanu sa ovim računom.',
+  'Enter a valid reserve amount up to the transaction amount.':
+    'Unesite iznos iz rezerve veći od nule, do ukupnog iznosa transakcije.',
+  'Choose how to handle this possible duplicate.':
+    'Izaberite kako želite da obradite mogući duplikat.',
+  'Confirm that you want to post this as a separate transaction.':
+    'Potvrdite da želite da knjižite ovu transakciju kao zasebnu.',
+  'How should this import be recorded?': 'Kako želite da evidentirate ovaj uvoz?',
+  'Keep separate': 'Evidentiraj zasebno',
+  'Post a new transaction': 'Knjiži novu transakciju',
+  'Post as separate transaction': 'Knjiži kao zasebnu transakciju',
+  'Choose how to continue': 'Izaberi kako da nastaviš',
+  'Enter an item name.': 'Unesite naziv stavke.',
+  'Enter a quantity with up to six decimal places.':
+    'Unesite količinu sa najviše šest decimalnih mesta.',
+  'Enter a valid unit price.': 'Unesite ispravnu jediničnu cenu.',
+  'Enter a valid line total.': 'Unesite ispravan ukupan iznos stavke.',
   Feedback: 'Povratne informacije',
   'Send feedback': 'Pošalji povratne informacije',
   Title: 'Naslov',

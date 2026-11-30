@@ -1,12 +1,15 @@
 import {
+  afterNextRender,
   Component,
   computed,
   effect,
   ElementRef,
   inject,
+  Injector,
   signal,
   viewChildren,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormArray, FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, ApiError } from '../../core/api';
@@ -15,9 +18,11 @@ import { Workspace } from '../../core/workspace';
 import { Account } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { CategoriesService, Category } from '../categories/categories.service';
+import { FieldValidation, type FieldIssue } from '../../shared/ui/field-validation';
 import { decimalToMinor, formatMinor } from '../../shared/formatters/formatters';
 
 type Source = 'sms' | 'screenshot' | 'receipt';
+type ConfirmationMode = 'post' | 'attach';
 type Kind = 'expense' | 'income' | 'transfer' | 'refund';
 interface Item {
   name: string | null;
@@ -74,7 +79,7 @@ interface ExpensePage {
 }
 
 @Component({
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, NgTemplateOutlet, FieldValidation],
   templateUrl: './import-review.html',
   styleUrl: './import-review.css',
 })
@@ -87,6 +92,7 @@ export class ImportReview {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
+  private readonly injector = inject(Injector);
   protected readonly accounts = signal<Account[]>([]);
   protected readonly categories = signal<Category[]>([]);
   protected readonly drafts = signal<Summary[]>([]);
@@ -101,6 +107,11 @@ export class ImportReview {
   protected readonly busy = signal(false);
   protected readonly loading = signal(false);
   protected readonly error = signal('');
+  protected readonly fieldIssue = signal<FieldIssue | null>(null);
+  protected readonly canAttach = computed(() => {
+    const draft = this.current();
+    return draft?.sourceType === 'receipt' && (!draft.draft.type || draft.draft.type === 'expense');
+  });
   protected readonly retryKind = signal<'load' | 'preview' | ''>('');
   protected readonly success = signal('');
   protected readonly active = computed(() => this.accounts().filter((a) => a.status === 'active'));
@@ -126,7 +137,7 @@ export class ImportReview {
     purchaseTransactionId: '',
     existingExpenseId: '',
     settlementConfirmed: false,
-    keepSeparate: false,
+    confirmationMode: '' as ConfirmationMode | '',
   });
   protected readonly items = new FormArray<ReturnType<ImportReview['itemGroup']>>([]);
   private readonly fileInputs = viewChildren<ElementRef<HTMLInputElement>>('sourceFile');
@@ -151,9 +162,14 @@ export class ImportReview {
       this.expenseCursor.set(null);
       this.file = null;
       this.lastSource = null;
-      this.source.reset({ sourceType: 'sms', text: '' });
+      const preset = this.route.snapshot.queryParamMap.get('source');
+      this.source.reset({
+        sourceType: preset === 'screenshot' || preset === 'receipt' ? preset : 'sms',
+        text: '',
+      });
       this.items.clear();
       this.form.reset();
+      this.fieldIssue.set(null);
       this.error.set('');
       this.retryKind.set('');
       this.success.set('');
@@ -245,18 +261,26 @@ export class ImportReview {
     if (this.retryKind() === 'preview') void this.preview(true);
     else if (this.retryKind() === 'load') void this.initialize();
   }
+  protected sourceChanged() {
+    if (this.source.controls.sourceType.value === 'sms') this.file = null;
+  }
   protected fileChanged(event: Event) {
-    this.file = (event.target as HTMLInputElement).files?.[0] ?? null;
+    const changed = event.target as HTMLInputElement;
+    this.file = changed.files?.[0] ?? null;
+    this.fileInputs().forEach(({ nativeElement }) => {
+      if (nativeElement !== changed) nativeElement.value = '';
+    });
+    this.fieldIssue.set(null);
     this.error.set('');
   }
   protected async preview(retry = false) {
     const id = this.api.selectedId();
     if (!id || this.busy()) return;
+    this.fieldIssue.set(null);
     const g = this.generation,
       v = this.source.getRawValue();
     if (!retry && v.sourceType === 'sms' && !v.text.trim()) {
-      this.error.set('Enter a bank message.');
-      return;
+      return this.invalid('source-text', 'Enter a bank message.');
     }
     if (
       !retry &&
@@ -265,8 +289,13 @@ export class ImportReview {
         !['image/jpeg', 'image/png', 'image/webp'].includes(this.file.type) ||
         this.file.size > 1048576)
     ) {
-      this.error.set('Choose a JPEG, PNG or WebP image no larger than 1 MiB.');
-      return;
+      const selectedFile = this.fileInputs().find(
+        ({ nativeElement }) => nativeElement.files?.length,
+      );
+      return this.invalid(
+        selectedFile?.nativeElement.id.slice('import-'.length) ?? 'source-image',
+        'Choose a JPEG, PNG or WebP image no larger than 1 MiB.',
+      );
     }
     this.busy.set(true);
     this.error.set('');
@@ -346,6 +375,7 @@ export class ImportReview {
   }
   private populate(d: Draft) {
     this.current.set(d);
+    this.fieldIssue.set(null);
     const x = d.draft;
     this.form.reset({
       type: x.type ?? '',
@@ -368,11 +398,19 @@ export class ImportReview {
       purchaseTransactionId: '',
       existingExpenseId: '',
       settlementConfirmed: false,
-      keepSeparate: false,
+      confirmationMode: d.possibleDuplicates.length ? '' : 'post',
     });
     this.items.clear();
     for (const item of x.items) this.items.push(this.itemGroup(item));
-    requestAnimationFrame(() => document.getElementById('review-heading')?.focus());
+    this.focusReviewHeading(d.id);
+  }
+  private focusReviewHeading(id: string) {
+    afterNextRender(
+      () => {
+        if (this.current()?.id === id) document.getElementById('review-heading')?.focus();
+      },
+      { injector: this.injector },
+    );
   }
   protected flagLabel(flag: string): string {
     const labels: Record<string, string> = {
@@ -395,63 +433,56 @@ export class ImportReview {
   protected money(amount: string | null, currency: string | null) {
     return amount && currency ? formatMinor(amount, currency, this.i18n.locale()) : '—';
   }
-  protected async confirm(mode: 'post' | 'attach') {
+  protected resetMatchingDestination() {
+    const { fromAccountId, toAccountId } = this.form.controls;
+    if (fromAccountId.value === toAccountId.value) toAccountId.setValue('');
+  }
+  private invalid(field: string, message: string): void {
+    const issue = { field: 'import-' + field, message };
+    this.fieldIssue.set(issue);
+    afterNextRender(
+      () => {
+        if (this.fieldIssue() !== issue) return;
+        const control = document.getElementById(issue.field);
+        control?.focus({ preventScroll: true });
+        control?.scrollIntoView?.({ block: 'nearest' });
+      },
+      { injector: this.injector },
+    );
+  }
+  protected async confirm() {
     const id = this.api.selectedId(),
       d = this.current();
     if (!id || !d || this.busy() || d.status !== 'pending' || d.draft.status === 'declined') return;
+    this.error.set('');
+    this.fieldIssue.set(null);
     const g = this.generation,
       v = this.form.getRawValue();
+    const mode = v.confirmationMode;
+    if (!mode)
+      return this.invalid(
+        'decision-post',
+        this.canAttach()
+          ? 'Choose how to handle this possible duplicate.'
+          : 'Confirm that you want to post this as a separate transaction.',
+      );
+    if (
+      mode === 'attach' &&
+      (!this.canAttach() || !this.attachmentOptions().some((p) => p.id === v.existingExpenseId))
+    ) {
+      return this.invalid('existingExpenseId', 'Choose an existing expense.');
+    }
     const minor = (s: string) => decimalToMinor(s, false, this.i18n.locale());
     const positive = (s: string | null) =>
       s !== null && BigInt(s) > 0n && BigInt(s) <= BigInt(Number.MAX_SAFE_INTEGER);
-    const lines = [];
-    for (const item of this.items.getRawValue()) {
-      const unit = item.unitPrice ? minor(item.unitPrice) : null,
-        amount = item.amount ? minor(item.amount) : null;
-      if (
-        !item.name.trim() ||
-        (item.unitPrice && unit === null) ||
-        (item.amount && amount === null) ||
-        (item.quantity && !/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/.test(item.quantity))
-      ) {
-        this.error.set('Check receipt items and amounts.');
-        return;
-      }
-      lines.push({
-        name: item.name.trim(),
-        quantity: item.quantity || null,
-        unitPriceMinor: unit,
-        amountMinor: amount,
-      });
-    }
-    if (d.possibleDuplicates.length && !v.keepSeparate && mode === 'post') {
-      this.error.set('Review possible duplicates and confirm you want to keep this separate.');
-      return;
-    }
     let body: object;
     if (mode === 'attach') {
-      if (!v.existingExpenseId) {
-        this.error.set('Choose an existing expense.');
-        return;
-      }
-      body = { mode, transactionId: v.existingExpenseId, items: lines };
+      body = { mode, transactionId: v.existingExpenseId };
     } else {
-      if (d.draft.status !== 'posted' && !v.settlementConfirmed) {
-        this.error.set('Confirm settlement before posting.');
-        return;
-      }
-      if (!v.date) {
-        this.error.set('Enter a date.');
-        return;
-      }
-      if (!v.type) {
-        this.error.set('Choose a transaction type.');
-        return;
-      }
-      if ((d.draft.type === 'transfer' || d.draft.type === 'refund') && v.type !== d.draft.type) {
-        this.error.set('Choose the recognized transaction type.');
-        return;
-      }
+      if (!v.type) return this.invalid('type', 'Choose a transaction type.');
+      if ((d.draft.type === 'transfer' || d.draft.type === 'refund') && v.type !== d.draft.type)
+        return this.invalid('type', 'Choose the recognized transaction type.');
+      if (!v.date) return this.invalid('date', 'Enter a date.');
       const common = {
         transactionDate: v.date,
         merchant: v.merchant.trim() || null,
@@ -464,20 +495,29 @@ export class ImportReview {
           debit = minor(v.debitAmount),
           credit = minor(v.creditAmount),
           fee = v.fee ? minor(v.fee) : null;
-        if (
-          !from ||
-          !to ||
-          from.id === to.id ||
-          !positive(debit) ||
-          !positive(credit) ||
-          (from.currency === to.currency && debit !== credit) ||
-          (v.fee &&
-            (!positive(fee) ||
-              !this.eligible('expense').some((c) => c.id === v.feeCategoryId) ||
-              (from.currency !== 'RSD' && (!v.feeRate.trim() || !v.feeRateSource.trim()))))
-        ) {
-          this.error.set('Check the accounts, amounts, fee and exchange rate.');
-          return;
+        if (!from) return this.invalid('fromAccountId', 'Choose an active source account.');
+        if (!to) return this.invalid('toAccountId', 'Choose an active destination account.');
+        if (from.id === to.id)
+          return this.invalid('toAccountId', 'Choose a different destination account.');
+        if (!positive(debit))
+          return this.invalid('debitAmount', 'Enter a valid debit amount greater than zero.');
+        if (!positive(credit))
+          return this.invalid('creditAmount', 'Enter a valid credit amount greater than zero.');
+        if (from.currency === to.currency && debit !== credit)
+          return this.invalid(
+            'creditAmount',
+            'For a same-currency transfer, enter the same debit and credit amounts.',
+          );
+        if (v.fee) {
+          if (!positive(fee))
+            return this.invalid('fee', 'Enter a valid fee amount greater than zero.');
+          if (!this.eligible('expense').some((c) => c.id === v.feeCategoryId))
+            return this.invalid('feeCategoryId', 'Choose an active fee category.');
+          if (from.currency !== 'RSD') {
+            if (!v.feeRate.trim()) return this.invalid('feeRate', 'Enter the fee exchange rate.');
+            if (!v.feeRateSource.trim())
+              return this.invalid('feeRateSource', 'Enter the rate source.');
+          }
         }
         transaction = {
           type: 'transfer',
@@ -500,18 +540,14 @@ export class ImportReview {
       } else {
         const account = this.account(v.accountId),
           amount = minor(v.amount);
-        if (!account || !positive(amount)) {
-          this.error.set('Check the account and amount.');
-          return;
-        }
+        if (!account) return this.invalid('accountId', 'Choose an active account.');
+        if (!positive(amount))
+          return this.invalid('amount', 'Enter a valid amount greater than zero.');
         if (v.type === 'refund') {
           const purchase = this.expenses().find((x) => x.id === v.purchaseTransactionId);
-          if (!purchase || purchase.currency !== account.currency) {
-            this.error.set(
-              'Choose a posted purchase, a matching active account and a valid amount.',
-            );
-            return;
-          }
+          if (!purchase) return this.invalid('purchaseTransactionId', 'Choose a posted purchase.');
+          if (purchase.currency !== account.currency)
+            return this.invalid('accountId', 'Choose an account in the purchase currency.');
           transaction = {
             type: 'refund',
             ...common,
@@ -520,12 +556,13 @@ export class ImportReview {
             amountMinor: amount,
           };
         } else {
-          if (
-            !this.eligible(v.type).some((c) => c.id === v.categoryId) ||
-            (account.currency !== 'RSD' && (!v.exchangeRate.trim() || !v.exchangeRateSource.trim()))
-          ) {
-            this.error.set('Check the account, category, amount and exchange rate.');
-            return;
+          if (!this.eligible(v.type).some((c) => c.id === v.categoryId))
+            return this.invalid('categoryId', 'Choose an active category.');
+          if (account.currency !== 'RSD') {
+            if (!v.exchangeRate.trim())
+              return this.invalid('exchangeRate', 'Enter the exchange rate.');
+            if (!v.exchangeRateSource.trim())
+              return this.invalid('exchangeRateSource', 'Enter the rate source.');
           }
           transaction = {
             type: v.type,
@@ -539,19 +576,43 @@ export class ImportReview {
           };
         }
       }
-      body = { mode, transaction, items: lines, settlementConfirmed: v.settlementConfirmed };
+      body = { mode, transaction, settlementConfirmed: v.settlementConfirmed };
     }
+    const lines = [];
+    for (const [i, item] of this.items.getRawValue().entries()) {
+      const unit = item.unitPrice ? minor(item.unitPrice) : null;
+      const amount = item.amount ? minor(item.amount) : null;
+      if (!item.name.trim()) return this.invalid('item-name-' + i, 'Enter an item name.');
+      if (item.quantity && !/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/.test(item.quantity))
+        return this.invalid(
+          'item-quantity-' + i,
+          'Enter a quantity with up to six decimal places.',
+        );
+      if (item.unitPrice && unit === null)
+        return this.invalid('item-unitPrice-' + i, 'Enter a valid unit price.');
+      if (item.amount && amount === null)
+        return this.invalid('item-amount-' + i, 'Enter a valid line total.');
+      lines.push({
+        name: item.name.trim(),
+        quantity: item.quantity || null,
+        unitPriceMinor: unit,
+        amountMinor: amount,
+      });
+    }
+    if (mode === 'post' && d.draft.status !== 'posted' && !v.settlementConfirmed)
+      return this.invalid('settlementConfirmed', 'Confirm settlement before posting.');
     this.busy.set(true);
     this.error.set('');
     try {
       const result = await this.api.request<{ transactionId: string }>(
         `${this.base(id)}/${encodeURIComponent(d.id)}/confirm`,
         'POST',
-        body,
+        { ...body, items: lines },
       );
       if (!this.valid(id, g)) return;
       this.current.set({ ...d, status: 'confirmed', transactionId: result.transactionId });
       this.success.set('Import confirmed.');
+      this.focusReviewHeading(d.id);
       void this.workspace.load(id);
       await this.refreshDrafts(id, g);
     } catch (e) {

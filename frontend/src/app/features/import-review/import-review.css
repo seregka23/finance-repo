@@ -29,13 +29,16 @@ textarea {
   resize: vertical;
 }
 .draft-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
+}
+.draft-row .btn {
+  white-space: nowrap;
 }
 .facts {
   display: grid;
@@ -50,10 +53,11 @@ fieldset {
   padding: 12px;
   min-width: 0;
 }
-.check {
-  display: flex !important;
-  align-items: start;
-  gap: 8px !important;
+.form .check {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
 }
 .review h3 {
   margin-top: 12px;
@@ -62,4 +66,19 @@ fieldset {
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.decision legend {
+  font-weight: 700;
+  padding-inline: 4px;
+}
+.duplicate-evidence {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.duplicate-evidence ul {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 18px;
+  margin: 6px 0 0;
 }

@@ -336,12 +336,11 @@ async function run() {
         await page.keyboard.press("Enter");
         const dialog = page.getByRole("dialog");
         await dialog.waitFor();
-        for (const name of ["Paste SMS", "Upload image"])
-          assert.ok(
-            await dialog
-              .getByRole("button", { name, exact: true })
-              .isDisabled(),
-          );
+        assert.ok(
+          await dialog
+            .getByRole("button", { name: "Enter manually", exact: true })
+            .isDisabled(),
+        );
         assert.ok(
           await dialog
             .getByRole("link", { name: "Go to accounts", exact: true })
@@ -381,6 +380,20 @@ async function run() {
             (element) => element === document.activeElement,
           ),
         );
+        for (const [name, source] of [
+          ["Paste SMS", "sms"],
+          ["Upload image", "screenshot"],
+        ]) {
+          await opener.click();
+          await dialog.getByRole("link", { name, exact: true }).click();
+          await page.waitForFunction(
+            (expected) =>
+              document.querySelector('select[formcontrolname="sourceType"]')
+                ?.value === expected,
+            source,
+          );
+          await navigate("Dashboard");
+        }
       },
     );
   }
@@ -732,13 +745,18 @@ async function run() {
       await page.getByRole("button", { name: "Void", exact: true }).click();
       assert.equal((await pendingVoid).status(), 200);
       assert.equal(await balance(), "100000");
-      await page.getByLabel("Search", { exact: true }).fill("100%_");
+      const search = page.getByLabel("Search transactions", { exact: true });
+      await search.fill("100%_");
       await page
         .getByRole("button", { name: "Apply filters", exact: true })
         .click();
       await page.getByRole("button", { name: merchant, exact: true }).waitFor();
-      const search = page.getByLabel("Search", { exact: true });
       await search.fill("unapplied draft search");
+      assert.ok(
+        await page.locator("#transaction-filter-status").getByText("100%_", {
+          exact: true,
+        }).isVisible(),
+      );
       const pendingExport = page.waitForRequest((request) =>
         new URL(request.url()).pathname.endsWith("/transactions/export"),
       );
@@ -1409,9 +1427,10 @@ async function run() {
         .locator('select[formcontrolname="categoryId"]')
         .selectOption(category.id);
       const keepSeparate = review.locator(
-        'input[formcontrolname="keepSeparate"]',
+        'input[formcontrolname="confirmationMode"][value="post"]',
       );
-      if (await keepSeparate.isVisible()) await keepSeparate.check();
+      const possibleDuplicate = await keepSeparate.isVisible();
+      if (possibleDuplicate) await keepSeparate.check();
       await axe(page, "390px import review");
       assert.ok(
         await page.evaluate(
@@ -1423,8 +1442,13 @@ async function run() {
           response.url().includes(`${path}/imports/`) &&
           response.url().endsWith("/confirm"),
       );
-      await page
-        .getByRole("button", { name: "Confirm transaction", exact: true })
+      await review
+        .getByRole("button", {
+          name: possibleDuplicate
+            ? "Post as separate transaction"
+            : "Confirm transaction",
+          exact: true,
+        })
         .click();
       assert.equal((await confirmed).status(), 200);
       const { transactionId } = await (await confirmed).json();

@@ -4,17 +4,19 @@
     <p>{{ i18n.t('Household activity') }}</p>
   </div>
   @if (api.selectedId()) {
-    <a class="btn" routerLink="/transactions/import">{{ i18n.t('Import transaction') }}</a>
-  }
-  @if (api.selectedId() && active().length) {
-    <button
-      class="btn primary"
-      type="button"
-      [disabled]="busy() || editing()"
-      (click)="create($event)"
-    >
-      {{ i18n.t('Add transaction') }}
-    </button>
+    <div class="journal-actions">
+      <a class="btn" routerLink="/transactions/import">{{ i18n.t('Import transaction') }}</a>
+      @if (active().length) {
+        <button
+          class="btn primary"
+          type="button"
+          [disabled]="busy() || editing()"
+          (click)="create($event)"
+        >
+          {{ i18n.t('Add transaction') }}
+        </button>
+      }
+    </div>
   }
 </div>
 @if (!api.selectedId()) {
@@ -43,82 +45,126 @@
       <a class="btn" routerLink="/accounts">{{ i18n.t('Go to accounts') }}</a>
     </section>
   }
-  <section class="panel">
-    <h2>{{ i18n.t('Transactions') }}</h2>
-    <button class="btn" type="button" [disabled]="exporting() || loading()" (click)="exportCsv()">
-      {{ i18n.t(exporting() ? 'Exporting…' : 'Export CSV') }}
-    </button>
+  <section class="panel" [attr.aria-label]="i18n.t('Transactions')">
+    <form [formGroup]="filters" (ngSubmit)="load()" class="filters">
+      <label class="journal-search">
+        {{ i18n.t('Search transactions') }}
+        <input #search class="field" type="search" formControlName="search" maxlength="200" />
+      </label>
+      <button
+        class="btn filter-toggle"
+        type="button"
+        [attr.aria-expanded]="filtersOpen()"
+        aria-controls="advanced-transaction-filters"
+        (click)="filtersOpen.set(!filtersOpen())"
+      >
+        {{ i18n.t('More filters') }}
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
+          <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" />
+        </svg>
+      </button>
+      <div id="advanced-transaction-filters" class="advanced-filters" [hidden]="!filtersOpen()">
+        <label
+          >{{ i18n.t('From date')
+          }}<input class="field" type="date" formControlName="dateFrom" /></label
+        ><label
+          >{{ i18n.t('To date') }}<input class="field" type="date" formControlName="dateTo"
+        /></label>
+        <label
+          >{{ i18n.t('Type')
+          }}<select class="field" formControlName="type">
+            <option value="">{{ i18n.t('All types') }}</option>
+            @for (t of ['expense', 'income', 'transfer', 'fee', 'refund']; track t) {
+              <option [value]="t">{{ i18n.t(t) }}</option>
+            }
+          </select></label
+        >
+        <label
+          >{{ i18n.t('Category')
+          }}<select class="field" formControlName="categoryId">
+            <option value="">{{ i18n.t('All categories') }}</option>
+            @for (c of categories(); track c.id) {
+              <option [value]="c.id">{{ c.name }} ({{ i18n.t(c.status) }})</option>
+            }
+          </select></label
+        >
+        <label
+          >{{ i18n.t('Account')
+          }}<select class="field" formControlName="accountId">
+            <option value="">{{ i18n.t('All accounts') }}</option>
+            @for (a of accounts(); track a.id) {
+              <option [value]="a.id">{{ a.name }} ({{ i18n.t(a.status) }})</option>
+            }
+          </select></label
+        >
+        <label
+          >{{ i18n.t('Owner')
+          }}<select class="field" formControlName="ownerMemberId">
+            <option value="">{{ i18n.t('All owners') }}</option>
+            <option value="household">{{ i18n.t('Household') }}</option>
+            @for (m of members(); track m.id) {
+              <option [value]="m.id">{{ m.email || i18n.t('Former member') }}</option>
+            }
+          </select></label
+        >
+        <label
+          >{{ i18n.t('Currency')
+          }}<select class="field" formControlName="currency">
+            <option value="">{{ i18n.t('All currencies') }}</option>
+            @for (c of ['RSD', 'EUR', 'RUB', 'USD']; track c) {
+              <option [value]="c">{{ c }}</option>
+            }
+          </select></label
+        >
+        <label
+          >{{ i18n.t('Status')
+          }}<select class="field" formControlName="status">
+            <option value="">{{ i18n.t('All statuses') }}</option>
+            <option value="posted">{{ i18n.t('posted') }}</option>
+            <option value="void">{{ i18n.t('void') }}</option>
+          </select></label
+        >
+      </div>
+      <button class="btn filter-apply" type="submit">{{ i18n.t('Apply filters') }}</button>
+    </form>
+    <div class="filter-state">
+      <div id="transaction-filter-status" class="filter-status sub" aria-live="polite">
+        @if (appliedFilterDetails().length) {
+          <strong>{{ i18n.t('Applied filters') }}</strong>
+          <ul>
+            @for (filter of appliedFilterDetails(); track filter.label) {
+              <li>
+                {{ filter.label }} · <b>{{ filter.value }}</b>
+              </li>
+            }
+          </ul>
+        } @else {
+          {{ i18n.t('Showing all transactions.') }}
+        }
+      </div>
+      <div class="filter-actions">
+        @if (hasFilterValues() || appliedFilterDetails().length) {
+          <button class="btn" type="button" (click)="resetFilters(search)">
+            {{ i18n.t('Reset filters') }}
+          </button>
+        }
+        <button
+          class="btn"
+          type="button"
+          aria-describedby="transaction-filter-status"
+          [disabled]="exporting() || loading()"
+          (click)="exportCsv()"
+        >
+          {{ i18n.t(exporting() ? 'Exporting…' : 'Export CSV') }}
+        </button>
+      </div>
+    </div>
     @if (exportError()) {
       <div class="alert" role="alert">{{ i18n.t(exportError()) }}</div>
     }
-    <form [formGroup]="filters" (ngSubmit)="load()" class="filters">
-      <label
-        >{{ i18n.t('Search') }}<input class="field" formControlName="search" maxlength="200"
-      /></label>
-      <label
-        >{{ i18n.t('From date')
-        }}<input class="field" type="date" formControlName="dateFrom" /></label
-      ><label
-        >{{ i18n.t('To date') }}<input class="field" type="date" formControlName="dateTo"
-      /></label>
-      <label
-        >{{ i18n.t('Type')
-        }}<select class="field" formControlName="type">
-          <option value="">{{ i18n.t('All types') }}</option>
-          @for (t of ['expense', 'income', 'transfer', 'fee', 'refund']; track t) {
-            <option [value]="t">{{ i18n.t(t) }}</option>
-          }
-        </select></label
-      >
-      <label
-        >{{ i18n.t('Category')
-        }}<select class="field" formControlName="categoryId">
-          <option value="">{{ i18n.t('All categories') }}</option>
-          @for (c of categories(); track c.id) {
-            <option [value]="c.id">{{ c.name }} ({{ i18n.t(c.status) }})</option>
-          }
-        </select></label
-      >
-      <label
-        >{{ i18n.t('Account')
-        }}<select class="field" formControlName="accountId">
-          <option value="">{{ i18n.t('All accounts') }}</option>
-          @for (a of accounts(); track a.id) {
-            <option [value]="a.id">{{ a.name }} ({{ i18n.t(a.status) }})</option>
-          }
-        </select></label
-      >
-      <label
-        >{{ i18n.t('Owner')
-        }}<select class="field" formControlName="ownerMemberId">
-          <option value="">{{ i18n.t('All owners') }}</option>
-          <option value="household">{{ i18n.t('Household') }}</option>
-          @for (m of members(); track m.id) {
-            <option [value]="m.id">{{ m.email || i18n.t('Former member') }}</option>
-          }
-        </select></label
-      >
-      <label
-        >{{ i18n.t('Currency')
-        }}<select class="field" formControlName="currency">
-          <option value="">{{ i18n.t('All currencies') }}</option>
-          @for (c of ['RSD', 'EUR', 'RUB', 'USD']; track c) {
-            <option [value]="c">{{ c }}</option>
-          }
-        </select></label
-      >
-      <label
-        >{{ i18n.t('Status')
-        }}<select class="field" formControlName="status">
-          <option value="">{{ i18n.t('All statuses') }}</option>
-          <option value="posted">{{ i18n.t('posted') }}</option>
-          <option value="void">{{ i18n.t('void') }}</option>
-        </select></label
-      ><button class="btn" type="submit">{{ i18n.t('Apply filters') }}</button>
-    </form>
     @if (loading()) {
       <p role="status">{{ i18n.t('Loading transactions…') }}</p>
-    } @else if (!rows().length) {
+    } @else if (!loadError() && !rows().length) {
       <p class="empty">{{ i18n.t('No transactions found.') }}</p>
     }
     @for (row of rows(); track row.id) {
@@ -262,29 +308,56 @@
 <dialog
   #creationDialog
   class="creation-dialog"
-  aria-labelledby="create-transaction-heading"
+  [attr.aria-labelledby]="
+    discardPrompt() ? 'discard-transaction-heading' : 'create-transaction-heading'
+  "
   (cancel)="cancelCreate($event)"
   (keydown)="containFocus($event)"
 >
   <div class="dialogbody">
-    <div class="detail-head">
-      <h2 id="create-transaction-heading" tabindex="-1" autofocus>
-        {{ i18n.t('Add transaction') }}
-      </h2>
-      <button class="btn" type="button" [disabled]="busy()" (click)="cancelCreate()">
-        {{ i18n.t('Close') }}
-      </button>
+    <div [hidden]="discardPrompt()">
+      <div class="detail-head">
+        <h2 id="create-transaction-heading" tabindex="-1" autofocus>
+          {{ i18n.t('Add transaction') }}
+        </h2>
+        <button class="btn" type="button" [disabled]="busy()" (click)="cancelCreate()">
+          {{ i18n.t('Close') }}
+        </button>
+      </div>
+      @if (error() && editing() && !selected()) {
+        <div class="alert" role="alert">{{ i18n.t(error()) }}</div>
+      }
+      @if (editing() && !selected()) {
+        <ng-container *ngTemplateOutlet="transactionForm" />
+      }
     </div>
-    @if (error() && editing() && !selected()) {
-      <div class="alert" role="alert">{{ i18n.t(error()) }}</div>
-    }
-    @if (editing() && !selected()) {
-      <ng-container *ngTemplateOutlet="transactionForm" />
+    @if (discardPrompt()) {
+      <h2 id="discard-transaction-heading">{{ i18n.t('Discard this transaction draft?') }}</h2>
+      <p class="sub">{{ i18n.t('Your unsaved changes will be lost.') }}</p>
+      <div class="actions">
+        <button
+          id="keep-transaction-draft"
+          class="btn primary"
+          type="button"
+          (click)="keepEditing()"
+        >
+          {{ i18n.t('Keep editing') }}
+        </button>
+        <button class="btn" type="button" (click)="cancelCreate(undefined, true)">
+          {{ i18n.t('Discard draft') }}
+        </button>
+      </div>
     }
   </div>
 </dialog>
 <ng-template #transactionForm>
-  <form [formGroup]="form" (ngSubmit)="save()" class="entry-form">
+  <form
+    [formGroup]="form"
+    (ngSubmit)="save()"
+    (input)="fieldIssue.set(null)"
+    (change)="fieldIssue.set(null)"
+    class="entry-form"
+  >
     <label
       >{{ i18n.t('Type')
       }}<select
@@ -300,13 +373,23 @@
       </select></label
     ><label
       >{{ i18n.t('Date')
-      }}<input class="field" type="date" formControlName="transactionDate" required
+      }}<input
+        class="field"
+        type="date"
+        validationField="transaction-transactionDate"
+        [validationIssue]="fieldIssue()"
+        formControlName="transactionDate"
+        required /><ng-container
+        *ngTemplateOutlet="fieldError; context: { $implicit: 'transactionDate' }"
     /></label>
     @if (formValue().type === 'refund') {
       <label
         >{{ i18n.t('Purchase')
         }}<select
           class="field"
+          validationField="transaction-purchaseTransactionId"
+          [validationIssue]="fieldIssue()"
+          aria-required="true"
           formControlName="purchaseTransactionId"
           [attr.disabled]="selected() ? '' : null"
         >
@@ -320,9 +403,10 @@
             <option [value]="p.id">
               {{ p.transactionDate }} · {{ label(p) }} · {{ amount(p) }}
             </option>
-          }
-        </select></label
-      >
+          }</select
+        ><ng-container
+          *ngTemplateOutlet="fieldError; context: { $implicit: 'purchaseTransactionId' }"
+      /></label>
       @if (inheritedPurchase(); as inherited) {
         <p class="sub">
           {{ i18n.t('Category') }}: {{ category(inherited.categoryId) }} · {{ i18n.t('Currency') }}:
@@ -342,7 +426,14 @@
     @if (formValue().type === 'transfer') {
       <label
         >{{ i18n.t('From account')
-        }}<select class="field" formControlName="fromAccountId">
+        }}<select
+          class="field"
+          validationField="transaction-fromAccountId"
+          [validationIssue]="fieldIssue()"
+          aria-required="true"
+          formControlName="fromAccountId"
+          (change)="resetMatchingDestination()"
+        >
           <option value="">{{ i18n.t('Choose account') }}</option>
           @if (account(formValue().fromAccountId); as previous) {
             @if (previous.status === 'archived') {
@@ -353,11 +444,18 @@
           }
           @for (a of active(); track a.id) {
             <option [value]="a.id">{{ a.name }} · {{ a.currency }}</option>
-          }
-        </select></label
+          }</select
+        ><ng-container
+          *ngTemplateOutlet="fieldError; context: { $implicit: 'fromAccountId' }" /></label
       ><label
         >{{ i18n.t('To account')
-        }}<select class="field" formControlName="toAccountId">
+        }}<select
+          class="field"
+          validationField="transaction-toAccountId"
+          [validationIssue]="fieldIssue()"
+          aria-required="true"
+          formControlName="toAccountId"
+        >
           <option value="">{{ i18n.t('Choose account') }}</option>
           @if (account(formValue().toAccountId); as previous) {
             @if (previous.status === 'archived') {
@@ -367,23 +465,52 @@
             }
           }
           @for (a of active(); track a.id) {
-            <option [value]="a.id">{{ a.name }} · {{ a.currency }}</option>
-          }
-        </select></label
+            <option [value]="a.id" [disabled]="a.id === formValue().fromAccountId">
+              {{ a.name }} · {{ a.currency }}
+            </option>
+          }</select
+        ><ng-container
+          *ngTemplateOutlet="fieldError; context: { $implicit: 'toAccountId' }" /></label
       ><label
         >{{ i18n.t('Debit amount')
-        }}<input class="field" inputmode="decimal" formControlName="debitAmount" /></label
+        }}<input
+          class="field"
+          inputmode="decimal"
+          validationField="transaction-debitAmount"
+          [validationIssue]="fieldIssue()"
+          aria-required="true"
+          formControlName="debitAmount" /><ng-container
+          *ngTemplateOutlet="fieldError; context: { $implicit: 'debitAmount' }" /></label
       ><label
         >{{ i18n.t('Credit amount')
-        }}<input class="field" inputmode="decimal" formControlName="creditAmount" /></label
+        }}<input
+          class="field"
+          inputmode="decimal"
+          validationField="transaction-creditAmount"
+          [validationIssue]="fieldIssue()"
+          aria-required="true"
+          formControlName="creditAmount" /><ng-container
+          *ngTemplateOutlet="fieldError; context: { $implicit: 'creditAmount' }" /></label
       ><label
         >{{ i18n.t('Fee amount (optional)')
-        }}<input class="field" inputmode="decimal" formControlName="feeAmount"
+        }}<input
+          class="field"
+          inputmode="decimal"
+          validationField="transaction-feeAmount"
+          [validationIssue]="fieldIssue()"
+          formControlName="feeAmount" /><ng-container
+          *ngTemplateOutlet="fieldError; context: { $implicit: 'feeAmount' }"
       /></label>
       @if (formValue().feeAmount) {
         <label
           >{{ i18n.t('Fee category')
-          }}<select class="field" formControlName="feeCategoryId">
+          }}<select
+            class="field"
+            validationField="transaction-feeCategoryId"
+            [validationIssue]="fieldIssue()"
+            aria-required="true"
+            formControlName="feeCategoryId"
+          >
             <option value="">{{ i18n.t('Choose category') }}</option>
             @if (archivedCategory(formValue().feeCategoryId)) {
               <option [value]="formValue().feeCategoryId" disabled>
@@ -392,22 +519,43 @@
             }
             @for (c of eligible('expense'); track c.id) {
               <option [value]="c.id">{{ c.name }}</option>
-            }
-          </select></label
-        >
+            }</select
+          ><ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'feeCategoryId' }"
+        /></label>
         @if (account(formValue().fromAccountId)?.currency !== 'RSD') {
           <label
             >{{ i18n.t('Fee exchange rate')
-            }}<input class="field" inputmode="decimal" formControlName="feeRate" /></label
+            }}<input
+              class="field"
+              inputmode="decimal"
+              validationField="transaction-feeRate"
+              [validationIssue]="fieldIssue()"
+              aria-required="true"
+              formControlName="feeRate" /><ng-container
+              *ngTemplateOutlet="fieldError; context: { $implicit: 'feeRate' }" /></label
           ><label
-            >{{ i18n.t('Rate source') }}<input class="field" formControlName="feeRateSource"
+            >{{ i18n.t('Rate source')
+            }}<input
+              class="field"
+              validationField="transaction-feeRateSource"
+              [validationIssue]="fieldIssue()"
+              aria-required="true"
+              formControlName="feeRateSource" /><ng-container
+              *ngTemplateOutlet="fieldError; context: { $implicit: 'feeRateSource' }"
           /></label>
         }
       }
     } @else {
       <label
         >{{ i18n.t('Account')
-        }}<select class="field" formControlName="accountId" (change)="resetFunding()">
+        }}<select
+          class="field"
+          validationField="transaction-accountId"
+          [validationIssue]="fieldIssue()"
+          aria-required="true"
+          formControlName="accountId"
+          (change)="resetFunding()"
+        >
           <option value="">{{ i18n.t('Choose account') }}</option>
           @if (account(formValue().accountId); as previous) {
             @if (previous.status === 'archived') {
@@ -418,15 +566,19 @@
           }
           @for (a of active(); track a.id) {
             <option [value]="a.id">{{ a.name }} · {{ a.currency }}</option>
-          }
-        </select></label
+          }</select
+        ><ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'accountId' }" /></label
       ><label
         >{{ i18n.t('Amount')
         }}<input
           class="field"
           inputmode="decimal"
+          validationField="transaction-amount"
+          [validationIssue]="fieldIssue()"
+          aria-required="true"
           formControlName="amount"
-          (input)="clearRevision()"
+          (input)="clearRevision()" /><ng-container
+          *ngTemplateOutlet="fieldError; context: { $implicit: 'amount' }"
       /></label>
       @if (formValue().type === 'expense') {
         @if (reserveLoadError()) {
@@ -438,8 +590,9 @@
           </div>
         }
         <div class="reserve-field">
-          <label for="transaction-reserve-id">{{ i18n.t('Reserve (optional)') }}</label><select
-            id="transaction-reserve-id"
+          <label for="transaction-reserveId">{{ i18n.t('Reserve (optional)') }}</label><select
+            validationField="transaction-reserveId"
+            [validationIssue]="fieldIssue()"
             class="field"
             formControlName="reserveId"
             (change)="fundingChanged()"
@@ -447,8 +600,8 @@
             <option value="">{{ i18n.t('None') }}</option>
             @for (r of eligibleReserves(); track r.id) {
               <option [value]="r.id">{{ r.name }} · {{ money(r.balanceMinor, r.currency) }}</option>
-            }
-          </select>
+            }</select
+          ><ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'reserveId' }" />
         </div>
         @if (formValue().reserveId) {
           <label
@@ -456,8 +609,12 @@
             }}<input
               class="field"
               inputmode="decimal"
+              validationField="transaction-reserveAmount"
+              [validationIssue]="fieldIssue()"
+              aria-required="true"
               formControlName="reserveAmount"
-              (input)="clearRevision()"
+              (input)="clearRevision()" /><ng-container
+              *ngTemplateOutlet="fieldError; context: { $implicit: 'reserveAmount' }"
           /></label>
         }
         @if (revisedAllocation() !== null) {
@@ -473,7 +630,13 @@
       @if (formValue().type !== 'refund') {
         <label
           >{{ i18n.t('Category')
-          }}<select class="field" formControlName="categoryId">
+          }}<select
+            class="field"
+            validationField="transaction-categoryId"
+            [validationIssue]="fieldIssue()"
+            aria-required="true"
+            formControlName="categoryId"
+          >
             <option value="">{{ i18n.t('Choose category') }}</option>
             @if (archivedCategory(formValue().categoryId)) {
               <option [value]="formValue().categoryId" disabled>
@@ -482,15 +645,29 @@
             }
             @for (c of eligible(formValue().type); track c.id) {
               <option [value]="c.id">{{ c.name }}</option>
-            }
-          </select></label
-        >
+            }</select
+          ><ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'categoryId' }"
+        /></label>
         @if (account(formValue().accountId)?.currency !== 'RSD') {
           <label
             >{{ i18n.t('Exchange rate')
-            }}<input class="field" inputmode="decimal" formControlName="exchangeRate" /></label
+            }}<input
+              class="field"
+              inputmode="decimal"
+              validationField="transaction-exchangeRate"
+              [validationIssue]="fieldIssue()"
+              aria-required="true"
+              formControlName="exchangeRate" /><ng-container
+              *ngTemplateOutlet="fieldError; context: { $implicit: 'exchangeRate' }" /></label
           ><label
-            >{{ i18n.t('Rate source') }}<input class="field" formControlName="exchangeRateSource"
+            >{{ i18n.t('Rate source')
+            }}<input
+              class="field"
+              validationField="transaction-exchangeRateSource"
+              [validationIssue]="fieldIssue()"
+              aria-required="true"
+              formControlName="exchangeRateSource" /><ng-container
+              *ngTemplateOutlet="fieldError; context: { $implicit: 'exchangeRateSource' }"
           /></label>
         }
       }
@@ -506,4 +683,14 @@
       </button>
     }
   </form>
+</ng-template>
+
+<ng-template #fieldError let-field>
+  @if (fieldIssue(); as issue) {
+    @if (issue.field === 'transaction-' + field) {
+      <span [id]="issue.field + '-error'" class="field-error" aria-hidden="true">{{
+        i18n.t(issue.message)
+      }}</span>
+    }
+  }
 </ng-template>

@@ -82,8 +82,8 @@ async function setup() {
     source: { patchValue(v: object): void };
     form: { patchValue(v: object): void };
     preview(): Promise<void>;
-    confirm(mode: 'post' | 'attach'): Promise<void>;
-    error(): string;
+    confirm(): Promise<void>;
+    fieldIssue(): { field: string; message: string } | null;
   };
   return { fixture, component, request };
 }
@@ -92,13 +92,13 @@ it('requires settlement and duplicate acknowledgement before posting', async () 
   component.source.patchValue({ sourceType: 'sms', text: 'Example bank message' });
   await component.preview();
   component.form.patchValue({ accountId: 'a', categoryId: 'c' });
-  await component.confirm('post');
-  expect(component.error()).toContain('duplicates');
-  component.form.patchValue({ keepSeparate: true });
-  await component.confirm('post');
-  expect(component.error()).toContain('settlement');
+  await component.confirm();
+  expect(component.fieldIssue()?.field).toBe('import-decision-post');
+  component.form.patchValue({ confirmationMode: 'post' });
+  await component.confirm();
+  expect(component.fieldIssue()?.field).toBe('import-settlementConfirmed');
   component.form.patchValue({ settlementConfirmed: true });
-  await component.confirm('post');
+  await component.confirm();
   const call = request.mock.calls.find(([path]) => path.endsWith('/confirm'));
   expect(call?.[2]).toMatchObject({
     mode: 'post',
@@ -110,10 +110,14 @@ it('attaches receipt to an expense without a posting body', async () => {
   const { component, request } = await setup();
   component.source.patchValue({ sourceType: 'sms', text: 'Example bank message' });
   await component.preview();
-  component.form.patchValue({ existingExpenseId: 'expense' });
-  await component.confirm('attach');
+  component.form.patchValue({ confirmationMode: 'attach' });
+  await component.confirm();
+  expect(component.fieldIssue()?.field).toBe('import-existingExpenseId');
+  expect(request.mock.calls.some(([path]) => path.endsWith('/confirm'))).toBe(false);
+  component.form.patchValue({ existingExpenseId: 'old' });
+  await component.confirm();
   const call = request.mock.calls.find(([path]) => path.endsWith('/confirm'));
-  expect(call?.[2]).toEqual({ mode: 'attach', transactionId: 'expense', items: [] });
+  expect(call?.[2]).toEqual({ mode: 'attach', transactionId: 'old', items: [] });
 });
 it('retries the original source after recognition fails', async () => {
   const { component, request } = await setup();
