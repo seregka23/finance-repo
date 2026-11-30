@@ -1,11 +1,13 @@
 import { Localization } from '../../core/i18n/localization';
 import { Component, inject, input, output } from '@angular/core';
+import { MatButton } from '@angular/material/button';
 
 @Component({
   selector: 'app-results-state',
+  imports: [MatButton],
   template: `@if (variant() === 'no-match') {
       <p class="empty">{{ i18n.t('No results match your filters.') }}</p>
-      <button class="btn" type="button" (click)="reset.emit()">
+      <button matButton="outlined" type="button" (click)="reset.emit()">
         {{ i18n.t('Reset filters') }}
       </button>
     } @else {

@@ -138,13 +138,16 @@ export class Accounts {
         this.members.set(members.members);
         if (this.pendingCreate) {
           this.pendingCreate = false;
-          void this.router.navigate([], {
+          await this.router.navigate([], {
             relativeTo: this.route,
             queryParams: { create: null },
             queryParamsHandling: 'merge',
             replaceUrl: true,
           });
-          this.create();
+          // The shell focuses the page heading after navigation.
+          setTimeout(() => {
+            if (this.current(id, g)) this.create();
+          });
         }
       }
     } catch (e) {
@@ -243,7 +246,6 @@ export class Accounts {
       maxWidth: 'calc(100vw - 32px)',
       ariaModal: true,
       autoFocus: 'first-heading',
-      delayFocusTrap: false,
       restoreFocus: false,
       closeOnNavigation: false,
       closePredicate: () => this.destroyRef.destroyed || !this.busy(),

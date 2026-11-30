@@ -42,15 +42,12 @@ fieldset > button {
   min-width: 0;
 }
 .file-picker .field {
+  display: block;
   width: 100%;
   min-width: 0;
 }
 .file-picker .field:not([aria-invalid='true']) {
   border-color: var(--mat-sys-outline);
-}
-input[type='date']::-webkit-calendar-picker-indicator {
-  display: block;
-  flex: none;
 }
 textarea {
   resize: vertical;

@@ -158,3 +158,35 @@ The browser verifier exercises SMS correction, failed recognition and retry,
 image replacement, and reopening a saved draft. It edits receipt lines at 320 px
 and checks the values stored in D1, the existing transaction ID, and the account
 balance after attachment. Axe scans cover the mobile review and receipt editor.
+
+## Final migration verification
+
+[Issue #80](https://github.com/seregka23/finance-repo/issues/80) removes the
+unused native dialog helper and styles. The budget retry and empty-results reset
+actions now use Material buttons. Native date and month picker indicators use
+one rule in the shared theme.
+
+The Dashboard's quick-add account link now opens the dialog after the URL is
+cleaned up. This keeps focus on the dialog title through navigation. Escape
+returns focus to the Add account button on the Accounts page.
+
+| Initial production bundle | Raw size |
+| --- | ---: |
+| Historical baseline from issue #73 | 447.50 kB |
+| Final build | 450.72 kB |
+| Change from baseline | +3.22 kB |
+| Configured warning threshold | 500.00 kB |
+| Headroom below warning | 49.28 kB |
+
+The final estimated transfer size is 111.08 kB. The localization verifier
+checks sign-in, registration, Dashboard, Accounts, Transactions, Budgets,
+Reserves, Reports, Settings, Categories, Import, and the Feedback dialog in
+English, Russian, and Serbian Latin at 1440 px and 320 px. It checks localized
+accessible names, keyboard focus, dialog dismissal and restoration, horizontal
+reflow, and WCAG A/AA axe scans on the production build. It also compares exact
+localized amounts and checks the minor-unit payload for balance changes.
+
+The navigation verifier covers saved account changes, all four transaction
+types, and receipt recognition, editing, and attachment against the disposable
+Worker and D1 fixture. Run `npm run verify:localization` and
+`npm run verify:navigation` to repeat both suites.

@@ -5,9 +5,13 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import AxeBuilder from "@axe-core/playwright";
+import { ru } from "../frontend/src/app/core/i18n/ru-catalog.ts";
+import { sr } from "../frontend/src/app/core/i18n/sr-catalog.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const artifacts = join(root, ".cloudflare/localization-verification");
+const artifacts =
+  process.env.FINANCE_LOCALIZATION_ARTIFACT_DIR ??
+  join(root, ".cloudflare/localization-verification");
 await mkdir(artifacts, { recursive: true });
 // This existing fixture serves the production app against disposable local D1.
 const fixture = spawn(
@@ -48,6 +52,14 @@ const copy = {
   },
 };
 const normalized = (value) => value.replace(/[\u00a0\u202f]/g, " ");
+const locales = ["en", "ru", "sr"];
+const sizes = [
+  { width: 1440, height: 1000 },
+  { width: 320, height: 812 },
+];
+const translate = (language, message) =>
+  ({ ru, sr })[language]?.[message] ?? message;
+const exact = (name) => ({ name, exact: true });
 async function check(name, run) {
   await run();
   checks.push(name);
@@ -60,7 +72,20 @@ async function change(page, language) {
     language,
   );
 }
-async function axe(page) {
+async function axe(page, label) {
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await Promise.allSettled(
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.playState === "running" &&
+            Number.isFinite(animation.effect?.getComputedTiming().endTime),
+        )
+        .map((animation) => animation.finished),
+    );
+  });
   const result = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
     .analyze();
@@ -68,9 +93,274 @@ async function axe(page) {
     result.violations.map((v) => ({
       id: v.id,
       targets: v.nodes.map((n) => n.target),
+      details: v.nodes.map((n) => n.failureSummary),
     })),
     [],
+    label,
   );
+}
+async function fits(page, label) {
+  assert.ok(
+    await page.evaluate(() =>
+      [
+        document.documentElement,
+        ...document.querySelectorAll("main, [role='dialog']"),
+      ].every((element) => element.scrollWidth <= element.clientWidth + 1),
+    ),
+    `${label} has horizontal overflow`,
+  );
+}
+async function expectFocus(page, locator, label) {
+  await page
+    .waitForFunction(
+      (element) => document.activeElement === element,
+      await locator.elementHandle(),
+      { timeout: 3000 },
+    )
+    .catch(() => assert.fail(`${label} did not receive focus`));
+}
+async function smokeDialog(page, opener, name, initial, label) {
+  await page.waitForFunction(
+    (element) => !element.disabled,
+    await opener.elementHandle(),
+  );
+  await opener.press("Enter");
+  const dialog = page.getByRole("dialog", exact(name));
+  await dialog.waitFor();
+  await expectFocus(
+    page,
+    dialog.locator(initial),
+    `${label} initial dialog focus`,
+  );
+  await fits(page, label);
+  await axe(page, label);
+  const controls = dialog
+    .locator(
+      ":is(a[href], button, input, select, textarea):not(:disabled, [tabindex='-1'])",
+    )
+    .filter({ visible: true });
+  const first = controls.first();
+  const last = controls.last();
+  await first.press("Shift+Tab");
+  await expectFocus(page, last, `${label} reverse Tab boundary`);
+  await page.keyboard.press("Tab");
+  await expectFocus(page, first, `${label} forward Tab boundary`);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await expectFocus(page, opener, `${label} focus restoration`);
+}
+
+async function smokeAuth(page, base) {
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    for (const language of locales) {
+      const t = (key) => translate(language, key);
+      await check(
+        `${language} ${size.width}px: sign-in and registration`,
+        async () => {
+          await page.goto(base);
+          await change(page, language);
+          await page.getByRole("button", exact(t("Sign in"))).press("Enter");
+          const email = page.getByRole("textbox", exact(t("Email address")));
+          await expectFocus(page, email, t("Sign in"));
+          await fits(page, t("Sign in"));
+          await axe(page, t("Sign in"));
+          await page
+            .getByRole("button", exact(t("Need an account? Create account")))
+            .press("Enter");
+          await page
+            .getByLabel(t("Confirm password"), { exact: true })
+            .waitFor();
+          await expectFocus(page, email, t("Create account"));
+          await fits(page, t("Create account"));
+          await axe(page, t("Create account"));
+        },
+      );
+    }
+  }
+}
+
+async function smokeRoutes(page, base) {
+  async function post(path, data, headers = {}) {
+    const response = await page.request.post(`${base}/api/v1${path}`, {
+      headers: { Origin: base, ...headers },
+      data,
+    });
+    assert.equal(response.status(), 201, await response.text());
+    return response.json();
+  }
+  const { id: household } = await post("/households", {
+    name: "Localized Material verification",
+    timeZone: "Europe/Belgrade",
+  });
+  const path = `/households/${household}`;
+  const { id: accountId } = await post(`${path}/accounts`, {
+    name: "Localization cash",
+    type: "cash",
+    currency: "RSD",
+    ownerMemberId: null,
+    designation: "personal",
+    openingBalanceMinor: "50000",
+    openingDate: "2026-01-01",
+  });
+  const { id: categoryId } = await post(`${path}/categories`, {
+    name: "Localization category",
+    type: "expense",
+  });
+  await post(
+    `${path}/transactions`,
+    {
+      type: "expense",
+      accountId,
+      categoryId,
+      currency: "RSD",
+      amountMinor: "12500",
+      merchant: "Synthetic receipt shop",
+      transactionDate: "2026-01-03",
+    },
+    { "Idempotency-Key": "localization-receipt-purchase" },
+  );
+  await page.reload();
+  await page.locator("#household-selector").selectOption(household);
+
+  const routes = [
+    ["dashboard", "Dashboard", "Household balance", "Add transaction"],
+    ["accounts", "Accounts", "Household accounts", "Add account"],
+    ["budgets", "Budgets", "Month", "Add budget"],
+    ["reserves", "Reserves", "Create reserve", "Create reserve"],
+    ["reports", "Reports", "Month"],
+    ["settings", "Household settings", "Household name"],
+    ["categories", "Categories", "Search categories"],
+    ["transactions", "Transactions", "Search transactions", "Add transaction"],
+    ["transactions/import", "Import transactions", "Bank SMS"],
+  ];
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    for (const language of locales) {
+      const t = (key) => translate(language, key);
+      await change(page, language);
+      for (const [path, title, ready, dialog] of routes) {
+        const label = `${language} ${size.width}px ${path}`;
+        await check(label, async () => {
+          const navigates = new URL(page.url()).pathname !== `/${path}`;
+          const nav = page.getByRole("navigation", exact(t("Main navigation")));
+          if (navigates) {
+            if (path === "settings" || path === "categories") {
+              await page.locator(".profile-menu summary").press("Enter");
+              await page.getByRole("link", exact(t(title))).press("Enter");
+            } else if (path === "transactions/import") {
+              await page
+                .getByRole("link", exact(t("Import transaction")))
+                .press("Enter");
+            } else {
+              await nav.getByRole("link", exact(t(title))).press("Enter");
+            }
+          }
+          const heading = page.getByRole("heading", {
+            ...exact(t(title)),
+            level: 1,
+          });
+          await heading.waitFor();
+          assert.equal(await page.title(), `${t(title)} | Family Finance`);
+          if (navigates)
+            await expectFocus(page, heading, `${label} route heading`);
+          if (await nav.getByRole("link", exact(t(title))).count()) {
+            assert.equal(
+              await nav
+                .getByRole("link", exact(t(title)))
+                .getAttribute("aria-current"),
+              "page",
+            );
+          }
+          await page
+            .getByLabel(t(ready), { exact: true })
+            .or(page.getByRole("heading", exact(t(ready))))
+            .or(page.getByRole("button", exact(t(ready))))
+            .first()
+            .waitFor();
+          await fits(page, label);
+          await axe(page, label);
+          if (dialog) {
+            await smokeDialog(
+              page,
+              page.getByRole("button", exact(t(dialog))),
+              t(dialog),
+              "h2",
+              label,
+            );
+          }
+          if (path === "dashboard") {
+            await page
+              .getByRole("link", exact(t("Add account")))
+              .press("Enter");
+            const editor = page.getByRole("dialog", exact(t("Add account")));
+            await editor.waitFor();
+            await page.waitForFunction(() => !location.search);
+            await expectFocus(
+              page,
+              editor.locator("h2"),
+              `${label} quick-add account`,
+            );
+            await page.keyboard.press("Escape");
+            await editor.waitFor({ state: "hidden" });
+            await expectFocus(
+              page,
+              page.getByRole("button", exact(t("Add account"))),
+              `${label} quick-add account focus restoration`,
+            );
+          }
+          if (path === "transactions/import") {
+            await page
+              .getByRole("combobox", exact(t("Import source")))
+              .selectOption("receipt");
+            const image = page.getByLabel(t("Choose image"), { exact: true });
+            await image.waitFor();
+            const camera = page.getByLabel(t("Take photo"), { exact: true });
+            assert.equal(await camera.getAttribute("capture"), "environment");
+            await fits(page, `${label} image source`);
+            await axe(page, `${label} image source`);
+            await image.setInputFiles({
+              name: "receipt.webp",
+              mimeType: "image/webp",
+              buffer: Buffer.from(
+                "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAUAmJaQAA3AA/vz0AAA=",
+                "base64",
+              ),
+            });
+            await page
+              .getByRole("button", exact(t("Preview and save")))
+              .press("Enter");
+            const review = page.getByRole("heading", exact(t("Review draft")));
+            await expectFocus(page, review, `${label} receipt review`);
+            await page
+              .getByText(t("Possible duplicates"), { exact: true })
+              .waitFor();
+            await page.getByRole("radio", exact(t("Keep separate"))).waitFor();
+            await page
+              .getByRole("radio", exact(t("Attach to an existing expense")))
+              .check();
+            const line = page.getByRole("group", exact(`${t("Item")} 1`));
+            assert.equal(
+              await line.getByRole("textbox", exact(t("Name"))).inputValue(),
+              "Synthetic receipt item",
+            );
+            await fits(page, `${label} receipt review`);
+            await axe(page, `${label} receipt review`);
+          }
+        });
+      }
+      await check(`${language} ${size.width}px feedback dialog`, async () => {
+        await page.locator(".profile-menu summary").press("Enter");
+        await smokeDialog(
+          page,
+          page.getByRole("button", exact(t("Feedback"))),
+          t("Send feedback"),
+          "#feedback-title",
+          t("Send feedback"),
+        );
+      });
+    }
+  }
 }
 async function observe(page) {
   page.on("pageerror", (error) => errors.push(error.message));
@@ -101,6 +391,10 @@ try {
   await page.goto(base);
   await observe(page);
   await page.locator(".auth-choices").waitFor();
+  await smokeAuth(page, base);
+  await page.setViewportSize(sizes[0]);
+  await page.goto(base);
+  await change(page, "en");
 
   await check(
     "anonymous language switch updates registration validation and persists across reload",
@@ -329,26 +623,7 @@ try {
       assert.match(await page.title(), /Household settings/);
     },
   );
-  await page.setViewportSize({ width: 320, height: 812 });
-  for (const language of ["ru", "sr"]) {
-    await check(
-      `${language}: narrow signed-in layout and accessible language control`,
-      async () => {
-        await change(page, language);
-        await axe(page);
-        assert.ok(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= innerWidth,
-          ),
-          "Horizontal overflow at 320px",
-        );
-        await page.screenshot({
-          path: join(artifacts, language + "-mobile.png"),
-          fullPage: true,
-        });
-      },
-    );
-  }
+  await smokeRoutes(page, base);
   await context.close();
   for (const scenario of [
     { locale: "ru-RU", expected: "ru", storage: "invalid" },
