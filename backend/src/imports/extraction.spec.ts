@@ -103,7 +103,7 @@ describe('recognition boundary', () => {
       text: { format: { type: 'json_schema', strict: true } },
     });
     expect(body.tools).toBeUndefined();
-    expect(opts.redirect).toBe('error');
+    expect(opts.redirect).toBe('manual');
     expect(opts.signal).toBeInstanceOf(AbortSignal);
     expect(new Headers(opts.headers).get('authorization')).toBe(
       'Bearer synthetic',

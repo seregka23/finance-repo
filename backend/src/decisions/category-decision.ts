@@ -221,7 +221,7 @@ export class CategoryDecisionService {
             questions: { category: { type: 'choice', instructions, criteria } },
           }),
           signal,
-          redirect: 'error',
+          redirect: 'manual',
         });
         if (!response.ok) {
           const errorMessage = `Gemini returned HTTP ${response.status}`;

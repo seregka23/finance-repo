@@ -65,7 +65,7 @@ export function createOpenAIClient(
       const response = await globalThis.fetch(url, {
         ...options,
         headers: safe,
-        redirect: 'error',
+        redirect: 'manual',
       });
       if (!response.ok) {
         const errorMessage = `OpenAI returned HTTP ${response.status}`;
