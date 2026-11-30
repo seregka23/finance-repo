@@ -207,12 +207,19 @@ describe('feedback', () => {
         new Response('sensitive upstream response', { status: 500 }),
       );
     vi.stubGlobal('fetch', fetch);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await expect(
-        service.submit(identity('u'), 'ip', body),
+        service.submit(identity('u'), 'ip', body, 'test-trace'),
       ).rejects.toMatchObject({
         status: 502,
         response: { error: { code: 'FEEDBACK_FAILED' } },
+      });
+      expect(log).toHaveBeenCalledExactlyOnceWith({
+        event: 'feedback.github.failed',
+        traceId: 'test-trace',
+        reason: 'unexpected_status',
+        upstreamStatus: 500,
       });
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(
@@ -223,6 +230,7 @@ describe('feedback', () => {
           .get()?.attempts,
       ).toBe(1);
     } finally {
+      log.mockRestore();
       raw.close();
     }
   });
