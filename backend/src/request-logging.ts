@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { RequestHandler, Response } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
+import { logEvent, withTraceId } from './backend-logger.js';
 
 export const TRACE_HEADER = 'X-Trace-Id';
 export const INTERNAL_TRACE_HEADER = 'x-internal-trace-id';
@@ -9,23 +10,9 @@ export function traceIdFromResponse(response: Response): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-export function logBackendError(
-  event: string,
-  traceId: string | undefined,
-  status: number,
-  exception: unknown,
-  code?: string,
-): void {
-  console.error({
-    event,
-    traceId,
-    status,
-    code,
-    errorType:
-      exception instanceof Error
-        ? exception.constructor.name
-        : typeof exception,
-  });
+export function routeTemplate(request: Request): string | undefined {
+  const route: { path?: unknown } | undefined = request.route;
+  return typeof route?.path === 'string' ? route.path : undefined;
 }
 
 export function requestLogging(fromWorker = false): RequestHandler {
@@ -35,27 +22,37 @@ export function requestLogging(fromWorker = false): RequestHandler {
       (fromWorker ? request.get(INTERNAL_TRACE_HEADER) : undefined) ??
       randomUUID();
     const startedAt = performance.now();
+    const method = request.method;
     response.setHeader(TRACE_HEADER, traceId);
     response.once('close', () => {
-      const completed = response.writableFinished;
-      const status = completed ? response.statusCode : undefined;
-      const route: { path?: unknown } | undefined = request.route;
-      const entry = {
-        event: completed ? 'http.request.completed' : 'http.request.aborted',
+      const fields = {
         traceId,
-        method: request.method,
-        route: typeof route?.path === 'string' ? route.path : undefined,
-        status,
+        method,
+        route: routeTemplate(request),
         durationMs: Math.round(performance.now() - startedAt),
       };
-      if (status !== undefined && status >= 500) {
-        console.error(entry);
-      } else if (!completed || (status !== undefined && status >= 400)) {
-        console.warn(entry);
-      } else {
-        console.info(entry);
+      if (!response.writableFinished) {
+        logEvent(
+          'warn',
+          'http.request.aborted',
+          'HTTP request aborted',
+          fields,
+        );
+        return;
       }
+      const status = response.statusCode;
+      const severity =
+        status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info';
+      logEvent(severity, 'http.request.completed', `HTTP ${status}`, {
+        ...fields,
+        status,
+      });
     });
-    next();
+    withTraceId(traceId, () => {
+      logEvent('info', 'http.request.started', 'HTTP request started', {
+        method,
+      });
+      next();
+    });
   };
 }

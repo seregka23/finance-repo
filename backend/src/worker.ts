@@ -5,11 +5,16 @@ import { env } from 'cloudflare:workers';
 import { NestFactory } from '@nestjs/core';
 import { INestApplication } from '@nestjs/common';
 import { WorkerModule } from './worker.module.js';
+import {
+  errorDetails,
+  logEvent,
+  nestLogger,
+  withTraceId,
+} from './backend-logger.js';
 import express from 'express';
 import {
   INTERNAL_TRACE_HEADER,
   TRACE_HEADER,
-  logBackendError,
   requestLogging,
 } from './request-logging.js';
 
@@ -58,7 +63,7 @@ function initialize(): Promise<INestApplication> {
         : null,
     ),
     {
-      logger: ['error', 'warn'],
+      logger: nestLogger,
       abortOnError: false,
     },
   )
@@ -99,30 +104,38 @@ function initialize(): Promise<INestApplication> {
 }
 
 export default {
-  async fetch(request, bindings, context) {
+  fetch(request, bindings, context) {
     const traceId = randomUUID();
-    try {
-      // Initialize in the first request context, never perform I/O at module load.
-      await initialize();
-      if (!handler.fetch) throw new Error('Node HTTP handler is unavailable');
-      const headers = new Headers(request.headers);
-      headers.set(INTERNAL_TRACE_HEADER, traceId);
-      headers.set('x-internal-request-origin', new URL(request.url).origin);
-      headers.set(
-        'x-internal-client-ip',
-        request.headers.get('cf-connecting-ip') || 'unknown',
-      );
-      return await handler.fetch(
-        new Request(request, { headers }) as typeof request,
-        bindings,
-        context,
-      );
-    } catch (error) {
-      logBackendError('worker.request.failed', traceId, 503, error);
-      return Response.json(
-        { status: 'error' },
-        { status: 503, headers: { [TRACE_HEADER]: traceId } },
-      );
-    }
+    return withTraceId(traceId, async () => {
+      try {
+        // Initialize in the first request context, never perform I/O at module load.
+        await initialize();
+        if (!handler.fetch) throw new Error('Node HTTP handler is unavailable');
+        const headers = new Headers(request.headers);
+        headers.set(INTERNAL_TRACE_HEADER, traceId);
+        headers.set('x-internal-request-origin', new URL(request.url).origin);
+        headers.set(
+          'x-internal-client-ip',
+          request.headers.get('cf-connecting-ip') || 'unknown',
+        );
+        return await handler.fetch(
+          new Request(request, { headers }) as typeof request,
+          bindings,
+          context,
+        );
+      } catch (error) {
+        const errorMessage = 'Worker could not process the HTTP request';
+        logEvent('error', 'worker.request.failed', errorMessage, {
+          errorMessage,
+          status: 503,
+          method: request.method,
+          ...errorDetails(error),
+        });
+        return Response.json(
+          { status: 'error' },
+          { status: 503, headers: { [TRACE_HEADER]: traceId } },
+        );
+      }
+    });
   },
 } satisfies ExportedHandler<Env>;

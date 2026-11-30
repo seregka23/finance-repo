@@ -14,7 +14,7 @@ import type { AuthRequest, Identity } from '../auth/auth.types.js';
 import { DATABASE } from '../database/database.tokens.js';
 import type { Database } from '../database/database.types.js';
 import { readProviderBody } from '../finance/provider-transport.js';
-import { traceIdFromResponse } from '../request-logging.js';
+import { errorDetails, logEvent } from '../backend-logger.js';
 
 export const FEEDBACK_TOKEN = Symbol('FEEDBACK_TOKEN');
 const invalid = () => apiError(400, 'INVALID_INPUT', 'Invalid input');
@@ -61,6 +61,32 @@ function validate(value: unknown) {
 function plain(value: string) {
   return value.replaceAll('@', '@\u200b');
 }
+function fetchErrorMessage(error: unknown, sensitiveValues: string[]): string {
+  const fallback = 'GitHub request failed before receiving an HTTP response';
+  if (!(error instanceof Error)) return fallback;
+
+  const cause: unknown = error.cause;
+  let message =
+    cause instanceof Error && cause.message
+      ? `${error.message}: ${cause.message}`
+      : error.message;
+  // Fetch can include header values in errors. Redact longer raw or escaped
+  // values first so replacing a substring cannot expose the rest of a value.
+  const redactions = sensitiveValues
+    .filter(Boolean)
+    .flatMap((value) => [value, JSON.stringify(value).slice(1, -1)])
+    .sort((left, right) => right.length - left.length);
+  for (const value of redactions) {
+    message = message.replaceAll(value, '[redacted]');
+  }
+  return (
+    message
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 500) || fallback
+  );
+}
+
 @Injectable()
 export class FeedbackService {
   constructor(
@@ -121,14 +147,10 @@ export class FeedbackService {
       throw unavailable();
     }
   }
-  async submit(
-    identity: Identity,
-    ip: string,
-    body: unknown,
-    traceId?: string,
-  ) {
+  async submit(identity: Identity, ip: string, body: unknown) {
     const { title, message } = validate(body);
-    if (!this.token?.trim()) throw unavailable();
+    const token = this.token;
+    if (!token?.trim()) throw unavailable();
     await this.throttle(identity, ip);
     const issueTitle = plain(title),
       issueBody = plain(message)
@@ -146,7 +168,7 @@ export class FeedbackService {
           headers: {
             Accept: 'application/vnd.github+json',
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${this.token}`,
+            Authorization: `Bearer ${token}`,
             'X-GitHub-Api-Version': '2022-11-28',
             'User-Agent': 'family-finance-feedback',
           },
@@ -170,20 +192,43 @@ export class FeedbackService {
         number <= 0
       )
         throw new Error('delivery');
+      logEvent('info', 'feedback.github.delivered', 'GitHub issue created', {
+        upstreamStatus,
+      });
       return {
         issueNumber: number,
         issueUrl: `https://github.com/seregka23/finance-repo/issues/${number}`,
       };
-    } catch {
-      let reason = 'request_failed';
-      if (signal.aborted) reason = 'timeout';
-      else if (upstreamStatus === 201) reason = 'invalid_response';
-      else if (upstreamStatus !== undefined) reason = 'unexpected_status';
-      console.error({
-        event: 'feedback.github.failed',
-        traceId,
+    } catch (error) {
+      let reason: string;
+      let errorMessage: string;
+      if (signal.aborted) {
+        reason = 'timeout';
+        errorMessage = 'GitHub feedback request exceeded the 10-second timeout';
+      } else if (upstreamStatus === 201) {
+        reason = 'invalid_response';
+        // JSON parser errors can contain excerpts from the response body.
+        errorMessage =
+          'GitHub returned HTTP 201 without a readable issue number';
+      } else if (upstreamStatus !== undefined) {
+        reason = 'unexpected_status';
+        errorMessage = `GitHub returned HTTP ${upstreamStatus}; expected HTTP 201`;
+      } else {
+        reason = 'request_failed';
+        errorMessage = fetchErrorMessage(error, [
+          token,
+          token.trim(),
+          title,
+          message,
+          issueTitle,
+          issueBody,
+        ]);
+      }
+      logEvent('error', 'feedback.github.failed', errorMessage, {
         reason,
         upstreamStatus,
+        errorMessage,
+        ...errorDetails(error),
       });
       throw failed();
     }
@@ -200,7 +245,6 @@ export class FeedbackController {
       req.identity,
       req.get('x-internal-client-ip') ?? '',
       body,
-      req.res && traceIdFromResponse(req.res),
     );
   }
 }

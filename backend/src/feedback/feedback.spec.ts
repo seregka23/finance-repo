@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { FeedbackService } from './feedback.js';
+import { withTraceId } from '../backend-logger.js';
 import type { Database } from '../database/database.types.js';
 import type { Identity } from '../auth/auth.types.js';
 const identity = (subject: string): Identity => ({
@@ -210,16 +211,20 @@ describe('feedback', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await expect(
-        service.submit(identity('u'), 'ip', body, 'test-trace'),
+        withTraceId('test-trace', () =>
+          service.submit(identity('u'), 'ip', body),
+        ),
       ).rejects.toMatchObject({
         status: 502,
         response: { error: { code: 'FEEDBACK_FAILED' } },
       });
-      expect(log).toHaveBeenCalledExactlyOnceWith({
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0][0]).toMatchObject({
         event: 'feedback.github.failed',
         traceId: 'test-trace',
         reason: 'unexpected_status',
         upstreamStatus: 500,
+        errorMessage: 'GitHub returned HTTP 500; expected HTTP 201',
       });
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(
@@ -229,6 +234,41 @@ describe('feedback', () => {
           )
           .get()?.attempts,
       ).toBe(1);
+    } finally {
+      log.mockRestore();
+      raw.close();
+    }
+  });
+  it('logs the fetch exception and its cause with sensitive values redacted', async () => {
+    const token = 'github_pat_private_test_token';
+    const { service, raw } = setup(token);
+    const fetch = vi.fn().mockRejectedValue(
+      new TypeError('fetch failed', {
+        cause: new Error(
+          `Connection reset for Bearer ${token} while sending ${JSON.stringify(body.message)}`,
+        ),
+      }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(
+        withTraceId('test-trace', () =>
+          service.submit(identity('u'), 'ip', body),
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { error: { code: 'FEEDBACK_FAILED' } },
+      });
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0][0]).toMatchObject({
+        event: 'feedback.github.failed',
+        traceId: 'test-trace',
+        reason: 'request_failed',
+        upstreamStatus: undefined,
+        errorMessage:
+          'fetch failed: Connection reset for Bearer [redacted] while sending "[redacted]"',
+      });
     } finally {
       log.mockRestore();
       raw.close();
