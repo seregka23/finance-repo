@@ -3,21 +3,21 @@
     <h1 tabindex="-1">{{ i18n.t('Import transactions') }}</h1>
     <p>{{ i18n.t('Review recognized details before posting.') }}</p>
   </div>
-  <a class="btn" routerLink="/transactions" [queryParams]="{ create: 1 }">{{
+  <a matButton="outlined" routerLink="/transactions" [queryParams]="{ create: 1 }">{{
     i18n.t('Enter manually')
   }}</a>
 </div>
 @if (!api.selectedId()) {
-  <section class="panel">
+  <mat-card appearance="outlined" class="panel">
     <h2>{{ i18n.t('Create a household first') }}</h2>
-    <a class="btn" routerLink="/settings">{{ i18n.t('Go to household settings') }}</a>
-  </section>
+    <a matButton="outlined" routerLink="/settings">{{ i18n.t('Go to household settings') }}</a>
+  </mat-card>
 } @else {
   @if (error()) {
     <div class="alert" role="alert">
       {{ i18n.t(error()) }}
       @if (retryKind()) {
-        <button class="textbtn" type="button" (click)="retry()" [disabled]="busy()">
+        <button matButton type="button" (click)="retry()" [disabled]="busy()">
           {{ i18n.t('Retry') }}
         </button>
       }
@@ -33,7 +33,7 @@
   }
   <div class="layout">
     <div class="stack">
-      <section class="panel">
+      <mat-card appearance="outlined" class="panel">
         <h2>{{ i18n.t('Add a source') }}</h2>
         <p class="sub">
           {{
@@ -47,30 +47,34 @@
           (change)="fieldIssue.set(null)"
           class="form"
         >
-          <label
-            >{{ i18n.t('Import source')
-            }}<select class="field" formControlName="sourceType" (change)="sourceChanged()">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{ i18n.t('Import source') }}</mat-label>
+            <select matNativeControl formControlName="sourceType" (change)="sourceChanged()">
               <option value="sms">{{ i18n.t('Bank SMS') }}</option>
               <option value="screenshot">{{ i18n.t('Screenshot') }}</option>
               <option value="receipt">{{ i18n.t('Receipt') }}</option>
-            </select></label
-          >
+            </select>
+          </mat-form-field>
+
           @if (source.controls.sourceType.value === 'sms') {
-            <label
-              >{{ i18n.t('Bank SMS')
-              }}<textarea
-                class="field"
-                validationField="import-source-text"
-                [validationIssue]="fieldIssue()"
-                formControlName="text"
-                rows="5"
-                maxlength="12000"
-              ></textarea>
+            <div class="entry-field">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ i18n.t('Bank SMS') }}</mat-label>
+                <textarea
+                  matInput
+                  id="import-source-text"
+                  [errorStateMatcher]="fieldErrorMatcher"
+                  [aria-describedby]="describeField('source-text')"
+                  formControlName="text"
+                  rows="5"
+                  maxlength="12000"
+                ></textarea>
+              </mat-form-field>
               <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'source-text' }" />
-            </label>
+            </div>
           } @else {
             <p class="sub">{{ i18n.t('JPEG, PNG or WebP, up to 1 MiB.') }}</p>
-            <label>
+            <label class="file-picker">
               {{ i18n.t('Choose image') }}
               <input
                 class="field"
@@ -81,9 +85,11 @@
                 accept="image/jpeg,image/png,image/webp"
                 (change)="fileChanged($event)"
               />
-              <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'source-image' }" />
+              <ng-container
+                *ngTemplateOutlet="fieldError; context: { $implicit: 'source-image' }"
+              />
             </label>
-            <label>
+            <label class="file-picker">
               {{ i18n.t('Take photo') }}
               <input
                 class="field"
@@ -95,15 +101,17 @@
                 capture="environment"
                 (change)="fileChanged($event)"
               />
-              <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'source-camera' }" />
+              <ng-container
+                *ngTemplateOutlet="fieldError; context: { $implicit: 'source-camera' }"
+              />
             </label>
           }
-          <button class="btn primary" type="submit" [disabled]="busy()">
+          <button matButton="filled" type="submit" [disabled]="busy()">
             {{ i18n.t(busy() ? 'Processing…' : 'Preview and save') }}
           </button>
         </form>
-      </section>
-      <section class="panel">
+      </mat-card>
+      <mat-card appearance="outlined" class="panel">
         <h2>{{ i18n.t('Saved drafts') }}</h2>
         <p class="sub">{{ i18n.t('The latest 50 imports are shown.') }}</p>
         @if (!drafts().length && !loading()) {
@@ -112,19 +120,19 @@
         @for (d of drafts(); track d.id) {
           <div class="draft-row">
             <span>{{ i18n.t(d.sourceType) }} · {{ d.createdAt }} · {{ i18n.t(d.status) }}</span
-            ><button class="btn" type="button" [disabled]="busy()" (click)="open(d.id)">
+            ><button matButton="outlined" type="button" [disabled]="busy()" (click)="open(d.id)">
               {{ i18n.t('Review') }}
             </button>
           </div>
         }
-      </section>
+      </mat-card>
     </div>
     @if (current(); as d) {
-      <section class="panel review">
+      <mat-card appearance="outlined" class="panel review">
         <h2 id="review-heading" tabindex="-1">{{ i18n.t('Review draft') }}</h2>
         @if (d.status === 'confirmed') {
           <p>{{ i18n.t('This import has already been confirmed.') }}</p>
-          <a class="btn" routerLink="/transactions">{{ i18n.t('View transactions') }}</a>
+          <a matButton="outlined" routerLink="/transactions">{{ i18n.t('View transactions') }}</a>
         } @else {
           <p>
             {{ i18n.t('Settlement status') }}: <strong>{{ i18n.t(d.draft.status) }}</strong>
@@ -167,7 +175,9 @@
             @let mode = form.controls.confirmationMode.value;
             @if (d.draft.status !== 'declined' && (canAttach() || d.possibleDuplicates.length)) {
               <fieldset class="decision">
-                <legend>{{ i18n.t('How should this import be recorded?') }}</legend>
+                <legend id="import-decision-legend">
+                  {{ i18n.t('How should this import be recorded?') }}
+                </legend>
                 @if (d.possibleDuplicates.length) {
                   <div class="notice duplicate-evidence">
                     <strong>{{ i18n.t('Possible duplicates') }}</strong>
@@ -181,24 +191,31 @@
                     </ul>
                   </div>
                 }
-                @if (canAttach()) {
-                  <label class="check">
-                    <input type="radio" formControlName="confirmationMode" value="attach" />
-                    {{ i18n.t('Attach to an existing expense') }}
-                  </label>
-                }
-                <label class="check">
-                  <input
-                    validationField="import-decision-post"
-                    [validationIssue]="fieldIssue()"
-                    type="radio"
-                    formControlName="confirmationMode"
+                <mat-radio-group
+                  class="decision-options"
+                  formControlName="confirmationMode"
+                  aria-labelledby="import-decision-legend"
+                  [attr.aria-invalid]="describeField('decision-post') ? 'true' : null"
+                  (change)="fieldIssue.set(null)"
+                >
+                  @if (canAttach()) {
+                    <mat-radio-button value="attach">
+                      {{ i18n.t('Attach to an existing expense') }}
+                    </mat-radio-button>
+                  }
+                  <mat-radio-button
+                    #postChoice
+                    id="import-decision-post"
+                    [aria-describedby]="describeField('decision-post')"
                     value="post"
-                  />
-                  {{
-                    i18n.t(d.possibleDuplicates.length ? 'Keep separate' : 'Post a new transaction')
-                  }}
-                </label>
+                  >
+                    {{
+                      i18n.t(
+                        d.possibleDuplicates.length ? 'Keep separate' : 'Post a new transaction'
+                      )
+                    }}
+                  </mat-radio-button>
+                </mat-radio-group>
                 <ng-container
                   *ngTemplateOutlet="fieldError; context: { $implicit: 'decision-post' }"
                 />
@@ -206,29 +223,33 @@
                   <p class="sub">
                     {{ i18n.t('This adds receipt items without creating another debit.') }}
                   </p>
-                  <label>
-                    {{ i18n.t('Existing expense') }}
-                    <select
-                      validationField="import-existingExpenseId"
-                      [validationIssue]="fieldIssue()"
-                      class="field"
-                      formControlName="existingExpenseId"
-                      aria-required="true"
-                    >
-                      <option value="">{{ i18n.t('Choose expense') }}</option>
-                      @for (p of attachmentOptions(); track p.id) {
-                        <option [value]="p.id">
-                          {{ p.transactionDate }} · {{ p.merchant || p.id }} ·
-                          {{ money(p.amountMinor || null, p.currency || null) }}
-                        </option>
-                      }
-                    </select>
+                  <div class="entry-field">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>{{ i18n.t('Existing expense') }}</mat-label>
+                      <select
+                        id="import-existingExpenseId"
+                        [errorStateMatcher]="fieldErrorMatcher"
+                        [aria-describedby]="describeField('existingExpenseId')"
+                        matNativeControl
+                        formControlName="existingExpenseId"
+                        required
+                      >
+                        <option value="">{{ i18n.t('Choose expense') }}</option>
+                        @for (p of attachmentOptions(); track p.id) {
+                          <option [value]="p.id">
+                            {{ p.transactionDate }} · {{ p.merchant || p.id }} ·
+                            {{ money(p.amountMinor || null, p.currency || null) }}
+                          </option>
+                        }
+                      </select>
+                    </mat-form-field>
                     <ng-container
                       *ngTemplateOutlet="fieldError; context: { $implicit: 'existingExpenseId' }"
                     />
-                  </label>
+                  </div>
+
                   @if (expenseCursor()) {
-                    <button class="btn" type="button" (click)="moreExpenses()">
+                    <button matButton="outlined" type="button" (click)="moreExpenses()">
                       {{ i18n.t('Load more purchases') }}
                     </button>
                   }
@@ -236,273 +257,363 @@
               </fieldset>
             }
             @if (mode === 'post') {
-              <label
-                >{{ i18n.t('Type')
-                }}<select
-                  class="field"
-                  validationField="import-type"
-                  [validationIssue]="fieldIssue()"
-                  aria-required="true"
-                  formControlName="type"
-                >
-                  <option value="">{{ i18n.t('Choose type') }}</option>
-                  <option
-                    value="expense"
-                    [disabled]="d.draft.type === 'transfer' || d.draft.type === 'refund'"
+              <div class="entry-field">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>{{ i18n.t('Type') }}</mat-label>
+                  <select
+                    matNativeControl
+                    id="import-type"
+                    [errorStateMatcher]="fieldErrorMatcher"
+                    [aria-describedby]="describeField('type')"
+                    required
+                    formControlName="type"
                   >
-                    {{ i18n.t('expense') }}
-                  </option>
-                  <option
-                    value="income"
-                    [disabled]="d.draft.type === 'transfer' || d.draft.type === 'refund'"
-                  >
-                    {{ i18n.t('income') }}
-                  </option>
-                  <option
-                    value="transfer"
-                    [disabled]="
-                      (d.draft.type === 'transfer' || d.draft.type === 'refund') &&
-                      d.draft.type !== 'transfer'
-                    "
-                  >
-                    {{ i18n.t('transfer') }}
-                  </option>
-                  <option
-                    value="refund"
-                    [disabled]="
-                      (d.draft.type === 'transfer' || d.draft.type === 'refund') &&
-                      d.draft.type !== 'refund'
-                    "
-                  >
-                    {{ i18n.t('refund') }}
-                  </option></select
-                ><ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'type' }"
-              /></label>
-              <label
-                >{{ i18n.t('Date')
-                }}<input
-                  class="field"
-                  type="date"
-                  validationField="import-date"
-                  [validationIssue]="fieldIssue()"
-                  aria-required="true"
-                  formControlName="date" /><ng-container
-                  *ngTemplateOutlet="fieldError; context: { $implicit: 'date' }"
-              /></label>
-              @if (form.controls.type.value === 'transfer') {
-                <label
-                  >{{ i18n.t('From account')
-                  }}<select
-                    class="field"
-                    validationField="import-fromAccountId"
-                    [validationIssue]="fieldIssue()"
-                    aria-required="true"
-                    formControlName="fromAccountId"
-                    (change)="resetMatchingDestination()"
-                  >
-                    <option value="">{{ i18n.t('Choose account') }}</option>
-                    @for (a of active(); track a.id) {
-                      <option [value]="a.id">{{ a.name }} · {{ a.currency }}</option>
-                    }</select
-                  ><ng-container
-                    *ngTemplateOutlet="fieldError; context: { $implicit: 'fromAccountId' }"
-                /></label>
-                <label
-                  >{{ i18n.t('To account')
-                  }}<select
-                    class="field"
-                    validationField="import-toAccountId"
-                    [validationIssue]="fieldIssue()"
-                    aria-required="true"
-                    formControlName="toAccountId"
-                  >
-                    <option value="">{{ i18n.t('Choose account') }}</option>
-                    @for (a of active(); track a.id) {
-                      <option
-                        [value]="a.id"
-                        [disabled]="a.id === form.controls.fromAccountId.value"
-                      >
-                        {{ a.name }} · {{ a.currency }}
-                      </option>
-                    }</select
-                  ><ng-container
-                    *ngTemplateOutlet="fieldError; context: { $implicit: 'toAccountId' }"
-                /></label>
-                <label
-                  >{{ i18n.t('Debit amount')
-                  }}<input
-                    class="field"
-                    inputmode="decimal"
-                    validationField="import-debitAmount"
-                    [validationIssue]="fieldIssue()"
-                    aria-required="true"
-                    formControlName="debitAmount" /><ng-container
-                    *ngTemplateOutlet="fieldError; context: { $implicit: 'debitAmount' }" /></label
-                ><label
-                  >{{ i18n.t('Credit amount')
-                  }}<input
-                    class="field"
-                    inputmode="decimal"
-                    validationField="import-creditAmount"
-                    [validationIssue]="fieldIssue()"
-                    aria-required="true"
-                    formControlName="creditAmount" /><ng-container
-                    *ngTemplateOutlet="fieldError; context: { $implicit: 'creditAmount' }"
-                /></label>
-                <label
-                  >{{ i18n.t('Fee amount (optional)')
-                  }}<input
-                    class="field"
-                    inputmode="decimal"
-                    validationField="import-fee"
-                    [validationIssue]="fieldIssue()"
-                    formControlName="fee" /><ng-container
-                    *ngTemplateOutlet="fieldError; context: { $implicit: 'fee' }"
-                /></label>
-                @if (form.controls.fee.value) {
-                  <label
-                    >{{ i18n.t('Fee category')
-                    }}<select
-                      class="field"
-                      validationField="import-feeCategoryId"
-                      [validationIssue]="fieldIssue()"
-                      aria-required="true"
-                      formControlName="feeCategoryId"
+                    <option value="">{{ i18n.t('Choose type') }}</option>
+                    <option
+                      value="expense"
+                      [disabled]="d.draft.type === 'transfer' || d.draft.type === 'refund'"
                     >
-                      <option value="">{{ i18n.t('Choose category') }}</option>
-                      @for (c of eligible('expense'); track c.id) {
-                        <option [value]="c.id">{{ c.name }}</option>
-                      }</select
-                    ><ng-container
+                      {{ i18n.t('expense') }}
+                    </option>
+                    <option
+                      value="income"
+                      [disabled]="d.draft.type === 'transfer' || d.draft.type === 'refund'"
+                    >
+                      {{ i18n.t('income') }}
+                    </option>
+                    <option
+                      value="transfer"
+                      [disabled]="
+                        (d.draft.type === 'transfer' || d.draft.type === 'refund') &&
+                        d.draft.type !== 'transfer'
+                      "
+                    >
+                      {{ i18n.t('transfer') }}
+                    </option>
+                    <option
+                      value="refund"
+                      [disabled]="
+                        (d.draft.type === 'transfer' || d.draft.type === 'refund') &&
+                        d.draft.type !== 'refund'
+                      "
+                    >
+                      {{ i18n.t('refund') }}
+                    </option>
+                  </select>
+                </mat-form-field>
+                <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'type' }" />
+              </div>
+
+              <div class="entry-field">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
+                  <mat-label>{{ i18n.t('Date') }}</mat-label>
+                  <input
+                    matInput
+                    type="date"
+                    id="import-date"
+                    [errorStateMatcher]="fieldErrorMatcher"
+                    [aria-describedby]="describeField('date')"
+                    required
+                    formControlName="date"
+                  />
+                </mat-form-field>
+                <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'date' }" />
+              </div>
+
+              @if (form.controls.type.value === 'transfer') {
+                <div class="entry-field">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ i18n.t('From account') }}</mat-label>
+                    <select
+                      matNativeControl
+                      id="import-fromAccountId"
+                      [errorStateMatcher]="fieldErrorMatcher"
+                      [aria-describedby]="describeField('fromAccountId')"
+                      required
+                      formControlName="fromAccountId"
+                      (change)="resetMatchingDestination()"
+                    >
+                      <option value="">{{ i18n.t('Choose account') }}</option>
+                      @for (a of active(); track a.id) {
+                        <option [value]="a.id">{{ a.name }} · {{ a.currency }}</option>
+                      }
+                    </select>
+                  </mat-form-field>
+                  <ng-container
+                    *ngTemplateOutlet="fieldError; context: { $implicit: 'fromAccountId' }"
+                  />
+                </div>
+
+                <div class="entry-field">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ i18n.t('To account') }}</mat-label>
+                    <select
+                      matNativeControl
+                      id="import-toAccountId"
+                      [errorStateMatcher]="fieldErrorMatcher"
+                      [aria-describedby]="describeField('toAccountId')"
+                      required
+                      formControlName="toAccountId"
+                    >
+                      <option value="">{{ i18n.t('Choose account') }}</option>
+                      @for (a of active(); track a.id) {
+                        <option
+                          [value]="a.id"
+                          [disabled]="a.id === form.controls.fromAccountId.value"
+                        >
+                          {{ a.name }} · {{ a.currency }}
+                        </option>
+                      }
+                    </select>
+                  </mat-form-field>
+                  <ng-container
+                    *ngTemplateOutlet="fieldError; context: { $implicit: 'toAccountId' }"
+                  />
+                </div>
+
+                <div class="entry-field">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ i18n.t('Debit amount') }}</mat-label>
+                    <input
+                      matInput
+                      inputmode="decimal"
+                      id="import-debitAmount"
+                      [errorStateMatcher]="fieldErrorMatcher"
+                      [aria-describedby]="describeField('debitAmount')"
+                      required
+                      formControlName="debitAmount"
+                    />
+                  </mat-form-field>
+                  <ng-container
+                    *ngTemplateOutlet="fieldError; context: { $implicit: 'debitAmount' }"
+                  />
+                </div>
+                <div class="entry-field">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ i18n.t('Credit amount') }}</mat-label>
+                    <input
+                      matInput
+                      inputmode="decimal"
+                      id="import-creditAmount"
+                      [errorStateMatcher]="fieldErrorMatcher"
+                      [aria-describedby]="describeField('creditAmount')"
+                      required
+                      formControlName="creditAmount"
+                    />
+                  </mat-form-field>
+                  <ng-container
+                    *ngTemplateOutlet="fieldError; context: { $implicit: 'creditAmount' }"
+                  />
+                </div>
+
+                <div class="entry-field">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ i18n.t('Fee amount (optional)') }}</mat-label>
+                    <input
+                      matInput
+                      inputmode="decimal"
+                      id="import-fee"
+                      [errorStateMatcher]="fieldErrorMatcher"
+                      [aria-describedby]="describeField('fee')"
+                      formControlName="fee"
+                    />
+                  </mat-form-field>
+                  <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'fee' }" />
+                </div>
+
+                @if (form.controls.fee.value) {
+                  <div class="entry-field">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>{{ i18n.t('Fee category') }}</mat-label>
+                      <select
+                        matNativeControl
+                        id="import-feeCategoryId"
+                        [errorStateMatcher]="fieldErrorMatcher"
+                        [aria-describedby]="describeField('feeCategoryId')"
+                        required
+                        formControlName="feeCategoryId"
+                      >
+                        <option value="">{{ i18n.t('Choose category') }}</option>
+                        @for (c of eligible('expense'); track c.id) {
+                          <option [value]="c.id">{{ c.name }}</option>
+                        }
+                      </select>
+                    </mat-form-field>
+                    <ng-container
                       *ngTemplateOutlet="fieldError; context: { $implicit: 'feeCategoryId' }"
-                  /></label>
+                    />
+                  </div>
+
                   @if (account(form.controls.fromAccountId.value)?.currency !== 'RSD') {
-                    <label
-                      >{{ i18n.t('Fee exchange rate')
-                      }}<input
-                        class="field"
-                        validationField="import-feeRate"
-                        [validationIssue]="fieldIssue()"
-                        aria-required="true"
-                        formControlName="feeRate"
-                        inputmode="decimal" /><ng-container
-                        *ngTemplateOutlet="fieldError; context: { $implicit: 'feeRate' }" /></label
-                    ><label
-                      >{{ i18n.t('Rate source')
-                      }}<input
-                        class="field"
-                        validationField="import-feeRateSource"
-                        [validationIssue]="fieldIssue()"
-                        aria-required="true"
-                        formControlName="feeRateSource" /><ng-container
+                    <div class="entry-field">
+                      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                        <mat-label>{{ i18n.t('Fee exchange rate') }}</mat-label>
+                        <input
+                          matInput
+                          id="import-feeRate"
+                          [errorStateMatcher]="fieldErrorMatcher"
+                          [aria-describedby]="describeField('feeRate')"
+                          required
+                          formControlName="feeRate"
+                          inputmode="decimal"
+                        />
+                      </mat-form-field>
+                      <ng-container
+                        *ngTemplateOutlet="fieldError; context: { $implicit: 'feeRate' }"
+                      />
+                    </div>
+                    <div class="entry-field">
+                      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                        <mat-label>{{ i18n.t('Rate source') }}</mat-label>
+                        <input
+                          matInput
+                          id="import-feeRateSource"
+                          [errorStateMatcher]="fieldErrorMatcher"
+                          [aria-describedby]="describeField('feeRateSource')"
+                          required
+                          formControlName="feeRateSource"
+                        />
+                      </mat-form-field>
+                      <ng-container
                         *ngTemplateOutlet="fieldError; context: { $implicit: 'feeRateSource' }"
-                    /></label>
+                      />
+                    </div>
                   }
                 }
               } @else {
                 @if (form.controls.type.value === 'refund') {
-                  <label
-                    >{{ i18n.t('Purchase')
-                    }}<select
-                      class="field"
-                      validationField="import-purchaseTransactionId"
-                      [validationIssue]="fieldIssue()"
-                      aria-required="true"
-                      formControlName="purchaseTransactionId"
-                    >
-                      <option value="">{{ i18n.t('Choose purchase') }}</option>
-                      @for (p of expenses(); track p.id) {
-                        <option [value]="p.id">
-                          {{ p.transactionDate }} · {{ p.merchant || p.id }} ·
-                          {{ money(p.amountMinor || null, p.currency || null) }}
-                        </option>
-                      }</select
-                    ><ng-container
+                  <div class="entry-field">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>{{ i18n.t('Purchase') }}</mat-label>
+                      <select
+                        matNativeControl
+                        id="import-purchaseTransactionId"
+                        [errorStateMatcher]="fieldErrorMatcher"
+                        [aria-describedby]="describeField('purchaseTransactionId')"
+                        required
+                        formControlName="purchaseTransactionId"
+                      >
+                        <option value="">{{ i18n.t('Choose purchase') }}</option>
+                        @for (p of expenses(); track p.id) {
+                          <option [value]="p.id">
+                            {{ p.transactionDate }} · {{ p.merchant || p.id }} ·
+                            {{ money(p.amountMinor || null, p.currency || null) }}
+                          </option>
+                        }
+                      </select>
+                    </mat-form-field>
+                    <ng-container
                       *ngTemplateOutlet="
                         fieldError;
                         context: { $implicit: 'purchaseTransactionId' }
                       "
-                  /></label>
+                    />
+                  </div>
+
                   @if (expenseCursor()) {
-                    <button class="btn" type="button" (click)="moreExpenses()">
+                    <button matButton="outlined" type="button" (click)="moreExpenses()">
                       {{ i18n.t('Load more purchases') }}
                     </button>
                   }
                 }
-                <label
-                  >{{ i18n.t('Account')
-                  }}<select
-                    class="field"
-                    validationField="import-accountId"
-                    [validationIssue]="fieldIssue()"
-                    aria-required="true"
-                    formControlName="accountId"
-                  >
-                    <option value="">{{ i18n.t('Choose account') }}</option>
-                    @for (a of active(); track a.id) {
-                      <option [value]="a.id">{{ a.name }} · {{ a.currency }}</option>
-                    }</select
-                  ><ng-container
-                    *ngTemplateOutlet="fieldError; context: { $implicit: 'accountId' }"
-                /></label>
-                <label
-                  >{{ i18n.t('Amount')
-                  }}<input
-                    class="field"
-                    validationField="import-amount"
-                    [validationIssue]="fieldIssue()"
-                    aria-required="true"
-                    formControlName="amount"
-                    inputmode="decimal" /><ng-container
-                    *ngTemplateOutlet="fieldError; context: { $implicit: 'amount' }"
-                /></label>
-                @if (form.controls.type.value !== 'refund') {
-                  <label
-                    >{{ i18n.t('Category')
-                    }}<select
-                      class="field"
-                      validationField="import-categoryId"
-                      [validationIssue]="fieldIssue()"
-                      aria-required="true"
-                      formControlName="categoryId"
+                <div class="entry-field">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ i18n.t('Account') }}</mat-label>
+                    <select
+                      matNativeControl
+                      id="import-accountId"
+                      [errorStateMatcher]="fieldErrorMatcher"
+                      [aria-describedby]="describeField('accountId')"
+                      required
+                      formControlName="accountId"
                     >
-                      <option value="">{{ i18n.t('Choose category') }}</option>
-                      @for (c of eligible(form.controls.type.value); track c.id) {
-                        <option [value]="c.id">{{ c.name }}</option>
-                      }</select
-                    ><ng-container
+                      <option value="">{{ i18n.t('Choose account') }}</option>
+                      @for (a of active(); track a.id) {
+                        <option [value]="a.id">{{ a.name }} · {{ a.currency }}</option>
+                      }
+                    </select>
+                  </mat-form-field>
+                  <ng-container
+                    *ngTemplateOutlet="fieldError; context: { $implicit: 'accountId' }"
+                  />
+                </div>
+
+                <div class="entry-field">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ i18n.t('Amount') }}</mat-label>
+                    <input
+                      matInput
+                      id="import-amount"
+                      [errorStateMatcher]="fieldErrorMatcher"
+                      [aria-describedby]="describeField('amount')"
+                      required
+                      formControlName="amount"
+                      inputmode="decimal"
+                    />
+                  </mat-form-field>
+                  <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'amount' }" />
+                </div>
+
+                @if (form.controls.type.value !== 'refund') {
+                  <div class="entry-field">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>{{ i18n.t('Category') }}</mat-label>
+                      <select
+                        matNativeControl
+                        id="import-categoryId"
+                        [errorStateMatcher]="fieldErrorMatcher"
+                        [aria-describedby]="describeField('categoryId')"
+                        required
+                        formControlName="categoryId"
+                      >
+                        <option value="">{{ i18n.t('Choose category') }}</option>
+                        @for (c of eligible(form.controls.type.value); track c.id) {
+                          <option [value]="c.id">{{ c.name }}</option>
+                        }
+                      </select>
+                    </mat-form-field>
+                    <ng-container
                       *ngTemplateOutlet="fieldError; context: { $implicit: 'categoryId' }"
-                  /></label>
+                    />
+                  </div>
+
                   @if (
                     account(form.controls.accountId.value) &&
                     account(form.controls.accountId.value)?.currency !== 'RSD'
                   ) {
-                    <label
-                      >{{ i18n.t('Exchange rate')
-                      }}<input
-                        class="field"
-                        inputmode="decimal"
-                        validationField="import-exchangeRate"
-                        [validationIssue]="fieldIssue()"
-                        aria-required="true"
-                        formControlName="exchangeRate" /><ng-container
-                        *ngTemplateOutlet="
-                          fieldError;
-                          context: { $implicit: 'exchangeRate' }
-                        " /></label
-                    ><label
-                      >{{ i18n.t('Rate source')
-                      }}<input
-                        class="field"
-                        validationField="import-exchangeRateSource"
-                        [validationIssue]="fieldIssue()"
-                        aria-required="true"
-                        formControlName="exchangeRateSource" /><ng-container
-                        *ngTemplateOutlet="
-                          fieldError;
-                          context: { $implicit: 'exchangeRateSource' }
-                        "
-                    /></label>
+                    <div class="entry-field">
+                      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                        <mat-label>{{ i18n.t('Exchange rate') }}</mat-label>
+                        <input
+                          matInput
+                          inputmode="decimal"
+                          id="import-exchangeRate"
+                          [errorStateMatcher]="fieldErrorMatcher"
+                          [aria-describedby]="describeField('exchangeRate')"
+                          required
+                          formControlName="exchangeRate"
+                        />
+                      </mat-form-field>
+                      <ng-container
+                        *ngTemplateOutlet="fieldError; context: { $implicit: 'exchangeRate' }"
+                      />
+                    </div>
+                    <div class="entry-field">
+                      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                        <mat-label>{{ i18n.t('Rate source') }}</mat-label>
+                        <input
+                          matInput
+                          id="import-exchangeRateSource"
+                          [errorStateMatcher]="fieldErrorMatcher"
+                          [aria-describedby]="describeField('exchangeRateSource')"
+                          required
+                          formControlName="exchangeRateSource"
+                        />
+                      </mat-form-field>
+                      <ng-container
+                        *ngTemplateOutlet="fieldError; context: { $implicit: 'exchangeRateSource' }"
+                      />
+                    </div>
                   }
                 }
               }
@@ -516,92 +627,115 @@
                   i18n.t('Add account and return to draft')
                 }}</a>
               }
-              <label
-                >{{ i18n.t('Merchant') }}<input class="field" formControlName="merchant" /></label
-              ><label
-                >{{ i18n.t('Note') }}<textarea class="field" formControlName="note"></textarea>
-              </label>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ i18n.t('Merchant') }}</mat-label>
+                <input matInput formControlName="merchant" />
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ i18n.t('Note') }}</mat-label>
+                <textarea matInput formControlName="note"></textarea>
+              </mat-form-field>
             }
             @if (mode) {
               <h3>{{ i18n.t('Receipt items') }}</h3>
               @for (item of items.controls; track item; let i = $index) {
-                <fieldset [formGroup]="item">
+                <fieldset class="receipt-item" [formGroup]="item">
                   <legend>{{ i18n.t('Item') }} {{ i + 1 }}</legend>
-                  <label
-                    >{{ i18n.t('Name')
-                    }}<input
-                      class="field"
-                      [validationField]="'import-item-name-' + i"
-                      [validationIssue]="fieldIssue()"
-                      formControlName="name"
-                      maxlength="200" /><ng-container
-                      *ngTemplateOutlet="
-                        fieldError;
-                        context: { $implicit: 'item-name-' + i }
-                      " /></label
-                  ><label
-                    >{{ i18n.t('Quantity')
-                    }}<input
-                      class="field"
-                      [validationField]="'import-item-quantity-' + i"
-                      [validationIssue]="fieldIssue()"
-                      formControlName="quantity"
-                      inputmode="decimal" /><ng-container
-                      *ngTemplateOutlet="
-                        fieldError;
-                        context: { $implicit: 'item-quantity-' + i }
-                      " /></label
-                  ><label
-                    >{{ i18n.t('Unit price')
-                    }}<input
-                      class="field"
-                      [validationField]="'import-item-unitPrice-' + i"
-                      [validationIssue]="fieldIssue()"
-                      formControlName="unitPrice"
-                      inputmode="decimal" /><ng-container
-                      *ngTemplateOutlet="
-                        fieldError;
-                        context: { $implicit: 'item-unitPrice-' + i }
-                      " /></label
-                  ><label
-                    >{{ i18n.t('Line total')
-                    }}<input
-                      class="field"
-                      [validationField]="'import-item-amount-' + i"
-                      [validationIssue]="fieldIssue()"
-                      formControlName="amount"
-                      inputmode="decimal" /><ng-container
-                      *ngTemplateOutlet="
-                        fieldError;
-                        context: { $implicit: 'item-amount-' + i }
-                      " /></label
-                  ><button class="btn" type="button" (click)="removeItem(i); fieldIssue.set(null)">
+                  <div class="entry-field receipt-item-name">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>{{ i18n.t('Name') }}</mat-label>
+                      <input
+                        matInput
+                        [id]="'import-item-name-' + i"
+                        [errorStateMatcher]="fieldErrorMatcher"
+                        [aria-describedby]="describeField('item-name-' + i)"
+                        formControlName="name"
+                        maxlength="200"
+                      />
+                    </mat-form-field>
+                    <ng-container
+                      *ngTemplateOutlet="fieldError; context: { $implicit: 'item-name-' + i }"
+                    />
+                  </div>
+                  <div class="entry-field">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>{{ i18n.t('Quantity') }}</mat-label>
+                      <input
+                        matInput
+                        [id]="'import-item-quantity-' + i"
+                        [errorStateMatcher]="fieldErrorMatcher"
+                        [aria-describedby]="describeField('item-quantity-' + i)"
+                        formControlName="quantity"
+                        inputmode="decimal"
+                      />
+                    </mat-form-field>
+                    <ng-container
+                      *ngTemplateOutlet="fieldError; context: { $implicit: 'item-quantity-' + i }"
+                    />
+                  </div>
+                  <div class="entry-field">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>{{ i18n.t('Unit price') }}</mat-label>
+                      <input
+                        matInput
+                        [id]="'import-item-unitPrice-' + i"
+                        [errorStateMatcher]="fieldErrorMatcher"
+                        [aria-describedby]="describeField('item-unitPrice-' + i)"
+                        formControlName="unitPrice"
+                        inputmode="decimal"
+                      />
+                    </mat-form-field>
+                    <ng-container
+                      *ngTemplateOutlet="fieldError; context: { $implicit: 'item-unitPrice-' + i }"
+                    />
+                  </div>
+                  <div class="entry-field">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>{{ i18n.t('Line total') }}</mat-label>
+                      <input
+                        matInput
+                        [id]="'import-item-amount-' + i"
+                        [errorStateMatcher]="fieldErrorMatcher"
+                        [aria-describedby]="describeField('item-amount-' + i)"
+                        formControlName="amount"
+                        inputmode="decimal"
+                      />
+                    </mat-form-field>
+                    <ng-container
+                      *ngTemplateOutlet="fieldError; context: { $implicit: 'item-amount-' + i }"
+                    />
+                  </div>
+                  <button
+                    matButton="outlined"
+                    type="button"
+                    (click)="removeItem(i); fieldIssue.set(null)"
+                  >
                     {{ i18n.t('Remove item') }}
                   </button>
                 </fieldset>
               }
-              <button class="btn" type="button" (click)="addItem()">
+              <button matButton="outlined" type="button" (click)="addItem()">
                 {{ i18n.t('Add item') }}
               </button>
             }
             @if (
               mode === 'post' && (d.draft.status === 'pending' || d.draft.status === 'unknown')
             ) {
-              <label class="check">
-                <input
-                  type="checkbox"
-                  formControlName="settlementConfirmed"
-                  validationField="import-settlementConfirmed"
-                  [validationIssue]="fieldIssue()"
-                />
+              <mat-checkbox
+                #settlementChoice
+                id="import-settlementConfirmed"
+                formControlName="settlementConfirmed"
+                [aria-describedby]="describeField('settlementConfirmed')"
+                (change)="fieldIssue.set(null)"
+              >
                 {{ i18n.t('I confirm this transaction has settled.') }}
-              </label>
+              </mat-checkbox>
               <ng-container
                 *ngTemplateOutlet="fieldError; context: { $implicit: 'settlementConfirmed' }"
               />
             }
             <button
-              class="btn primary"
+              matButton="filled"
               type="submit"
               [disabled]="busy() || d.draft.status === 'declined'"
             >
@@ -619,7 +753,7 @@
             </button>
           </form>
         }
-      </section>
+      </mat-card>
     }
   </div>
 }

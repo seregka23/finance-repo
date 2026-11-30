@@ -1943,9 +1943,9 @@ async function run() {
     },
   );
   await check(
-    "mobile import correction, photo retry and receipt attachment with saved drafts",
+    "mobile import correction, photo retry and saved receipt attachment",
     async () => {
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize({ width: 320, height: 740 });
       const householdId = await page
         .getByLabel("Household", { exact: true })
         .inputValue();
@@ -2012,7 +2012,7 @@ async function run() {
       await page
         .getByRole("heading", { name: "Review draft", exact: true })
         .waitFor();
-      const review = page.locator("section.review");
+      const review = page.locator(".review");
       await review.getByText("Some essential details are missing").waitFor();
       await review
         .locator('select[formcontrolname="accountId"]')
@@ -2020,12 +2020,12 @@ async function run() {
       await review
         .locator('select[formcontrolname="categoryId"]')
         .selectOption(category.id);
-      const keepSeparate = review.locator(
-        'input[formcontrolname="confirmationMode"][value="post"]',
-      );
+      const keepSeparate = review.getByRole("radio", {
+        name: /^(Keep separate|Post a new transaction)$/,
+      });
       const possibleDuplicate = await keepSeparate.isVisible();
       if (possibleDuplicate) await keepSeparate.check();
-      await axe(page, "390px import review");
+      await axe(page, "320px import review");
       assert.ok(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -2054,18 +2054,15 @@ async function run() {
         200,
       );
       assert.equal(afterPost.balanceMinor, "37500");
+      await review
+        .getByText("This import has already been confirmed.", { exact: true })
+        .waitFor();
 
-      await page.goto(`${base}/transactions/import`);
-      await page.locator("#household-selector").selectOption(householdId);
       await page
         .locator('select[formcontrolname="sourceType"]')
         .selectOption("receipt");
-      assert.equal(
-        await page
-          .locator('input[type="file"][capture]')
-          .getAttribute("capture"),
-        "environment",
-      );
+      const cameraInput = page.locator('input[type="file"][capture]');
+      assert.equal(await cameraInput.getAttribute("capture"), "environment");
       const fileInput = page.locator('input[type="file"]:not([capture])');
       const receiptFile = {
         name: "receipt.webp",
@@ -2075,7 +2072,7 @@ async function run() {
           "base64",
         ),
       };
-      await fileInput.setInputFiles(receiptFile);
+      await cameraInput.setInputFiles(receiptFile);
       const previewEndpoint = `${base}/api/v1${path}/imports/preview`;
       await page.route(
         previewEndpoint,
@@ -2086,7 +2083,11 @@ async function run() {
           }),
         { times: 1 },
       );
+      const unreadable = page.waitForResponse(
+        (response) => response.url() === previewEndpoint,
+      );
       await preview.click();
+      assert.equal((await unreadable).status(), 422);
       await page
         .getByRole("alert")
         .filter({ hasText: "The source could not be read" })
@@ -2111,12 +2112,76 @@ async function run() {
       await page
         .getByRole("heading", { name: "Review draft", exact: true })
         .waitFor();
+      await review.getByText("Possible duplicates", { exact: true }).waitFor();
+      await page.reload();
+      await page.locator("#household-selector").selectOption(householdId);
+      const reopened = page.waitForResponse((response) =>
+        response.url().endsWith(`${path}/imports/${receipt.id}`),
+      );
+      await page
+        .locator(".draft-row")
+        .filter({ hasText: receipt.createdAt })
+        .getByRole("button", { name: "Review", exact: true })
+        .click();
+      assert.equal((await reopened).status(), 200);
+      await review.getByText("Possible duplicates", { exact: true }).waitFor();
       await review
         .getByRole("radio", { name: "Attach to an existing expense" })
         .check();
       await review
         .locator('select[formcontrolname="existingExpenseId"]')
         .selectOption(transactionId);
+      const firstLine = review.getByRole("group", { name: "Item 1", exact: true });
+      const firstName = firstLine.getByRole("textbox", { name: "Name", exact: true });
+      assert.equal(await firstName.inputValue(), "Synthetic receipt item");
+      const editedLines = [
+        {
+          name: "Edited receipt item",
+          quantity: "1.25",
+          unitPriceMinor: "9600",
+          amountMinor: "12000",
+        },
+        {
+          name: "Additional receipt item",
+          quantity: "1",
+          unitPriceMinor: "500",
+          amountMinor: "500",
+        },
+      ];
+      await firstName.fill(editedLines[0].name);
+      await firstLine
+        .getByRole("textbox", { name: "Quantity", exact: true })
+        .fill("1.25");
+      await firstLine
+        .getByRole("textbox", { name: "Unit price", exact: true })
+        .fill("96.00");
+      await firstLine
+        .getByRole("textbox", { name: "Line total", exact: true })
+        .fill("120.00");
+      await review.getByRole("button", { name: "Add item", exact: true }).click();
+      const secondLine = review.getByRole("group", { name: "Item 2", exact: true });
+      await secondLine
+        .getByRole("textbox", { name: "Name", exact: true })
+        .fill(editedLines[1].name);
+      await secondLine
+        .getByRole("textbox", { name: "Quantity", exact: true })
+        .fill("1");
+      await secondLine
+        .getByRole("textbox", { name: "Unit price", exact: true })
+        .fill("5.00");
+      await secondLine
+        .getByRole("textbox", { name: "Line total", exact: true })
+        .fill("5.00");
+      await axe(page, "320px receipt attachment and line editor");
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      await screenshot(page, "import-receipt-320");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await screenshot(page, "import-receipt-desktop");
+      await page.setViewportSize({ width: 320, height: 740 });
       const attached = page.waitForResponse(
         (response) =>
           response.url().includes(`${path}/imports/`) &&
@@ -2125,11 +2190,19 @@ async function run() {
       await page
         .getByRole("button", { name: "Attach receipt", exact: true })
         .click();
-      assert.equal((await attached).status(), 200);
-      assert.equal(
-        (await (await attached).json()).transactionId,
-        transactionId,
-      );
+      const attachment = await attached;
+      assert.equal(attachment.status(), 200);
+      assert.deepEqual(attachment.request().postDataJSON().items, editedLines);
+      assert.equal((await attachment.json()).transactionId, transactionId);
+      const attachedLines = await page.request.post(`${base}/_verification/sql`, {
+        data: {
+          sql: `SELECT name, quantity, CAST(unit_price_minor AS TEXT) AS unitPriceMinor,
+                  CAST(line_total_minor AS TEXT) AS amountMinor FROM receipt_items
+                WHERE transaction_id = '${transactionId.replaceAll("'", "''")}' ORDER BY name DESC`,
+        },
+      });
+      assert.equal(attachedLines.status(), 200);
+      assert.deepEqual((await attachedLines.json()).results, editedLines);
       const afterAttach = await api(
         `${path}/accounts/${account.id}`,
         "GET",
