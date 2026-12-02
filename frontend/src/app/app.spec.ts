@@ -1,8 +1,12 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { App } from './app';
 import { Api, ApiError } from './core/api';
+
+@Component({ template: '<h1>Protected test page</h1>' })
+class ProtectedTestPage {}
 
 beforeEach(() => localStorage.setItem('family-finance-language', 'en'));
 afterEach(() => localStorage.removeItem('family-finance-language'));
@@ -58,6 +62,7 @@ describe('household session', () => {
       expect(fixture.nativeElement.textContent).toContain('Create account');
     });
     const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('[role="alert"]')).toBeNull();
     const button = Array.from(element.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === 'Create account',
     )!;
@@ -88,6 +93,86 @@ describe('household session', () => {
     );
     expect(TestBed.inject(Api).session()?.user.email).toBe('a@example.com');
   });
+  it('explains a session expiry once and restores the same route after signing in again', async () => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    const expiredMessage = 'Your session has ended. Please sign in again.';
+    const unsigned = () => json({ error: { code: 'UNAUTHENTICATED' } }, 401);
+    let signedIn = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+      const path = String(url);
+      if (path.endsWith('/auth/config')) return json({ configured: true });
+      if (path.endsWith('/session')) {
+        return signedIn
+          ? json({ user: { email: 'a@example.com' }, households: [{ id: 'household' }] })
+          : unsigned();
+      }
+      if (path.endsWith('/auth/login')) {
+        if (JSON.parse(String(options?.body)).password !== 'valid-password') {
+          return json({ error: { code: 'INVALID_CREDENTIALS' } }, 401);
+        }
+        signedIn = true;
+        return json({ user: { email: 'a@example.com' } });
+      }
+      if (path.endsWith('/auth/logout')) {
+        signedIn = false;
+        return new Response(null, { status: 204 });
+      }
+      return unsigned();
+    });
+    TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter([{ path: 'accounts', component: ProtectedTestPage }])],
+    });
+    const fixture = TestBed.createComponent(App);
+    const element = fixture.nativeElement as HTMLElement;
+    const router = TestBed.inject(Router);
+    const api = TestBed.inject(Api);
+    await router.navigateByUrl('/accounts?create=1');
+    await fixture.whenStable();
+    expect(element.textContent).toContain('Protected test page');
+    expect(element.textContent).not.toContain(expiredMessage);
+
+    signedIn = false;
+    const handleProtectedRequest = (path: string) =>
+      api.request(path).catch((error: unknown) => api.handleError(error));
+    await Promise.all([
+      handleProtectedRequest('/households/household/accounts'),
+      handleProtectedRequest('/households/household/members'),
+    ]);
+    await fixture.whenStable();
+    const alerts = () =>
+      Array.from(element.querySelectorAll('[role="alert"]'), (alert) => alert.textContent?.trim());
+    expect(router.url).toBe('/accounts?create=1');
+    expect(element.textContent).not.toContain('Protected test page');
+    expect(alerts()).toEqual([expiredMessage]);
+
+    const button = (text: string) =>
+      Array.from(element.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === text,
+      )!;
+    button('Sign in').click();
+    await fixture.whenStable();
+    const submit = async (password: string) => {
+      element.querySelector<HTMLInputElement>('#auth-email')!.value = 'a@example.com';
+      element.querySelector<HTMLInputElement>('#auth-password')!.value = password;
+      element
+        .querySelector('app-auth-panel form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await fixture.whenStable();
+    };
+    await submit('wrong-password');
+    expect(alerts()).toEqual([expiredMessage, 'Invalid email or password.']);
+
+    await submit('valid-password');
+    expect(router.url).toBe('/accounts?create=1');
+    expect(element.textContent).toContain('Protected test page');
+    expect(alerts()).toEqual([]);
+
+    button('Sign out').click();
+    await fixture.whenStable();
+    expect(element.querySelector('app-auth-panel')).not.toBeNull();
+    expect(alerts()).toEqual([]);
+  });
   it('preserves a selected household only while it remains in the session', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch');
     fetchMock.mockResolvedValueOnce(
@@ -108,6 +193,25 @@ describe('household session', () => {
     expect(api.selectedId()).toBe('two');
     await api.refreshSession();
     expect(api.selectedId()).toBe('one');
+  });
+  it('carries the expiry notice when a missing household refresh returns 401', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ user: { email: 'a@example.com' }, households: [{ id: 'old' }] }),
+      ),
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 'UNAUTHENTICATED' } }), { status: 401 }),
+    );
+    const api = TestBed.inject(Api);
+    await api.refreshSession();
+    const message = await api.handleError(new ApiError('HOUSEHOLD_NOT_FOUND', 'Missing', 404));
+
+    expect(api.sessionNotice()).toBe('Your session has ended. Please sign in again.');
+    expect(message).toBe(api.sessionNotice());
+    expect(api.session()).toBeNull();
+    expect(api.selectedId()).toBeNull();
   });
   it('turns structured API failures into actionable errors', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
