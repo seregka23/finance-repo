@@ -380,7 +380,8 @@ async function verify() {
           "0008_transfers.sql",
           "0009_refunds.sql",
           "0010_reserves.sql",
-        "0011_import_review.sql",
+          "0011_import_review.sql",
+          "0012_report_cache_revisions.sql",
         ],
       );
       assert.deepEqual(
