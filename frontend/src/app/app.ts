@@ -90,6 +90,9 @@ export class App {
     sessionStorage.setItem('family-invite', invitation);
     this.invite.set(invitation);
   }
+  protected reloadPage(): void {
+    location.reload();
+  }
   protected async load(): Promise<void> {
     this.loading.set(true);
     this.error.set('');
