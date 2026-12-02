@@ -228,6 +228,7 @@ export const sr: Record<Message, string> = {
   'Add an account to start planning reserves.':
     'Dodajte račun da biste počeli da planirate rezerve.',
   'No reserves yet.': 'Još nema rezervi.',
+  'Edit reserve': 'Izmeni rezervu',
   'Create reserve': 'Napravi rezervu',
   'Reserve management is coming soon.': 'Upravljanje rezervama uskoro stiže.',
   'No transactions yet. Reports will help you understand your activity once transactions are available.':
@@ -561,9 +562,28 @@ export const sr: Record<Message, string> = {
   'Movement history': 'Istorija promena',
   'Set aside money from your existing accounts.': 'Odvojite novac sa postojećih računa.',
   'Loading reserves…': 'Učitavanje rezervi…',
+  'Enter a reserve name of up to 100 characters.': 'Unesite naziv rezerve do 100 znakova.',
   'Enter a name and choose an active account.': 'Unesite naziv i izaberite aktivan račun.',
   'Enter a valid amount.': 'Unesite ispravan iznos.',
   'Reserve created.': 'Rezerva je napravljena.',
+  'Archived reserves': 'Arhivirane rezerve',
+  'No archived reserves.': 'Još nema arhiviranih rezervi.',
+  'View history': 'Pogledaj istoriju',
+  'View history for {name}': 'Pogledaj istoriju rezerve {name}',
+  'Delete reserve': 'Obriši rezervu',
+  'Delete reserve?': 'Obrisati rezervu?',
+  'Reserve deleted.': 'Rezerva je obrisana.',
+  'Any remaining funds will become available in the linked account. Movement history stays in the archive.':
+    'Preostala sredstva biće dostupna na povezanom računu. Istorija kretanja ostaće u arhivi.',
+  'Changing the account archives the previous movement history.':
+    'Pri promeni računa prethodna kretanja ostaju u arhivi.',
+  'Release all reserved funds before changing the account.':
+    'Oslobodite sva rezervisana sredstva pre promene računa.',
+  'Remove reserve funding from linked expenses before archiving this reserve.':
+    'Pre arhiviranja rezerve uklonite je kao izvor sredstava iz povezanih troškova.',
+  'The reserve changed. Refresh and try again.':
+    'Rezerva je promenjena. Osvežite stranicu i pokušajte ponovo.',
+  'Reserve is not eligible': 'Rezerva nije dostupna za ovu radnju.',
   'Reserve updated.': 'Rezerva je ažurirana.',
   'Check the reserve and funding amount.': 'Proverite rezervu i iznos iz rezerve.',
   'The reserve balance changed. Review the available amount.':

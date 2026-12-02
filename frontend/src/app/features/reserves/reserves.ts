@@ -24,6 +24,15 @@ import { AccountsService } from '../accounts/accounts.service';
 import { Reserve, ReserveMovement, ReservesService } from './reserves.service';
 import { decimalToMinor, formatMinor } from '../../shared/formatters/formatters';
 
+const editorTitles = {
+  create: 'Create reserve',
+  edit: 'Edit reserve',
+  delete: 'Delete reserve?',
+  allocation: 'Allocate funds',
+  release: 'Release funds',
+} as const;
+type EditorMode = keyof typeof editorTitles;
+
 @Component({
   imports: [
     ReactiveFormsModule,
@@ -47,11 +56,21 @@ export class Reserves {
   private readonly destroyRef = inject(DestroyRef);
   private readonly editor = viewChild.required<TemplateRef<unknown>>('editor');
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+  private readonly detailHeading = viewChild<ElementRef<HTMLElement>>('detailHeading');
   private editorRef: MatDialogRef<unknown> | null = null;
-  protected rows = signal<Reserve[]>([]);
+  private rows = signal<Reserve[]>([]);
+  protected showArchived = signal(false);
+  protected visibleRows = computed(() =>
+    this.rows().filter((row) => row.status === (this.showArchived() ? 'archived' : 'active')),
+  );
   protected accounts = signal<Account[]>([]);
   protected active = computed(() => this.accounts().filter((a) => a.status === 'active'));
   protected selected = signal<Reserve | null>(null);
+  protected editorAccounts = computed(() => {
+    const currentId = this.mode() === 'edit' ? this.selected()?.accountId : undefined;
+    const current = currentId ? this.account(currentId) : undefined;
+    return current?.status === 'archived' ? [...this.active(), current] : this.active();
+  });
   protected movements = signal<ReserveMovement[]>([]);
   protected cursor = signal<string | null>(null);
   protected loading = signal(false);
@@ -61,7 +80,11 @@ export class Reserves {
   protected historyError = signal('');
   protected error = signal('');
   protected success = signal('');
-  protected mode = signal<'create' | 'allocation' | 'release' | null>(null);
+  protected mode = signal<EditorMode | null>(null);
+  protected editorTitle = computed(() => {
+    const mode = this.mode();
+    return mode ? editorTitles[mode] : '';
+  });
   protected form = this.fb.nonNullable.group({ name: '', accountId: '', amount: '' });
   private generation = 0;
   private detailGeneration = 0;
@@ -77,6 +100,7 @@ export class Reserves {
       this.busy.set(false);
       untracked(() => this.close());
       this.rows.set([]);
+      this.showArchived.set(false);
       this.accounts.set([]);
       this.selected.set(null);
       this.movements.set([]);
@@ -123,6 +147,15 @@ export class Reserves {
   protected money(v: string, c: string) {
     return formatMinor(v, c, this.i18n.locale());
   }
+  protected closeDetail() {
+    this.detailGeneration++;
+    this.selected.set(null);
+    this.historyLoading.set(false);
+  }
+  protected toggleArchive() {
+    this.closeDetail();
+    this.showArchived.update((current) => !current);
+  }
   protected async open(row: Reserve, focusDetail = true) {
     const id = this.api.selectedId();
     if (!id || this.busy()) return;
@@ -134,7 +167,11 @@ export class Reserves {
     this.historyError.set('');
     this.historyLoading.set(true);
     if (focusDetail)
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('.detail h2')?.focus());
+      requestAnimationFrame(() => {
+        if (this.current(id, g) && d === this.detailGeneration) {
+          this.detailHeading()?.nativeElement.focus();
+        }
+      });
     try {
       const [r, p] = await Promise.all([
         this.service.get(id, row.id),
@@ -172,16 +209,27 @@ export class Reserves {
       if (this.current(id, g) && d === this.detailGeneration) this.historyLoading.set(false);
     }
   }
-  protected start(mode: 'create' | 'allocation' | 'release', event: Event) {
+  protected start(mode: EditorMode, event: Event) {
     if (this.busy() || this.editorRef || (mode === 'create' && !this.active().length)) return;
+    const row = this.selected();
+    if (mode !== 'create' && row?.status !== 'active') return;
     const opener = event.currentTarget as HTMLButtonElement;
     this.error.set('');
-    this.form.reset({ name: '', accountId: this.active()[0]?.id ?? '', amount: '' });
+    this.form.reset({
+      name: mode === 'edit' ? (row?.name ?? '') : '',
+      accountId: {
+        value: mode === 'edit' ? (row?.accountId ?? '') : (this.active()[0]?.id ?? ''),
+        disabled: mode === 'edit' && row?.balanceMinor !== '0',
+      },
+      amount: '',
+    });
     this.mode.set(mode);
     const ref = this.dialogs.open(this.editor(), {
       width: '420px',
       maxWidth: 'calc(100vw - 32px)',
       ariaModal: true,
+      role: mode === 'delete' ? 'alertdialog' : 'dialog',
+      ariaDescribedBy: mode === 'delete' ? 'reserve-delete-description' : null,
       autoFocus: 'first-heading',
       delayFocusTrap: false,
       restoreFocus: false,
@@ -194,7 +242,12 @@ export class Reserves {
       if (this.destroyRef.destroyed) return;
       this.mode.set(null);
       this.error.set('');
-      (opener.isConnected && !opener.disabled ? opener : this.heading().nativeElement).focus();
+      if (mode === 'delete' && !this.selected()) {
+        this.heading().nativeElement.focus();
+      } else {
+        const fallback = this.detailHeading()?.nativeElement ?? this.heading().nativeElement;
+        (opener.isConnected && !opener.disabled ? opener : fallback).focus();
+      }
     });
   }
   protected close() {
@@ -205,42 +258,82 @@ export class Reserves {
       mode = this.mode(),
       row = this.selected();
     if (!id || !mode || this.busy() || this.editorRef?.getState() !== MatDialogState.OPEN) return;
-    const v = this.form.getRawValue();
-    let minor: string | null = null;
+    const value = this.form.getRawValue();
+    const name = value.name.trim();
+    const activeAccount = this.active().some((account) => account.id === value.accountId);
+    let request: () => Promise<Reserve>;
     if (mode === 'create') {
-      if (!v.name.trim() || !this.active().some((a) => a.id === v.accountId)) {
+      if (!name || name.length > 100 || !activeAccount) {
         this.error.set('Enter a name and choose an active account.');
         return;
       }
+      request = () => this.service.create(id, value.accountId, name);
     } else {
-      minor = decimalToMinor(v.amount, false, this.i18n.locale());
-      if (
-        !row ||
-        !minor ||
-        BigInt(minor) <= 0n ||
-        BigInt(minor) > BigInt(Number.MAX_SAFE_INTEGER)
-      ) {
-        this.error.set('Enter a valid amount.');
-        return;
+      if (!row || row.status !== 'active') return;
+      if (mode === 'edit') {
+        if (!name || name.length > 100) {
+          this.error.set('Enter a reserve name of up to 100 characters.');
+          return;
+        }
+        const changeAccount = value.accountId !== row.accountId;
+        if (changeAccount && row.balanceMinor !== '0') {
+          this.error.set('Release all reserved funds before changing the account.');
+          return;
+        }
+        if (changeAccount && !activeAccount) {
+          this.error.set('This account is unavailable or cannot be used for this operation.');
+          return;
+        }
+        if (!changeAccount && name === row.name) {
+          this.close();
+          return;
+        }
+        request = () =>
+          this.service.update(id, row.id, {
+            ...(name !== row.name ? { name } : {}),
+            ...(changeAccount ? { accountId: value.accountId } : {}),
+          });
+      } else if (mode === 'delete') {
+        request = () => this.service.remove(id, row.id);
+      } else {
+        const minor = decimalToMinor(value.amount, false, this.i18n.locale());
+        if (!minor || BigInt(minor) <= 0n || BigInt(minor) > BigInt(Number.MAX_SAFE_INTEGER)) {
+          this.error.set('Enter a valid amount.');
+          return;
+        }
+        request = async () => (await this.service.move(id, row.id, mode, minor)).reserve;
       }
     }
     const g = this.generation;
     this.busy.set(true);
     this.error.set('');
     try {
-      const saved =
-        mode === 'create'
-          ? await this.service.create(id, v.accountId, v.name.trim())
-          : (await this.service.move(id, row!.id, mode, minor!)).reserve;
+      const saved = await request();
       if (!this.current(id, g)) return;
+      this.rows.update((rows) => [
+        ...rows
+          .filter((reserve) => reserve.id !== saved.id)
+          .map((reserve) =>
+            reserve.id === row?.id ? { ...reserve, status: 'archived' as const } : reserve,
+          ),
+        saved,
+      ]);
       this.busy.set(false);
-      this.close();
-      this.success.set(mode === 'create' ? 'Reserve created.' : 'Reserve updated.');
-      await this.load(id, g);
-      if (this.current(id, g)) {
-        void this.workspace.load(id);
-        await this.open(saved, false);
+      if (mode === 'delete') this.closeDetail();
+      else {
+        this.showArchived.set(false);
+        void this.open(saved, false);
       }
+      this.close();
+      this.success.set(
+        mode === 'create'
+          ? 'Reserve created.'
+          : mode === 'delete'
+            ? 'Reserve deleted.'
+            : 'Reserve updated.',
+      );
+      void this.workspace.load(id);
+      void this.load(id, g);
     } catch (e) {
       if (this.current(id, g)) {
         const message = await this.api.handleError(e);

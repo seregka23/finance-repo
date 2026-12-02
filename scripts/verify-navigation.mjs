@@ -390,6 +390,29 @@ async function run() {
           );
           await axe(page, `${size} reserve movements`);
 
+          const editReserve = button("Edit reserve");
+          const reserveEditor = await openDialog(editReserve, "Edit reserve");
+          assert.equal(await field("Name", reserveEditor).inputValue(), reserveName);
+          await axe(page, `${size} reserve editor`);
+          await button("Cancel", reserveEditor).click();
+          await reserveEditor.waitFor({ state: "hidden" });
+          const editReserveElement = await editReserve.elementHandle();
+          await page.waitForFunction(
+            (element) => document.activeElement === element,
+            editReserveElement,
+          );
+
+          const deleteReserve = button("Delete reserve");
+          await deleteReserve.click();
+          const confirmation = page.getByRole("alertdialog", {
+            name: "Delete reserve?",
+            exact: true,
+          });
+          await confirmation.waitFor();
+          await axe(page, `${size} reserve deletion confirmation`);
+          await button("Cancel", confirmation).click();
+          await confirmation.waitFor({ state: "hidden" });
+
           await navigate("Accounts");
           const balances = page.locator(".accountrow").filter({
             has: button(`View ${renamed}`),
