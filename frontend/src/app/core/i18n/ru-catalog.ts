@@ -223,6 +223,7 @@ export const ru = {
   'Budget management is coming soon.': 'Управление бюджетом скоро появится.',
   'Add an account to start planning reserves.': 'Добавьте счёт, чтобы планировать резервы.',
   'No reserves yet.': 'Пока нет резервов.',
+  'Edit reserve': 'Редактировать резерв',
   'Create reserve': 'Создать резерв',
   'Reserve management is coming soon.': 'Управление резервами скоро появится.',
   'No transactions yet. Reports will help you understand your activity once transactions are available.':
@@ -555,9 +556,29 @@ export const ru = {
   'Movement history': 'История движений',
   'Set aside money from your existing accounts.': 'Откладывайте средства с существующих счетов.',
   'Loading reserves…': 'Загрузка резервов…',
+  'Enter a reserve name of up to 100 characters.':
+    'Введите название резерва длиной до 100 символов.',
   'Enter a name and choose an active account.': 'Введите название и выберите активный счёт.',
   'Enter a valid amount.': 'Введите корректную сумму.',
   'Reserve created.': 'Резерв создан.',
+  'Archived reserves': 'Архивные резервы',
+  'No archived reserves.': 'Архивных резервов пока нет.',
+  'View history': 'Посмотреть историю',
+  'View history for {name}': 'Посмотреть историю резерва {name}',
+  'Delete reserve': 'Удалить резерв',
+  'Delete reserve?': 'Удалить резерв?',
+  'Reserve deleted.': 'Резерв удалён.',
+  'Any remaining funds will become available in the linked account. Movement history stays in the archive.':
+    'Остаток станет доступен на привязанном счёте. История операций сохранится в архиве.',
+  'Changing the account archives the previous movement history.':
+    'При смене счёта предыдущие операции сохранятся в архиве.',
+  'Release all reserved funds before changing the account.':
+    'Освободите все средства из резерва перед сменой счёта.',
+  'Remove reserve funding from linked expenses before archiving this reserve.':
+    'Перед архивацией резерва отвяжите его от расходов, которые он финансирует.',
+  'The reserve changed. Refresh and try again.':
+    'Резерв изменился. Обновите страницу и повторите попытку.',
+  'Reserve is not eligible': 'Резерв недоступен для этой операции.',
   'Reserve updated.': 'Резерв обновлён.',
   'Check the reserve and funding amount.': 'Проверьте резерв и сумму из резерва.',
   'The reserve balance changed. Review the available amount.':

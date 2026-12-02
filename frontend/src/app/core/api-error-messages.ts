@@ -1,5 +1,9 @@
 export const apiErrorMessages: Record<string, string> = {
   INSUFFICIENT_FUNDS: 'Insufficient funds for this operation.',
+  RESERVE_HAS_BALANCE: 'Release all reserved funds before changing the account.',
+  RESERVE_HAS_FUNDING: 'Remove reserve funding from linked expenses before archiving this reserve.',
+  RESERVE_CHANGED: 'The reserve changed. Refresh and try again.',
+  RESERVE_NOT_ELIGIBLE: 'Reserve is not eligible',
   CURRENCY_LOCKED: 'Currency cannot be changed after the first transaction.',
   ACCOUNT_NOT_ELIGIBLE: 'This account is unavailable or cannot be used for this operation.',
   ACCOUNT_NOT_FOUND: 'This account is unavailable or cannot be used for this operation.',

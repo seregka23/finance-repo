@@ -38,6 +38,12 @@ export class ReservesService {
   create(h: string, accountId: string, name: string) {
     return this.api.request<Reserve>(this.base(h), 'POST', { accountId, name });
   }
+  update(h: string, id: string, changes: { name?: string; accountId?: string }) {
+    return this.api.request<Reserve>(`${this.base(h)}/${encodeURIComponent(id)}`, 'PATCH', changes);
+  }
+  remove(h: string, id: string) {
+    return this.api.request<Reserve>(`${this.base(h)}/${encodeURIComponent(id)}`, 'DELETE');
+  }
   movements(h: string, id: string, cursor?: string) {
     return this.api.request<ReserveMovementPage>(
       `${this.base(h)}/${encodeURIComponent(id)}/movements?limit=50${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,

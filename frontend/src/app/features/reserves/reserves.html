@@ -34,13 +34,26 @@
     </p>
   }
   <section class="panel">
-    <h2>{{ i18n.t('Reserves') }}</h2>
+    <div class="detail-head">
+      <h2>{{ i18n.t(showArchived() ? 'Archived reserves' : 'Reserves') }}</h2>
+      <button
+        matButton="outlined"
+        type="button"
+        [disabled]="busy()"
+        [attr.aria-pressed]="showArchived()"
+        (click)="toggleArchive()"
+      >
+        {{ i18n.t('Archived reserves') }}
+      </button>
+    </div>
     @if (loading()) {
       <p role="status">{{ i18n.t('Loading reserves…') }}</p>
-    } @else if (!rows().length && !loadError()) {
-      <p class="empty">{{ i18n.t('No reserves yet.') }}</p>
+    } @else if (!visibleRows().length && !loadError()) {
+      <p class="empty">
+        {{ i18n.t(showArchived() ? 'No archived reserves.' : 'No reserves yet.') }}
+      </p>
     }
-    @for (r of rows(); track r.id) {
+    @for (r of visibleRows(); track r.id) {
       <div class="reserve-row">
         <div>
           <b>{{ r.name }}</b>
@@ -50,10 +63,14 @@
           matButton="outlined"
           type="button"
           [disabled]="busy()"
-          [attr.aria-label]="i18n.t('Manage {name}', { name: r.name })"
+          [attr.aria-label]="
+            i18n.t(r.status === 'archived' ? 'View history for {name}' : 'Manage {name}', {
+              name: r.name,
+            })
+          "
           (click)="open(r)"
         >
-          {{ i18n.t('Manage') }}
+          {{ i18n.t(r.status === 'archived' ? 'View history' : 'Manage') }}
         </button>
       </div>
     }
@@ -61,28 +78,48 @@
   @if (selected(); as r) {
     <section class="panel detail">
       <div class="detail-head">
-        <h2 tabindex="-1">{{ r.name }}</h2>
-        <button matButton="outlined" type="button" (click)="selected.set(null)">
+        <h2 #detailHeading tabindex="-1">{{ r.name }}</h2>
+        <button matButton="outlined" type="button" (click)="closeDetail()">
           {{ i18n.t('Close') }}
         </button>
       </div>
       <p>{{ account(r.accountId)?.name }} · {{ money(r.balanceMinor, r.currency) }}</p>
-      <div class="actions">
-        <button
-          matButton="filled"
-          type="button"
-          [disabled]="busy() || account(r.accountId)?.status !== 'active'"
-          (click)="start('allocation', $event)"
-        >
-          {{ i18n.t('Allocate funds') }}</button><button
-          matButton="outlined"
-          type="button"
-          [disabled]="busy() || account(r.accountId)?.status !== 'active'"
-          (click)="start('release', $event)"
-        >
-          {{ i18n.t('Release funds') }}
-        </button>
-      </div>
+      @if (r.status === 'active') {
+        <div class="actions">
+          <button
+            matButton="outlined"
+            type="button"
+            [disabled]="busy() || historyLoading()"
+            (click)="start('edit', $event)"
+          >
+            {{ i18n.t('Edit reserve') }}
+          </button>
+          <button
+            matButton="filled"
+            type="button"
+            [disabled]="busy() || account(r.accountId)?.status !== 'active'"
+            (click)="start('allocation', $event)"
+          >
+            {{ i18n.t('Allocate funds') }}
+          </button>
+          <button
+            matButton="outlined"
+            type="button"
+            [disabled]="busy() || account(r.accountId)?.status !== 'active'"
+            (click)="start('release', $event)"
+          >
+            {{ i18n.t('Release funds') }}
+          </button>
+          <button
+            matButton="outlined"
+            type="button"
+            [disabled]="busy() || historyLoading()"
+            (click)="start('delete', $event)"
+          >
+            {{ i18n.t('Delete reserve') }}
+          </button>
+        </div>
+      }
       <h3>{{ i18n.t('Movement history') }}</h3>
       @if (historyError()) {
         <div class="alert" role="alert">
@@ -116,15 +153,7 @@
   <form class="reserve-editor" [formGroup]="form" (ngSubmit)="save()" [attr.aria-busy]="busy()">
     <div class="editor-head">
       <h2 mat-dialog-title tabindex="-1">
-        {{
-          i18n.t(
-            mode() === 'create'
-              ? 'Create reserve'
-              : mode() === 'allocation'
-                ? 'Allocate funds'
-                : 'Release funds'
-          )
-        }}
+        {{ i18n.t(editorTitle()) }}
       </h2>
       <button matButton type="button" [disabled]="busy()" (click)="close()">
         {{ i18n.t('Close') }}
@@ -135,20 +164,45 @@
         @if (error()) {
           <div class="alert" role="alert">{{ i18n.t(error()) }}</div>
         }
-        @if (mode() === 'create') {
+        @if (mode() === 'create' || mode() === 'edit') {
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ i18n.t('Name') }}</mat-label>
             <input matInput formControlName="name" required maxlength="100" />
           </mat-form-field>
+        }
+        @if (mode() === 'create' || mode() === 'edit') {
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ i18n.t('Account') }}</mat-label>
             <select matNativeControl id="reserve-account-id" formControlName="accountId">
-              @for (a of active(); track a.id) {
-                <option [value]="a.id">{{ a.name }} · {{ a.currency }}</option>
+              @for (a of editorAccounts(); track a.id) {
+                <option [value]="a.id">
+                  {{ a.name }} · {{ a.currency }}
+                  @if (a.status === 'archived') {
+                    · {{ i18n.t('archived') }}
+                  }
+                </option>
               }
             </select>
+            @if (mode() === 'edit' && form.controls.accountId.disabled) {
+              <mat-hint>{{
+                i18n.t('Release all reserved funds before changing the account.')
+              }}</mat-hint>
+            } @else if (mode() === 'edit' && movements().length && editorAccounts().length > 1) {
+              <mat-hint>{{
+                i18n.t('Changing the account archives the previous movement history.')
+              }}</mat-hint>
+            }
           </mat-form-field>
-        } @else {
+        } @else if (mode() === 'delete') {
+          <p>{{ selected()?.name }}</p>
+          <p id="reserve-delete-description">
+            {{
+              i18n.t(
+                'Any remaining funds will become available in the linked account. Movement history stays in the archive.'
+              )
+            }}
+          </p>
+        } @else if (mode() === 'allocation' || mode() === 'release') {
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ i18n.t('Amount') }}</mat-label>
             <input matInput formControlName="amount" inputmode="decimal" required />
@@ -162,7 +216,7 @@
         {{ i18n.t('Cancel') }}
       </button>
       <button matButton="filled" type="submit" [disabled]="busy()">
-        {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
+        {{ i18n.t(busy() ? 'Saving…' : mode() === 'delete' ? 'Delete' : 'Save') }}
       </button>
     </mat-dialog-actions>
   </form>

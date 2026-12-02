@@ -793,6 +793,155 @@ async function verify() {
     },
   );
   await check(
+    "reserve rename preserves balances and movement history",
+    async () => {
+      const account = await create(input("Rename reserve", "10000"));
+      const original = await createReserve(account);
+      await moveReserve(original, "allocation", "1234");
+      const previous = await reserve(original);
+      const movements = await reserveHistory(original);
+      const path = `${reservePath}/${original.id}`;
+      const rename = (target, user, body, status = 200) =>
+        api(target, user, { method: "PATCH", body, status });
+
+      await rename(path, stranger, { name: "Unauthorized" }, 404);
+      await rename(`${reservePath}/missing`, member, { name: "Missing" }, 404);
+      await rename(path, member, { name: "   " }, 400);
+      await rename(path, member, { name: "a".repeat(101) }, 400);
+      await rename(path, member, {}, 400);
+      assert.deepEqual(await reserve(original), previous);
+
+      const updated = await rename(path, member, { name: "  Travel  " });
+      assert.deepEqual(updated, { ...previous, name: "Travel" });
+      assert.deepEqual(await reserve(original), updated);
+      assert.deepEqual(await reserveHistory(original), movements);
+      await assertBalances(account, ["10000", "1234", "8766"]);
+    },
+  );
+  await check(
+    "reserve account changes preserve previous movements",
+    async () => {
+      const originalAccount = await create(
+        input("Old reserve account", "10000"),
+      );
+      const destination = await create({
+        ...input("New reserve account", "15000"),
+        currency: "EUR",
+      });
+      const original = await createReserve(originalAccount);
+      const patch = (reserveId, body, status = 200) =>
+        api(`${reservePath}/${reserveId}`, member, {
+          method: "PATCH",
+          body,
+          status,
+        });
+
+      await patch(original.id, { accountId: "missing" }, 409);
+      const unused = await patch(original.id, { accountId: destination.id });
+      assert.deepEqual(unused, {
+        ...original,
+        accountId: destination.id,
+        currency: "EUR",
+      });
+
+      await moveReserve(unused, "allocation", "1234");
+      await patch(unused.id, { accountId: originalAccount.id }, 409);
+      await moveReserve(unused, "release", "1234");
+      const oldMovements = await reserveHistory(unused);
+      await patch(unused.id, { accountId: "missing" }, 409);
+      assert.deepEqual(await reserve(unused), unused);
+      assert.deepEqual(await reserveHistory(unused), oldMovements);
+      const replacement = await patch(unused.id, {
+        accountId: originalAccount.id,
+        name: "Moved reserve",
+      });
+      assert.notEqual(replacement.id, unused.id);
+      assert.deepEqual(replacement, {
+        ...original,
+        id: replacement.id,
+        name: "Moved reserve",
+      });
+      assert.deepEqual(await reserve(unused), {
+        ...unused,
+        status: "archived",
+      });
+      assert.deepEqual(await reserveHistory(unused), oldMovements);
+      const listing = (await api(reservePath, member)).reserves;
+      assert.deepEqual(
+        listing.find(({ id }) => id === unused.id),
+        {
+          ...unused,
+          status: "archived",
+        },
+      );
+      assert.deepEqual(
+        listing.find(({ id }) => id === replacement.id),
+        replacement,
+      );
+      assert.deepEqual(await reserveHistory(replacement), []);
+      await moveReserve(unused, "allocation", "1", 409);
+      await assertBalances(destination, ["15000", "0", "15000"]);
+    },
+  );
+  await check(
+    "reserve deletion releases funds and archives its history",
+    async () => {
+      const account = await create(input("Delete reserve", "10000"));
+      const row = await createReserve(account);
+      await moveReserve(row, "allocation", "1234");
+      const path = `${reservePath}/${row.id}`;
+      const remove = (user, status = 200) =>
+        api(path, user, { method: "DELETE", status });
+
+      await remove(stranger, 404);
+      await assertBalances(account, ["10000", "1234", "8766"]);
+      const previous = await reserve(row);
+      const movements = await reserveHistory(row);
+      await query(
+        `CREATE TRIGGER ignore_fixture_reserve_archive BEFORE UPDATE OF status ON reserves WHEN OLD.id=${quote(row.id)} AND NEW.status='archived' BEGIN SELECT RAISE(IGNORE); END`,
+      );
+      try {
+        await remove(member, 503);
+        assert.deepEqual(await reserve(row), previous);
+        assert.deepEqual(await reserveHistory(row), movements);
+        await assertBalances(account, ["10000", "1234", "8766"]);
+      } finally {
+        await query("DROP TRIGGER ignore_fixture_reserve_archive");
+      }
+      const [archived, concurrent] = await Promise.all([
+        remove(member),
+        remove(owner),
+      ]);
+      assert.deepEqual(archived, { ...row, status: "archived" });
+      assert.deepEqual(concurrent, archived);
+      assert.deepEqual(await remove(member), archived);
+      assert.deepEqual(await reserve(row), archived);
+      assert.deepEqual(
+        (await reserveHistory(row))
+          .map(({ type, amountMinor }) => [type, amountMinor])
+          .sort(),
+        [
+          ["allocation", "1234"],
+          ["release", "-1234"],
+        ],
+      );
+      await assertBalances(account, ["10000", "0", "10000"]);
+
+      const funded = await createReserve(account, "Used for an expense");
+      await moveReserve(funded, "allocation", "2345");
+      const expense = await postTransaction(
+        fundedExpense(account, funded, "1345", "1345"),
+      );
+      await api(`${reservePath}/${funded.id}`, member, {
+        method: "DELETE",
+        status: 409,
+      });
+      assert.equal((await reserve(funded)).balanceMinor, "1000");
+      await voidTransaction(expense);
+      assert.equal((await reserve(funded)).balanceMinor, "2345");
+    },
+  );
+  await check(
     "reserve funding posts one expense and preserves available funds",
     async () => {
       const a = await create(input("Reserve example", "5000000"));
