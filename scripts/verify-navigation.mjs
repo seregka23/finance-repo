@@ -435,6 +435,52 @@ async function run() {
     return;
   }
   await check(
+    "signed-out page reload preserves the route and query",
+    async () => {
+      const phoneContext = await browser.newContext({
+        locale: "en-US",
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      try {
+        const phone = await phoneContext.newPage();
+        phone.on("pageerror", (error) => pageErrors.push(error.message));
+        const reports = base + "/reports?month=2026-01&owner=household";
+        await phone.route(
+          "**/api/v1/auth/config",
+          (route) =>
+            route.fulfill({
+              status: 503,
+              json: { error: { code: "DATABASE_UNAVAILABLE" } },
+            }),
+          { times: 1 },
+        );
+        await phone.goto(reports);
+        const reload = phone
+          .getByRole("alert")
+          .getByRole("button", { name: "Reload page", exact: true });
+        await reload.waitFor();
+        const [navigation] = await Promise.all([
+          phone.waitForRequest((request) => request.isNavigationRequest()),
+          reload.press("Enter"),
+        ]);
+        assert.equal(navigation.url(), reports);
+        await phone
+          .getByRole("button", { name: "Sign in", exact: true })
+          .waitFor();
+        assert.equal(phone.url(), reports);
+        assert.equal(
+          await phone.evaluate(() => performance.getEntriesByType("navigation")[0]?.type),
+          "reload",
+        );
+        assert.equal(await phone.getByRole("alert").count(), 0);
+      } finally {
+        await phoneContext.close();
+      }
+    },
+  );
+  await check(
     "no-household guidance leads to real household creation",
     async () => {
       await page.goto(base + "/_verification/sign-in/newcomer");

@@ -112,7 +112,9 @@
           <div class="alert" role="alert">
             {{ i18n.t(error()) }}
             <button matButton type="button" (click)="load()">{{ i18n.t('Retry') }}</button>
-            <a href="/">{{ i18n.t('Reload page') }}</a>
+            <button matButton type="button" (click)="reloadPage()">
+              {{ i18n.t('Reload page') }}
+            </button>
           </div>
         }
         @if (config() && !config()!.configured) {
