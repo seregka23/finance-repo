@@ -71,7 +71,9 @@ describe('household session', () => {
     button.click();
     fixture.detectChanges();
     const set = (selector: string, value: string) => {
-      element.querySelector<HTMLInputElement>(selector)!.value = value;
+      const input = element.querySelector<HTMLInputElement>(selector)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
     };
     set('#auth-email', 'a@example.com');
     set('#auth-password', 'longpassword123');
@@ -82,8 +84,22 @@ describe('household session', () => {
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await fixture.whenStable();
     expect(element.textContent).toContain('Passwords do not match');
-    expect(document.activeElement).toBe(element.querySelector('#auth-confirmation'));
+    const confirmation = element.querySelector<HTMLInputElement>('#auth-confirmation')!;
+    expect(document.activeElement).toBe(confirmation);
+    expect(confirmation.getAttribute('aria-invalid')).toBe('true');
+    const error = element.querySelector('mat-error')!;
+    expect(confirmation.getAttribute('aria-describedby')?.split(' ')).toContain(error.id);
+    expect(error.textContent).toContain('Passwords do not match');
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/v1/auth/register', expect.anything());
+
+    set('#auth-confirmation', 'stilldifferent');
+    await fixture.whenStable();
+    expect(confirmation.getAttribute('aria-invalid')).toBe('true');
     set('#auth-confirmation', 'longpassword123');
+    await fixture.whenStable();
+    expect(confirmation.getAttribute('aria-invalid')).toBe('false');
+    expect(confirmation.hasAttribute('aria-describedby')).toBe(false);
+    expect(element.querySelector('mat-error')).toBeNull();
     element
       .querySelector('form')!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
