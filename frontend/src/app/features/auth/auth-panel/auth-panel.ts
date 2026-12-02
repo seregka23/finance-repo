@@ -1,9 +1,22 @@
 import { Localization } from '../../../core/i18n/localization';
-import { Component, inject, input, signal } from '@angular/core';
+import {
+  afterNextRender,
+  AfterViewInit,
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { MatButton } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
-import { Api } from '../../../core/api';
+import { Api, ApiError } from '../../../core/api';
+import { ActionFocus, captureActionFocus } from '../../../shared/ui/action-focus';
 
 @Component({
   selector: 'app-auth-panel',
@@ -11,18 +24,32 @@ import { Api } from '../../../core/api';
   templateUrl: './auth-panel.html',
   styleUrl: './auth-panel.css',
 })
-export class AuthPanel {
+export class AuthPanel implements AfterViewInit {
   protected readonly i18n = inject(Localization);
   private readonly api = inject(Api);
+  private readonly document = inject(DOCUMENT);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
+  private pendingFocus: ActionFocus | null = null;
+  readonly ready = output<void>();
+  readonly authenticated = output<ActionFocus>();
   readonly invite = input('');
   protected readonly sessionNotice = this.api.sessionNotice;
   protected readonly authMode = signal<'login' | 'register' | null>(null);
   protected readonly authPending = signal(false);
   protected readonly authError = signal('');
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.pendingFocus?.release());
+  }
+
+  ngAfterViewInit(): void {
+    this.ready.emit();
+  }
+
   protected chooseAuth(mode: 'login' | 'register'): void {
     this.authMode.set(mode);
     this.authError.set('');
-    setTimeout(() => document.querySelector<HTMLInputElement>('#auth-email')?.focus());
+    this.focusField('#auth-email');
   }
   protected async authenticate(event: Event): Promise<void> {
     event.preventDefault();
@@ -33,8 +60,12 @@ export class AuthPanel {
     const password = String(data.get('password') ?? '');
     const mode = this.authMode();
     if (!mode) return;
+    this.pendingFocus?.release();
+    const focus = captureActionFocus(this.document, form);
+    this.pendingFocus = focus;
     if (mode === 'register' && password !== String(data.get('confirmation') ?? '')) {
       this.authError.set('Passwords do not match. Please check and try again.');
+      this.focusField('#auth-confirmation', focus);
       return;
     }
     this.authPending.set(true);
@@ -44,11 +75,28 @@ export class AuthPanel {
       form.reset();
       await this.api.refreshSession();
       this.authMode.set(null);
+      this.pendingFocus = null;
+      if (focus?.retained) this.authenticated.emit(focus);
     } catch (e) {
       const message = await this.api.handleError(e);
-      this.authError.set(message === this.sessionNotice() ? '' : message);
+      const error = message === this.sessionNotice() ? '' : message;
+      this.authError.set(error);
+      const invalidCredentials = e instanceof ApiError && e.code === 'INVALID_CREDENTIALS';
+      this.focusField(invalidCredentials || !error ? '#auth-email' : '#auth-submit-error', focus);
     } finally {
       this.authPending.set(false);
     }
+  }
+  private focusField(selector: string, focus?: ActionFocus | null): void {
+    if (focus === null) return;
+    afterNextRender(
+      () => {
+        const retained = !focus || focus.retained;
+        focus?.release();
+        if (this.pendingFocus === focus) this.pendingFocus = null;
+        if (retained) this.host.querySelector<HTMLElement>(selector)?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 }

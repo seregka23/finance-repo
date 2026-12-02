@@ -1,5 +1,16 @@
 import { Localization } from './core/i18n/localization';
-import { Component, effect, inject, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { NavigationEnd, Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
@@ -7,6 +18,7 @@ import { MatRipple } from '@angular/material/core';
 import { Api, ApiError, AuthConfig } from './core/api';
 import { Feedback } from './features/feedback/feedback';
 import { AuthPanel } from './features/auth/auth-panel/auth-panel';
+import { ActionFocus, captureActionFocus } from './shared/ui/action-focus';
 @Component({
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, MatButton, MatRipple, AuthPanel, Feedback],
@@ -46,12 +58,17 @@ export class App {
     profile.querySelector('summary')?.focus();
   }
   private readonly router = inject(Router);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
+  private readonly content = viewChild.required<ElementRef<HTMLElement>>('content');
+  private pendingResultFocus: ActionFocus | null = null;
   protected readonly config = signal<AuthConfig | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
   protected readonly invite = signal(sessionStorage.getItem('family-invite') ?? '');
   protected readonly accepting = signal(false);
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.pendingResultFocus?.release());
     effect(() => {
       document.documentElement.lang =
         this.i18n.language() === 'sr' ? 'sr-Latn' : this.i18n.language();
@@ -70,7 +87,9 @@ export class App {
                 ? 'Categories'
                 : (this.navigation.find((item) => item.path === path)?.label ?? 'Dashboard'),
         );
-        setTimeout(() => document.querySelector<HTMLElement>('.content h1')?.focus());
+        setTimeout(() => {
+          if (this.api.session()) document.querySelector<HTMLElement>('.content h1')?.focus();
+        });
       }
       if (event instanceof NavigationEnd && event.urlAfterRedirects.includes('#invite=')) {
         this.captureInvitation();
@@ -93,7 +112,34 @@ export class App {
   protected reloadPage(): void {
     location.reload();
   }
-  protected async load(): Promise<void> {
+  protected retry(event: Event): void {
+    this.pendingResultFocus?.release();
+    this.pendingResultFocus = captureActionFocus(this.document, event.currentTarget as HTMLElement);
+    void this.load();
+  }
+  protected onAuthenticated(focus: ActionFocus): void {
+    this.pendingResultFocus?.release();
+    this.pendingResultFocus = focus;
+    this.focusResult();
+  }
+  protected focusResult(): void {
+    const request = this.pendingResultFocus;
+    if (!request) return;
+    afterNextRender(
+      () => {
+        if (this.pendingResultFocus !== request || this.loading()) return;
+        const selector = this.api.session() ? 'h1' : '#startup-error, h1';
+        const target = this.content().nativeElement.querySelector<HTMLElement>(selector);
+        if (!target && request.retained) return;
+        this.pendingResultFocus = null;
+        const retained = request.retained;
+        request.release();
+        if (retained) target?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+  private async load(): Promise<void> {
     this.loading.set(true);
     this.error.set('');
     try {
@@ -114,6 +160,7 @@ export class App {
       await this.showRequestError(e);
     } finally {
       this.loading.set(false);
+      this.focusResult();
     }
   }
   protected async logout(): Promise<void> {
