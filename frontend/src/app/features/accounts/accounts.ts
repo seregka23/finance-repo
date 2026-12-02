@@ -1,19 +1,23 @@
 import { createAccountForm, createAdjustmentForm } from './account-forms';
 import { Localization } from '../../core/i18n/localization';
 import {
+  afterNextRender,
   Component,
   computed,
   DestroyRef,
   effect,
   ElementRef,
   inject,
+  Injector,
   signal,
   TemplateRef,
   untracked,
   viewChild,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
+import { ErrorStateMatcher } from '@angular/material/core';
 import { MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
@@ -27,6 +31,16 @@ import {
   formatCalendarDate,
 } from '../../shared/formatters/formatters';
 import { Workspace } from '../../core/workspace';
+import { map } from 'rxjs';
+
+const editorFields = [
+  'name',
+  'ownerMemberId',
+  'bankName',
+  'cardLastFour',
+  'opening',
+  'date',
+] as const;
 
 @Component({
   imports: [
@@ -49,6 +63,7 @@ export class Accounts {
   private readonly router = inject(Router);
   private readonly dialogs = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly editor = viewChild.required<TemplateRef<unknown>>('editor');
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   private readonly addButton = viewChild('addButton', { read: ElementRef<HTMLButtonElement> });
@@ -79,6 +94,59 @@ export class Accounts {
     return formatCalendarDate(value, this.i18n.locale());
   }
   protected readonly form = createAccountForm(this.today());
+  private readonly formValue = toSignal(
+    this.form.valueChanges.pipe(map(() => this.form.getRawValue())),
+    { initialValue: this.form.getRawValue() },
+  );
+  private readonly editorSubmitted = signal(false);
+  private readonly openingMinor = computed(() =>
+    decimalToMinor(this.formValue().opening, false, this.i18n.locale()),
+  );
+  protected readonly editorErrors = computed(() => {
+    if (!this.editorSubmitted()) return {};
+    const values = this.formValue();
+    const name = values.name.trim();
+    const bankName = values.bankName.trim();
+    const opening = this.openingMinor();
+    return {
+      name: !name
+        ? 'Enter an account name.'
+        : name.length > 100
+          ? 'Enter an account name of at most 100 characters.'
+          : undefined,
+      ownerMemberId: this.inactiveOwner(values.ownerMemberId)
+        ? 'Choose an active owner or Household.'
+        : undefined,
+      bankName:
+        bankName.length > 100
+          ? 'Enter a bank name of at most 100 characters.'
+          : !bankName && values.cardLastFour
+            ? 'Enter a bank name for these card digits.'
+            : undefined,
+      cardLastFour:
+        (bankName || values.cardLastFour) && !/^\d{4}$/.test(values.cardLastFour)
+          ? 'Enter exactly four card digits.'
+          : undefined,
+      opening: this.editing()
+        ? undefined
+        : opening === null
+          ? 'Enter a valid opening balance with at most two decimal places.'
+          : BigInt(opening) > BigInt(Number.MAX_SAFE_INTEGER)
+            ? 'Enter a smaller opening balance.'
+            : undefined,
+      date:
+        !this.editing() &&
+        (!/^\d{4}-\d{2}-\d{2}$/.test(values.date) || values.date.startsWith('0000-'))
+          ? 'Enter a valid opening date.'
+          : undefined,
+    };
+  });
+  protected readonly editorErrorMatcher: ErrorStateMatcher = {
+    isErrorState: (control) => {
+      const field = editorFields.find((field) => this.form.controls[field] === control);
+      return !!field && !!this.editorErrors()[field];
+    },
+  };
   protected readonly adjustment = createAdjustmentForm(this.today());
   private today(): string {
     const h = this.api.session()?.households.find((h) => h.id === this.api.selectedId());
@@ -285,6 +353,7 @@ export class Accounts {
     this.openEditor('edit', event);
   }
   protected resetForm(): void {
+    this.editorSubmitted.set(false);
     this.form.controls.currency.enable({ emitEvent: false });
     this.form.reset({
       name: '',
@@ -299,28 +368,29 @@ export class Accounts {
     });
   }
   protected async save(): Promise<void> {
-    if (this.editorRef?.getState() !== MatDialogState.OPEN) return;
-    const v = this.form.getRawValue();
-    const opening = decimalToMinor(v.opening, false, this.i18n.locale());
-    const row = this.editing() ? this.selected() : null;
-    if (!v.name.trim() || v.name.trim().length > 100 || (!row && (opening === null || !v.date))) {
-      this.error.set(
-        'Enter a name, a valid opening amount with at most two decimal places, and an opening date.',
+    const ref = this.editorRef;
+    if (ref?.getState() !== MatDialogState.OPEN || this.busy()) return;
+    this.editorSubmitted.set(true);
+    const errors = this.editorErrors();
+    const firstInvalid = editorFields.find((field) => errors[field]);
+    if (firstInvalid) {
+      this.error.set('');
+      afterNextRender(
+        () => {
+          if (this.editorRef !== ref || ref.getState() !== MatDialogState.OPEN) return;
+          const field = document
+            .getElementById(ref.id)
+            ?.querySelector<HTMLElement>(`[formcontrolname="${firstInvalid}"]`);
+          field?.focus({ preventScroll: true });
+          field?.closest('mat-form-field')?.scrollIntoView?.({ block: 'nearest' });
+        },
+        { injector: this.injector },
       );
       return;
     }
-    if (v.ownerMemberId && this.inactiveOwner(v.ownerMemberId)) {
-      this.error.set('Choose an active owner or Household.');
-      return;
-    }
-    if (
-      !!v.bankName.trim() !== !!v.cardLastFour ||
-      (v.cardLastFour && !/^\d{4}$/.test(v.cardLastFour)) ||
-      v.bankName.trim().length > 100
-    ) {
-      this.error.set('Enter a bank name and exactly four card digits, or leave both blank.');
-      return;
-    }
+    const v = this.form.getRawValue();
+    const opening = this.openingMinor();
+    const row = this.editing() ? this.selected() : null;
     const input: AccountInput = {
       name: v.name.trim(),
       type: v.type,

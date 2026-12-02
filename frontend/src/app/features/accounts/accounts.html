@@ -240,7 +240,16 @@
         }
         <mat-form-field class="wide" appearance="outline" subscriptSizing="dynamic">
           <mat-label>{{ i18n.t('Name') }}</mat-label>
-          <input matInput formControlName="name" maxlength="100" required />
+          <input
+            matInput
+            [errorStateMatcher]="editorErrorMatcher"
+            formControlName="name"
+            maxlength="100"
+            required
+          />
+          @if (editorErrors().name; as message) {
+            <mat-error>{{ i18n.t(message) }}</mat-error>
+          }
         </mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>{{ i18n.t('Type') }}</mat-label>
@@ -272,7 +281,11 @@
         }
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>{{ i18n.t('Owner') }}</mat-label>
-          <select matNativeControl formControlName="ownerMemberId">
+          <select
+            matNativeControl
+            [errorStateMatcher]="editorErrorMatcher"
+            formControlName="ownerMemberId"
+          >
             <option value="">{{ i18n.t('Household') }}</option>
             @if (editing() && inactiveOwner(selected()?.ownerMemberId ?? null)) {
               <option [value]="selected()!.ownerMemberId" disabled>
@@ -287,6 +300,9 @@
               }
             }
           </select>
+          @if (editorErrors().ownerMemberId; as message) {
+            <mat-error>{{ i18n.t(message) }}</mat-error>
+          }
         </mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>{{ i18n.t('Designation') }}</mat-label>
@@ -302,10 +318,14 @@
               matInput
               id="account-bank-name"
               aria-describedby="account-card-hint"
+              [errorStateMatcher]="editorErrorMatcher"
               formControlName="bankName"
               maxlength="100"
               autocomplete="off"
             />
+            @if (editorErrors().bankName; as message) {
+              <mat-error>{{ i18n.t(message) }}</mat-error>
+            }
           </mat-form-field>
         </div>
         <div class="card-field">
@@ -317,11 +337,15 @@
               matInput
               id="account-card-last-four"
               aria-describedby="account-card-hint"
+              [errorStateMatcher]="editorErrorMatcher"
               formControlName="cardLastFour"
               inputmode="numeric"
               maxlength="4"
               autocomplete="off"
             />
+            @if (editorErrors().cardLastFour; as message) {
+              <mat-error>{{ i18n.t(message) }}</mat-error>
+            }
           </mat-form-field>
         </div>
         <p class="hint wide" id="account-card-hint">
@@ -334,15 +358,33 @@
         @if (!editing()) {
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ i18n.t('Opening balance') }}</mat-label>
-            <input matInput formControlName="opening" inputmode="decimal" required />
+            <input
+              matInput
+              [errorStateMatcher]="editorErrorMatcher"
+              formControlName="opening"
+              inputmode="decimal"
+              required
+            />
             <span matTextSuffix>&nbsp;{{ form.controls.currency.value }}</span>
             <mat-hint>{{
               i18n.t('Use a dot as the decimal separator, for example 10.50.')
             }}</mat-hint>
+            @if (editorErrors().opening; as message) {
+              <mat-error>{{ i18n.t(message) }}</mat-error>
+            }
           </mat-form-field>
           <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
             <mat-label>{{ i18n.t('As of date') }}</mat-label>
-            <input matInput type="date" formControlName="date" required />
+            <input
+              matInput
+              type="date"
+              [errorStateMatcher]="editorErrorMatcher"
+              formControlName="date"
+              required
+            />
+            @if (editorErrors().date; as message) {
+              <mat-error>{{ i18n.t(message) }}</mat-error>
+            }
           </mat-form-field>
         }
       </div>
