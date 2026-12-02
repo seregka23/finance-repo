@@ -142,6 +142,145 @@ describe('account household boundaries', () => {
     expect(overlay.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe('2026-01-02');
   });
 
+  it('links creation errors to their controls and clears each error on correction', async () => {
+    const { fixture, element, overlay, service } = await setup(async () => ({ accounts: [] }));
+    const saved = account('created', 'Everyday account');
+    service.create.mockResolvedValue(saved);
+    service.get.mockResolvedValue(saved);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    element.querySelector<HTMLButtonElement>('.pagehead button')!.click();
+    await fixture.whenStable();
+
+    const input = (name: string) =>
+      overlay.querySelector<HTMLInputElement>(`[formcontrolname="${name}"]`)!;
+    const update = (name: string, value: string) => {
+      input(name).value = value;
+      input(name).dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const descriptions = (name: string) =>
+      (input(name).getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => overlay.querySelector(`[id="${id}"]`)?.textContent?.trim())
+        .filter(Boolean);
+    const isInvalid = (name: string) => input(name).getAttribute('aria-invalid') === 'true';
+    const submit = () => overlay.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    const hint = 'Enter both fields to help match bank messages. Never enter the full card number.';
+
+    update('name', '   ');
+    update('opening', '7.999');
+    update('date', '');
+    update('cardLastFour', '0012');
+    await fixture.whenStable();
+    submit();
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(input('name'));
+    expect(service.create).not.toHaveBeenCalled();
+    expect(descriptions('name')).toContain('Enter an account name.');
+    expect(descriptions('bankName')).toEqual(
+      expect.arrayContaining([hint, 'Enter a bank name for these card digits.']),
+    );
+    expect(descriptions('opening')).toContain(
+      'Enter a valid opening balance with at most two decimal places.',
+    );
+    expect(descriptions('date')).toContain('Enter a valid opening date.');
+    expect(['name', 'bankName', 'opening', 'date'].every(isInvalid)).toBe(true);
+
+    update('name', ' Everyday account ');
+    update('bankName', ' Sample Bank ');
+    update('cardLastFour', '12x');
+    await fixture.whenStable();
+
+    expect(isInvalid('name')).toBe(false);
+    expect(isInvalid('bankName')).toBe(false);
+    expect(descriptions('bankName')).toEqual([hint]);
+    expect(descriptions('cardLastFour')).toEqual(
+      expect.arrayContaining([hint, 'Enter exactly four card digits.']),
+    );
+    expect(isInvalid('opening')).toBe(true);
+    expect(isInvalid('date')).toBe(true);
+
+    submit();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(input('cardLastFour'));
+    update('cardLastFour', '');
+    await fixture.whenStable();
+    expect(isInvalid('cardLastFour')).toBe(true);
+    update('cardLastFour', '0012');
+    update('opening', '90071992547409.92');
+    await fixture.whenStable();
+    submit();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(input('opening'));
+    expect(descriptions('opening')).toContain('Enter a smaller opening balance.');
+    expect(service.create).not.toHaveBeenCalled();
+
+    update('opening', '7.99');
+    update('date', '10000-02-03');
+    await fixture.whenStable();
+    submit();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(input('date'));
+    expect(descriptions('date')).toContain('Enter a valid opening date.');
+    expect(service.create).not.toHaveBeenCalled();
+
+    update('date', '2026-02-03');
+    await fixture.whenStable();
+    expect(descriptions('cardLastFour')).toEqual([hint]);
+
+    submit();
+    await fixture.whenStable();
+    expect(service.create).toHaveBeenCalledWith(
+      'one',
+      expect.objectContaining({
+        name: 'Everyday account',
+        bankName: 'Sample Bank',
+        cardLastFour: '0012',
+        openingBalanceMinor: '799',
+        openingDate: '2026-02-03',
+      }),
+    );
+  });
+
+  it('focuses an inactive owner on edit and clears the error when Household is selected', async () => {
+    const row = { ...account('editable', 'Checking account'), ownerMemberId: 'former', version: 2 };
+    const { fixture, service, overlay } = await setup(async () => ({ accounts: [row] }));
+    service.get.mockResolvedValue(row);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    service.update.mockResolvedValue({ ...row, ownerMemberId: null });
+    const page = TestbedHarnessEnvironment.loader(fixture);
+    const overlays = TestbedHarnessEnvironment.documentRootLoader(fixture);
+    await (await page.getHarness(MatButtonHarness.with({ text: row.name }))).click();
+    await (await page.getHarness(MatButtonHarness.with({ text: 'Edit account' }))).click();
+    const dialog = await overlays.getHarness(MatDialogHarness);
+    const save = await dialog.getHarness(MatButtonHarness.with({ text: 'Save changes' }));
+    await save.click();
+
+    const owner = overlay.querySelector<HTMLSelectElement>(
+      'select[formcontrolname="ownerMemberId"]',
+    )!;
+    expect(document.activeElement).toBe(owner);
+    expect(owner.getAttribute('aria-invalid')).toBe('true');
+    const error = overlay.querySelector(`[id="${owner.getAttribute('aria-describedby')}"]`);
+    expect(error?.textContent?.trim()).toBe('Choose an active owner or Household.');
+    expect(overlay.querySelector('[formcontrolname="opening"]')).toBeNull();
+    expect(overlay.querySelector('[formcontrolname="date"]')).toBeNull();
+    expect(service.update).not.toHaveBeenCalled();
+
+    owner.value = '';
+    owner.dispatchEvent(new Event('change', { bubbles: true }));
+    await fixture.whenStable();
+    expect(owner.getAttribute('aria-invalid')).toBe('false');
+    expect(overlay.querySelector('mat-error')).toBeNull();
+
+    await save.click();
+    expect(service.update).toHaveBeenCalledWith(
+      'one',
+      row.id,
+      expect.objectContaining({ ownerMemberId: null, version: row.version }),
+    );
+  });
+
   it('retains locked currency when saving changes in the account dialog', async () => {
     const row: Account = {
       ...account('one-account', 'Euro savings'),

@@ -153,8 +153,6 @@ export const sr: Record<Message, string> = {
   'Last four card digits (optional)': 'Poslednje četiri cifre kartice (opciono)',
   'Enter both fields to help match bank messages. Never enter the full card number.':
     'Unesite oba polja za povezivanje poruka banke. Ne unosite ceo broj kartice.',
-  'Enter a bank name and exactly four card digits, or leave both blank.':
-    'Unesite naziv banke i tačno četiri cifre kartice ili ostavite oba polja prazna.',
   sms: 'SMS',
   screenshot: 'snimak ekrana',
   receipt: 'račun',
@@ -372,9 +370,16 @@ export const sr: Record<Message, string> = {
   'Something went wrong. Please try again.': 'Došlo je do greške. Pokušajte ponovo.',
   'Could not reach the server. Please check your connection and try again.':
     'Nije moguće povezati se sa serverom. Proverite vezu i pokušajte ponovo.',
-  'Enter a name, a valid opening amount with at most two decimal places, and an opening date.':
-    'Unesite naziv, ispravan početni iznos sa najviše dve decimale i početni datum.',
   'Choose an active owner or Household.': 'Izaberite aktivnog vlasnika ili domaćinstvo.',
+  'Enter an account name.': 'Unesite naziv računa.',
+  'Enter an account name of at most 100 characters.': 'Unesite naziv računa do 100 znakova.',
+  'Enter a bank name for these card digits.': 'Unesite naziv banke za ove cifre kartice.',
+  'Enter a bank name of at most 100 characters.': 'Unesite naziv banke do 100 znakova.',
+  'Enter exactly four card digits.': 'Unesite tačno četiri cifre kartice.',
+  'Enter a valid opening balance with at most two decimal places.':
+    'Unesite ispravno početno stanje sa najviše dve decimale.',
+  'Enter a smaller opening balance.': 'Unesite manje početno stanje.',
+  'Enter a valid opening date.': 'Unesite ispravan datum početnog stanja.',
   'Account updated.': 'Račun je ažuriran.',
   'Account created.': 'Račun je napravljen.',
   'Account restored.': 'Račun je vraćen.',

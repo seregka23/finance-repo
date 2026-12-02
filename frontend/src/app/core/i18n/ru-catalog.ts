@@ -149,8 +149,6 @@ export const ru = {
   'Last four card digits (optional)': 'Последние четыре цифры карты (необязательно)',
   'Enter both fields to help match bank messages. Never enter the full card number.':
     'Заполните оба поля для сопоставления SMS банка. Не вводите полный номер карты.',
-  'Enter a bank name and exactly four card digits, or leave both blank.':
-    'Введите название банка и ровно четыре цифры карты либо оставьте оба поля пустыми.',
   sms: 'SMS',
   screenshot: 'снимок экрана',
   receipt: 'чек',
@@ -365,9 +363,18 @@ export const ru = {
   'Something went wrong. Please try again.': 'Что-то пошло не так. Попробуйте ещё раз.',
   'Could not reach the server. Please check your connection and try again.':
     'Не удалось связаться с сервером. Проверьте подключение и попробуйте снова.',
-  'Enter a name, a valid opening amount with at most two decimal places, and an opening date.':
-    'Введите название, начальную сумму не более чем с двумя знаками после точки и дату.',
   'Choose an active owner or Household.': 'Выберите активного владельца или семью.',
+  'Enter an account name.': 'Введите название счёта.',
+  'Enter an account name of at most 100 characters.':
+    'Введите название счёта длиной не более 100 символов.',
+  'Enter a bank name for these card digits.': 'Укажите название банка для этих цифр карты.',
+  'Enter a bank name of at most 100 characters.':
+    'Введите название банка длиной не более 100 символов.',
+  'Enter exactly four card digits.': 'Введите ровно четыре цифры карты.',
+  'Enter a valid opening balance with at most two decimal places.':
+    'Введите начальный баланс с точностью до двух знаков после запятой.',
+  'Enter a smaller opening balance.': 'Укажите меньший начальный баланс.',
+  'Enter a valid opening date.': 'Укажите допустимую дату начального баланса.',
   'Account updated.': 'Счёт обновлён.',
   'Account created.': 'Счёт создан.',
   'Account restored.': 'Счёт восстановлен.',
