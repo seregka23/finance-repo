@@ -3,7 +3,7 @@ import { Component, inject, input, signal } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
-import { Api, ApiError } from '../../../core/api';
+import { Api } from '../../../core/api';
 
 @Component({
   selector: 'app-auth-panel',
@@ -15,6 +15,7 @@ export class AuthPanel {
   protected readonly i18n = inject(Localization);
   private readonly api = inject(Api);
   readonly invite = input('');
+  protected readonly sessionNotice = this.api.sessionNotice;
   protected readonly authMode = signal<'login' | 'register' | null>(null);
   protected readonly authPending = signal(false);
   protected readonly authError = signal('');
@@ -44,7 +45,8 @@ export class AuthPanel {
       await this.api.refreshSession();
       this.authMode.set(null);
     } catch (e) {
-      this.authError.set(await this.api.handleError(e));
+      const message = await this.api.handleError(e);
+      this.authError.set(message === this.sessionNotice() ? '' : message);
     } finally {
       this.authPending.set(false);
     }

@@ -12,6 +12,7 @@ export class Api {
   private readonly state = inject(SessionState);
   readonly session = this.state.session;
   readonly selectedId = this.state.selectedId;
+  readonly sessionNotice = this.state.sessionNotice;
 
   request<T>(
     path: string,

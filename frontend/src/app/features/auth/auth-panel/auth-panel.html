@@ -1,6 +1,9 @@
 <section class="welcome panel">
   <h1>Family Finance</h1>
   <p>{{ i18n.t('A shared place for your household finances.') }}</p>
+  @if (sessionNotice(); as message) {
+    <div class="alert" role="alert">{{ i18n.t(message) }}</div>
+  }
   @if (invite()) {
     <p class="notice">
       {{ i18n.t('You have an invitation. Sign in with the invited email address to review it.') }}

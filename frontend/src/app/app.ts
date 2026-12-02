@@ -101,15 +101,14 @@ export class App {
           await this.api.refreshSession();
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 401)) throw e;
-          this.api.session.set(null);
-          this.api.selectedId.set(null);
+          await this.api.handleError(e);
         }
       } else {
         this.api.session.set(null);
         this.api.selectedId.set(null);
       }
     } catch (e) {
-      this.error.set(await this.api.handleError(e));
+      await this.showRequestError(e);
     } finally {
       this.loading.set(false);
     }
@@ -118,7 +117,7 @@ export class App {
     try {
       await this.api.request('/auth/logout', 'POST');
     } catch (e) {
-      this.error.set(await this.api.handleError(e));
+      await this.showRequestError(e);
       return;
     }
     this.api.session.set(null);
@@ -135,10 +134,14 @@ export class App {
       this.invite.set('');
       await this.api.refreshSession(h.id);
     } catch (e) {
-      this.error.set(await this.api.handleError(e));
+      await this.showRequestError(e);
     } finally {
       this.accepting.set(false);
     }
+  }
+  private async showRequestError(error: unknown): Promise<void> {
+    const message = await this.api.handleError(error);
+    this.error.set(message === this.api.sessionNotice() ? '' : message);
   }
   protected dismissInvite(): void {
     sessionStorage.removeItem('family-invite');
