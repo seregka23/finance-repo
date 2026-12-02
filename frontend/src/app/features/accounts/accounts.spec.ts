@@ -55,6 +55,7 @@ async function setup(list: (h: string) => Promise<{ accounts: Account[] }>) {
     get: vi.fn(),
     movements: vi.fn(),
     update: vi.fn(),
+    adjust: vi.fn(),
   };
   const load = vi.fn().mockResolvedValue(undefined);
   TestBed.configureTestingModule({
@@ -140,6 +141,59 @@ describe('account household boundaries', () => {
     element.querySelector<HTMLButtonElement>('.pagehead button')!.click();
     await fixture.whenStable();
     expect(overlay.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe('2026-01-02');
+  });
+
+  it('starts a new adjustment when opening a different account or creating one', async () => {
+    vi.setSystemTime(new Date('2026-01-01T23:30:00Z'));
+    const euro: Account = { ...account('euro', 'Euro savings'), currency: 'EUR' };
+    const cash = account('cash', 'Cash');
+    const newAccount = account('new', 'New bank account');
+    const { fixture, element, overlay, service } = await setup(async () => ({
+      accounts: [euro, cash],
+    }));
+    service.get.mockImplementation(async (_householdId, id) =>
+      [euro, cash, newAccount].find((row) => row.id === id),
+    );
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    service.create.mockResolvedValue(newAccount);
+
+    const page = TestbedHarnessEnvironment.loader(fixture);
+    const click = async (text: string) =>
+      (await page.getHarness(MatButtonHarness.with({ text }))).click();
+    const field = (name: 'amount' | 'date') =>
+      element.querySelector<HTMLInputElement>(`[formcontrolname="${name}"]`)!;
+    const enterDraft = async () => {
+      field('amount').value = '+11.22';
+      field('amount').dispatchEvent(new Event('input', { bubbles: true }));
+      field('date').value = '2025-11-30';
+      field('date').dispatchEvent(new Event('input', { bubbles: true }));
+      await click('Review change');
+    };
+    const expectFreshDraft = () => {
+      expect(field('amount').value).toBe('');
+      expect(field('date').value).toBe('2026-01-02');
+      expect(element.textContent).not.toContain('Confirm balance change');
+    };
+
+    await click(euro.name);
+    await enterDraft();
+    expect(element.textContent).toContain('Confirm balance change');
+    await click(euro.name);
+    expect(field('amount').value).toBe('+11.22');
+    expect(field('date').value).toBe('2025-11-30');
+    await click(cash.name);
+    expectFreshDraft();
+
+    await enterDraft();
+    await click('Add account');
+    const name = overlay.querySelector<HTMLInputElement>('[formcontrolname="name"]')!;
+    name.value = newAccount.name;
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    overlay.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await fixture.whenStable();
+    expect(element.querySelector('#detail-heading')?.textContent?.trim()).toBe(newAccount.name);
+    expectFreshDraft();
+    expect(service.adjust).not.toHaveBeenCalled();
   });
 
   it('links creation errors to their controls and clears each error on correction', async () => {

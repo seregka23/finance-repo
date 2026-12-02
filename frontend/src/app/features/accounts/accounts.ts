@@ -175,15 +175,13 @@ export class Accounts {
       untracked(() => this.closeEditor());
       this.rows.set([]);
       this.members.set([]);
-      this.selected.set(null);
+      this.selectAccount(null);
       this.movements.set([]);
       this.loading.set(false);
       this.historyLoading.set(false);
       this.loadError.set('');
       this.error.set('');
       this.success.set('');
-      this.adjustmentReview.set(false);
-      this.adjustment.reset({ amount: '', date: this.today() });
       this.status.set('all');
       this.resetForm();
       if (id) void this.load(id, generation);
@@ -238,9 +236,16 @@ export class Accounts {
   protected setStatus(event: Event): void {
     this.status.set((event.target as HTMLSelectElement).value as 'all' | 'active' | 'archived');
   }
+  private selectAccount(row: Account | null): void {
+    if (!row || row.id !== this.selected()?.id) {
+      this.adjustment.reset({ amount: '', date: this.today() });
+    }
+    this.adjustmentReview.set(false);
+    this.selected.set(row);
+  }
   protected closeDetails(): void {
     this.detailGeneration++;
-    this.selected.set(null);
+    this.selectAccount(null);
     this.historyLoading.set(false);
   }
   protected async open(row: Account): Promise<void> {
@@ -249,8 +254,7 @@ export class Accounts {
     if (!id) return;
     const g = this.generation;
     const d = ++this.detailGeneration;
-    this.selected.set(row);
-    this.adjustmentReview.set(false);
+    this.selectAccount(row);
     this.movements.set([]);
     this.cursor.set(null);
     this.historyError.set('');
@@ -412,7 +416,7 @@ export class Accounts {
       (saved) => {
         this.replace(saved);
         this.closeEditor();
-        this.selected.set(saved);
+        this.selectAccount(saved);
         this.success.set(row ? 'Account updated.' : 'Account created.');
         const resume = this.route.snapshot.queryParamMap.get('importDraft');
         if (!row && resume)
