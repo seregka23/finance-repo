@@ -7,6 +7,7 @@ import {
   ElementRef,
   inject,
   Injector,
+  Renderer2,
   signal,
   viewChild,
 } from '@angular/core';
@@ -59,6 +60,7 @@ export class App {
   }
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
+  private readonly renderer = inject(Renderer2);
   private readonly injector = inject(Injector);
   private readonly content = viewChild.required<ElementRef<HTMLElement>>('content');
   private pendingResultFocus: ActionFocus | null = null;
@@ -114,7 +116,11 @@ export class App {
   }
   protected retry(event: Event): void {
     this.pendingResultFocus?.release();
-    this.pendingResultFocus = captureActionFocus(this.document, event.currentTarget as HTMLElement);
+    this.pendingResultFocus = captureActionFocus(
+      this.document,
+      this.renderer,
+      event.currentTarget as HTMLElement,
+    );
     void this.load();
   }
   protected onAuthenticated(focus: ActionFocus): void {

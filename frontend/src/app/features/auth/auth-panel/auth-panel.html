@@ -24,6 +24,7 @@
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ i18n.t('Email address') }}</mat-label>
         <input
+          #emailField
           matInput
           id="auth-email"
           name="email"
@@ -53,6 +54,7 @@
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>{{ i18n.t('Confirm password') }}</mat-label>
           <input
+            #confirmationField
             matInput
             id="auth-confirmation"
             name="confirmation"
@@ -65,7 +67,7 @@
         </mat-form-field>
       }
       @if (authError()) {
-        <div id="auth-submit-error" class="alert" role="alert" tabindex="-1">
+        <div #submitError id="auth-submit-error" class="alert" role="alert" tabindex="-1">
           {{ i18n.t(authError()) }}
         </div>
       }
