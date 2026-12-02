@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 import { App } from './app';
 import { Api, ApiError } from './core/api';
 
-@Component({ template: '<h1>Protected test page</h1>' })
+@Component({ template: '<h1 tabindex="-1">Protected test page</h1>' })
 class ProtectedTestPage {}
 
 beforeEach(() => localStorage.setItem('family-finance-language', 'en'));
@@ -53,9 +53,11 @@ describe('household session', () => {
     });
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter([])],
+      providers: [provideRouter([{ path: 'accounts', component: ProtectedTestPage }])],
     }).compileComponents();
     const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/accounts?create=1');
     fixture.detectChanges();
     await vi.waitFor(() => {
       fixture.detectChanges();
@@ -74,11 +76,13 @@ describe('household session', () => {
     set('#auth-email', 'a@example.com');
     set('#auth-password', 'longpassword123');
     set('#auth-confirmation', 'differentpassword');
+    element.querySelector<HTMLButtonElement>('app-auth-panel button[type="submit"]')!.focus();
     element
       .querySelector('form')!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(element.textContent).toContain('Passwords do not match');
+    expect(document.activeElement).toBe(element.querySelector('#auth-confirmation'));
     set('#auth-confirmation', 'longpassword123');
     element
       .querySelector('form')!
@@ -92,6 +96,8 @@ describe('household session', () => {
       }),
     );
     expect(TestBed.inject(Api).session()?.user.email).toBe('a@example.com');
+    expect(router.url).toBe('/accounts?create=1');
+    expect(document.activeElement?.textContent).toBe('Protected test page');
   });
   it('explains a session expiry once and restores the same route after signing in again', async () => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -155,6 +161,7 @@ describe('household session', () => {
     const submit = async (password: string) => {
       element.querySelector<HTMLInputElement>('#auth-email')!.value = 'a@example.com';
       element.querySelector<HTMLInputElement>('#auth-password')!.value = password;
+      element.querySelector<HTMLButtonElement>('app-auth-panel button[type="submit"]')!.focus();
       element
         .querySelector('app-auth-panel form')!
         .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -162,17 +169,99 @@ describe('household session', () => {
     };
     await submit('wrong-password');
     expect(alerts()).toEqual([expiredMessage, 'Invalid email or password.']);
+    expect(document.activeElement).toBe(element.querySelector('#auth-email'));
 
     await submit('valid-password');
     expect(router.url).toBe('/accounts?create=1');
     expect(element.textContent).toContain('Protected test page');
     expect(alerts()).toEqual([]);
+    expect(document.activeElement?.textContent).toBe('Protected test page');
 
     button('Sign out').click();
     await fixture.whenStable();
     expect(element.querySelector('app-auth-panel')).not.toBeNull();
     expect(alerts()).toEqual([]);
   });
+  it('focuses the result of startup retry, including a deferred sign-in panel', async () => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    const responses = [
+      json({ error: { code: 'REQUEST_FAILED' } }, 503),
+      json({ error: { code: 'REQUEST_FAILED' } }, 503),
+      json({ configured: false }),
+      json({ configured: true }),
+    ];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      String(url).endsWith('/auth/config') ? responses.shift()! : json({}, 401),
+    );
+    TestBed.configureTestingModule({ imports: [App], providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(App);
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (text: string) =>
+      Array.from(element.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === text,
+      )!;
+    const retry = async (label: string) => {
+      button(label).focus();
+      button(label).click();
+      await fixture.whenStable();
+    };
+    await fixture.whenStable();
+    expect(element.querySelector('#startup-error')).not.toBeNull();
+    expect(document.activeElement).not.toBe(element.querySelector('#startup-error'));
+
+    await retry('Retry');
+    expect(document.activeElement).toBe(element.querySelector('#startup-error'));
+    await retry('Retry');
+    expect(document.activeElement).toBe(element.querySelector('.welcome h1'));
+    expect(button('Try again')).toBeDefined();
+    await retry('Try again');
+    expect(document.activeElement).toBe(element.querySelector('app-auth-panel h1'));
+    expect(button('Sign in')).toBeDefined();
+  });
+
+  it('focuses a server alert while allowing the user to move focus during submission', async () => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    let respond!: (response: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/auth/config')) return json({ configured: true });
+      if (String(url).endsWith('/session')) return json({}, 401);
+      return new Promise((resolve) => (respond = resolve));
+    });
+    TestBed.configureTestingModule({ imports: [App], providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(App);
+    const element = fixture.nativeElement as HTMLElement;
+    await fixture.whenStable();
+    element.querySelector<HTMLButtonElement>('app-auth-panel .auth-choices button')!.click();
+    await fixture.whenStable();
+    const email = element.querySelector<HTMLInputElement>('#auth-email')!;
+    const password = element.querySelector<HTMLInputElement>('#auth-password')!;
+    email.value = 'a@example.com';
+    password.value = 'valid-password';
+    const submit = () => {
+      element.querySelector<HTMLButtonElement>('app-auth-panel button[type="submit"]')!.focus();
+      element
+        .querySelector('app-auth-panel form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    };
+
+    submit();
+    respond(json({ error: { code: 'RATE_LIMITED' } }, 429));
+    await fixture.whenStable();
+    const alert = element.querySelector('#auth-submit-error');
+    expect(alert?.textContent).toContain('Too many requests. Please try again later.');
+    expect(document.activeElement).toBe(alert);
+
+    submit();
+    await fixture.whenStable();
+    email.focus();
+    respond(json({ error: { code: 'REQUEST_FAILED' } }, 503));
+    await fixture.whenStable();
+    expect(element.querySelector('#auth-submit-error')?.textContent).toContain(
+      'Something went wrong. Please try again.',
+    );
+    expect(document.activeElement).toBe(email);
+  });
+
   it('preserves a selected household only while it remains in the session', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch');
     fetchMock.mockResolvedValueOnce(

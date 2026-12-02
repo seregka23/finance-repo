@@ -104,14 +104,14 @@
         </details>
       }
     </div>
-    <div class="content">
+    <div class="content" #content>
       @if (loading()) {
         <p role="status">{{ i18n.t('Loading your workspace…') }}</p>
       } @else {
         @if (error()) {
-          <div class="alert" role="alert">
+          <div id="startup-error" class="alert" role="alert" tabindex="-1">
             {{ i18n.t(error()) }}
-            <button matButton type="button" (click)="load()">{{ i18n.t('Retry') }}</button>
+            <button matButton type="button" (click)="retry($event)">{{ i18n.t('Retry') }}</button>
             <button matButton type="button" (click)="reloadPage()">
               {{ i18n.t('Reload page') }}
             </button>
@@ -119,17 +119,21 @@
         }
         @if (config() && !config()!.configured) {
           <section class="welcome panel">
-            <h1>Family Finance</h1>
+            <h1 tabindex="-1">Family Finance</h1>
             <p>
               {{ i18n.t('Sign-in is temporarily unavailable. Please try again.') }}
             </p>
-            <button matButton="outlined" type="button" (click)="load()">
+            <button matButton="outlined" type="button" (click)="retry($event)">
               {{ i18n.t('Try again') }}
             </button>
           </section>
         } @else if (config()?.configured && !api.session()) {
           @defer (when config()?.configured) {
-            <app-auth-panel [invite]="invite()" />
+            <app-auth-panel
+              [invite]="invite()"
+              (ready)="focusResult()"
+              (authenticated)="onAuthenticated($event)"
+            />
           } @loading {
             <p role="status">{{ i18n.t('Loading your workspace…') }}</p>
           }
@@ -160,7 +164,7 @@
               </div>
             </section>
           }
-          <router-outlet />
+          <router-outlet (activate)="focusResult()" />
         }
       }
     </div>
