@@ -119,6 +119,19 @@ async function expectFocus(page, locator, label) {
     )
     .catch(() => assert.fail(`${label} did not receive focus`));
 }
+async function tabToAuthButton(page, label) {
+  await page.keyboard.press("Tab");
+  const button = page.getByRole("button", exact(label));
+  await expectFocus(page, button, label);
+  const { outlineStyle, outlineWidth } = await button.evaluate((element) => {
+    const { outlineStyle, outlineWidth } = getComputedStyle(element);
+    return { outlineStyle, outlineWidth };
+  });
+  assert.ok(
+    outlineStyle === "solid" && Number.parseFloat(outlineWidth) >= 2,
+    `${label} has no visible keyboard focus outline (${outlineStyle}, ${outlineWidth})`,
+  );
+}
 async function smokeDialog(page, opener, name, initial, label) {
   await page.waitForFunction(
     (element) => !element.disabled,
@@ -165,15 +178,20 @@ async function smokeAuth(page, base) {
           await expectFocus(page, email, t("Sign in"));
           await fits(page, t("Sign in"));
           await axe(page, t("Sign in"));
-          await page
-            .getByRole("button", exact(t("Need an account? Create account")))
-            .press("Enter");
+          await page.keyboard.press("Tab");
+          await tabToAuthButton(page, t("Sign in"));
+          await tabToAuthButton(page, t("Need an account? Create account"));
+          await page.keyboard.press("Enter");
           await page
             .getByLabel(t("Confirm password"), { exact: true })
             .waitFor();
           await expectFocus(page, email, t("Create account"));
           await fits(page, t("Create account"));
           await axe(page, t("Create account"));
+          await page.keyboard.press("Tab");
+          await page.keyboard.press("Tab");
+          await tabToAuthButton(page, t("Create account"));
+          await tabToAuthButton(page, t("Already have an account? Sign in"));
         },
       );
     }
