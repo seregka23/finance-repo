@@ -4,7 +4,7 @@
 
 <ng-template #dialog>
   <h2 mat-dialog-title id="feedback-heading">{{ i18n.t('Send feedback') }}</h2>
-  <mat-dialog-content>
+  <mat-dialog-content #content>
     <div class="feedback-content">
       @if (issue(); as sent) {
         <p role="status">{{ i18n.t('Feedback sent.') }}</p>

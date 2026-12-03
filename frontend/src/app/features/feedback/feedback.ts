@@ -47,6 +47,7 @@ export class Feedback {
   private readonly injector = inject(Injector);
   private readonly renderer = inject(Renderer2);
   private readonly dialog = viewChild.required<TemplateRef<unknown>>('dialog');
+  private readonly content = viewChild('content', { read: ElementRef<HTMLElement> });
   private readonly trigger = viewChild.required('trigger', { read: ElementRef<HTMLButtonElement> });
   private dialogRef: MatDialogRef<unknown> | null = null;
   protected readonly error = signal('');
@@ -112,18 +113,40 @@ export class Feedback {
     const ref = this.dialogs.open(this.dialog(), {
       width: '480px',
       maxWidth: 'calc(100vw - 32px)',
+      maxHeight: '100dvh',
       ariaModal: true,
       autoFocus: '#feedback-title',
       restoreFocus: false,
     });
     this.dialogRef = ref;
+    const stopResizeListener = this.renderer.listen('window', 'resize', () =>
+      this.keepFocusedControlVisible(),
+    );
     ref.afterClosed().subscribe(() => {
+      stopResizeListener();
       this.dialogRef = null;
       if (this.destroyRef.destroyed) return;
       const profile = trigger.closest('details');
       (profile && !profile.open ? profile.querySelector('summary') : trigger)?.focus();
     });
   }
+  private keepFocusedControlVisible(): void {
+    const content = this.content()?.nativeElement;
+    const focused = content?.ownerDocument.activeElement;
+    if (!content || !focused || !content.contains(focused)) return;
+
+    const { top, bottom } = content.getBoundingClientRect();
+    const field = focused.closest('mat-form-field');
+    const bounds = (field ?? focused).getBoundingClientRect();
+    const labelTop = field?.querySelector('label')?.getBoundingClientRect().top;
+    const fieldTop = Math.min(bounds.top, labelTop ?? bounds.top);
+    if (fieldTop < top) {
+      content.scrollTop += fieldTop - top;
+    } else if (bounds.bottom > bottom) {
+      content.scrollTop += Math.min(bounds.bottom - bottom, fieldTop - top);
+    }
+  }
+
   private async send(): Promise<void> {
     const { title: rawTitle, message: rawMessage } = this.model();
     const title = rawTitle.trim(),
