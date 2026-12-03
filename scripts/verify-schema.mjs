@@ -387,6 +387,7 @@ async function verify() {
           "0013_feedback_screenshot_cleanup.sql",
           "0014_planned_expenses.sql",
           "0014_refunds_without_rsd_conversion.sql",
+          "0015_planned_expense_create_access.sql",
         ],
       );
       assert.deepEqual(

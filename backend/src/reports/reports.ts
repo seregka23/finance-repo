@@ -27,7 +27,7 @@ interface ReportRow {
   rsdEquivalentMinor: string | null;
   exchangeRate: string | null;
 }
-export interface BalanceRow {
+interface BalanceRow {
   currency: string;
   kind: 'balance' | 'reserve';
   amountMinor: string;
@@ -163,9 +163,6 @@ export function summarizeReport(
     })).sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
   };
 }
-export function balanceRows(householdId: string, endDate: string | null) {
-  return Prisma.sql`SELECT a.currency,'balance' AS kind,CAST(m.amount_minor AS TEXT) AS amountMinor FROM accounts a JOIN account_movements m ON m.household_id=a.household_id AND m.account_id=a.id WHERE a.household_id=${householdId} AND (${endDate} IS NULL OR m.movement_date<=${endDate}) UNION ALL SELECT a.currency,'reserve' AS kind,CAST(r.amount_minor AS TEXT) AS amountMinor FROM accounts a JOIN reserve_movements r ON r.household_id=a.household_id AND r.account_id=a.id WHERE a.household_id=${householdId} AND (${endDate} IS NULL OR r.movement_date<=${endDate}) UNION ALL SELECT currency,'balance','0' FROM accounts WHERE household_id=${householdId}`;
-}
 export function summarizeBalances(rows: BalanceRow[]) {
   const values = new Map<string, { balance: bigint; reserve: bigint }>();
   for (const r of rows) {
@@ -191,6 +188,9 @@ export class ReportsService {
     const { startDate, endDate } = monthDateRange(m);
     return Prisma.sql`SELECT t.id,t.type,t.category_id AS categoryId,c.name AS categoryName,CASE WHEN t.type='refund' THEN COALESCE(NULLIF(t.merchant,''),purchase.merchant) ELSE t.merchant END AS merchant,v.movement_id AS movementId,v.currency,CAST(v.amount_minor AS TEXT) AS amountMinor,CAST(v.rsd_equivalent_minor AS TEXT) AS rsdEquivalentMinor,am.exchange_rate AS exchangeRate FROM transactions t LEFT JOIN categories c ON c.household_id=t.household_id AND c.id=t.category_id LEFT JOIN transactions purchase ON purchase.household_id=t.household_id AND purchase.id=t.parent_transaction_id LEFT JOIN transaction_reporting_movements v ON v.household_id=t.household_id AND v.transaction_id=t.id LEFT JOIN account_movements am ON am.household_id=v.household_id AND am.id=v.movement_id WHERE t.household_id=${h} AND t.status='posted' AND t.transaction_date>=${startDate} AND t.transaction_date<=${endDate} ORDER BY t.id,v.movement_id`;
   }
+  private balances(h: string, end: string | null) {
+    return Prisma.sql`SELECT a.currency,'balance' AS kind,CAST(m.amount_minor AS TEXT) AS amountMinor FROM accounts a JOIN account_movements m ON m.household_id=a.household_id AND m.account_id=a.id WHERE a.household_id=${h} AND (${end} IS NULL OR m.movement_date<=${end}) UNION ALL SELECT a.currency,'reserve' AS kind,CAST(r.amount_minor AS TEXT) AS amountMinor FROM accounts a JOIN reserve_movements r ON r.household_id=a.household_id AND r.account_id=a.id WHERE a.household_id=${h} AND (${end} IS NULL OR r.movement_date<=${end}) UNION ALL SELECT currency,'balance','0' FROM accounts WHERE household_id=${h}`;
+  }
   private recent(h: string) {
     return Prisma.sql`SELECT t.id,t.transaction_date AS transactionDate,t.type,t.merchant,c.name AS categoryName,CAST(COALESCE(d.amount_minor,td.debit_amount_minor,abs(am.amount_minor)) AS TEXT) AS amountMinor,COALESCE(d.currency,td.debit_currency,am.currency) AS currency,COALESCE(a.name,src.name,ma.name) AS accountName,dst.name AS toAccountName,CAST(td.credit_amount_minor AS TEXT) AS creditAmountMinor,td.credit_currency AS creditCurrency FROM transactions t LEFT JOIN categories c ON c.household_id=t.household_id AND c.id=t.category_id LEFT JOIN posting_details d ON d.household_id=t.household_id AND d.transaction_id=t.id LEFT JOIN transfer_details td ON td.household_id=t.household_id AND td.transaction_id=t.id LEFT JOIN accounts a ON a.household_id=t.household_id AND a.id=d.account_id LEFT JOIN accounts src ON src.household_id=t.household_id AND src.id=td.from_account_id LEFT JOIN accounts dst ON dst.household_id=t.household_id AND dst.id=td.to_account_id LEFT JOIN account_movements am ON am.household_id=t.household_id AND am.id=(SELECT id FROM account_movements WHERE household_id=t.household_id AND transaction_id=t.id ORDER BY id LIMIT 1) LEFT JOIN accounts ma ON ma.household_id=t.household_id AND ma.id=am.account_id WHERE t.household_id=${h} AND t.status='posted' ORDER BY t.transaction_date DESC,t.id DESC LIMIT 15`;
   }
@@ -206,7 +206,7 @@ export class ReportsService {
     try {
       rows = await this.prisma.$queryRaw(Prisma.sql`
         WITH authorized AS (SELECT h.id FROM households h JOIN household_members member ON member.household_id=h.id AND member.identity_subject=${i.subject} AND member.status='active' WHERE h.id=${h} AND h.status='active'),
-        report_rows AS (${this.report(h, m)}), balance_rows AS (${balanceRows(h, end)}), recent_rows AS (${this.recent(h)})
+        report_rows AS (${this.report(h, m)}), balance_rows AS (${this.balances(h, end)}), recent_rows AS (${this.recent(h)})
         SELECT 'access' AS section,NULL AS payload,NULL AS ordinal FROM authorized
         UNION ALL SELECT 'report',json_object('id',r.id,'type',r.type,'categoryId',r.categoryId,'categoryName',r.categoryName,'merchant',r.merchant,'movementId',r.movementId,'currency',r.currency,'amountMinor',r.amountMinor,'rsdEquivalentMinor',r.rsdEquivalentMinor,'exchangeRate',r.exchangeRate),row_number() OVER (ORDER BY r.id,r.movementId) FROM report_rows r WHERE EXISTS(SELECT 1 FROM authorized)
         UNION ALL SELECT 'balance',json_object('currency',b.currency,'kind',b.kind,'amountMinor',b.amountMinor),NULL FROM balance_rows b WHERE EXISTS(SELECT 1 FROM authorized)

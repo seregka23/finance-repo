@@ -1,30 +1,29 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { apiError, unavailable } from '../auth/auth.errors.js';
 import type { Identity } from '../auth/auth.types.js';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
 import { PrismaService } from '../database/prisma.service.js';
 import {
   householdMonthForInstant,
   validateMonth,
 } from '../finance/calendar.js';
 import { parseMinor, sumMinor } from '../finance/money.js';
-import { Prisma } from '../generated/prisma/client.js';
 import { HouseholdAccessService } from '../households/household-access.service.js';
 import {
   invalid,
   notFound as householdNotFound,
 } from '../households/households.errors.js';
-import {
-  balanceRows,
-  summarizeBalances,
-  type BalanceRow,
-} from '../reports/reports.js';
 import type {
   CreatePlannedExpenseDto,
   PlannedExpensesQueryDto,
   UpdatePlannedExpenseDto,
 } from './planned-expenses.dto.js';
+
+const expenseFields = {
+  id: true,
+  month: true,
+  title: true,
+  amountMinor: true,
+} as const;
 
 function expenseNotFound() {
   return apiError(
@@ -32,6 +31,13 @@ function expenseNotFound() {
     'PLANNED_EXPENSE_NOT_FOUND',
     'Planned expense not found',
   );
+}
+
+function activeHousehold(identity: Identity) {
+  return {
+    status: 'active',
+    members: { some: { identitySubject: identity.subject, status: 'active' } },
+  };
 }
 
 function month(value: string) {
@@ -45,13 +51,15 @@ function month(value: string) {
 function expenseInput(input: UpdatePlannedExpenseDto) {
   const title = input.title.trim();
   if (!title || title.length > 200 || title.includes('\0')) throw invalid();
+
+  let amountMinor: bigint;
   try {
-    const amount = parseMinor(input.amountMinor);
-    if (amount <= 0n) throw invalid();
-    return { title, amountMinor: amount.toString() };
+    amountMinor = parseMinor(input.amountMinor);
   } catch {
     throw invalid();
   }
+  if (amountMinor <= 0n) throw invalid();
+  return { title, amountMinor };
 }
 
 export interface PlannedExpense {
@@ -61,18 +69,39 @@ export interface PlannedExpense {
   amountMinor: string;
 }
 
-type SnapshotRow =
-  | { section: 'access' }
-  | ({ section: 'expense' } & PlannedExpense)
-  | ({ section: 'balance' } & BalanceRow);
+function serializeExpense(
+  expense: Omit<PlannedExpense, 'amountMinor'> & { amountMinor: bigint },
+): PlannedExpense {
+  return { ...expense, amountMinor: expense.amountMinor.toString() };
+}
 
 @Injectable()
 export class PlannedExpensesService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
     private readonly prisma: PrismaService,
     private readonly access: HouseholdAccessService,
   ) {}
+
+  private async availableBalance(identity: Identity, householdId: string) {
+    const where = {
+      householdId,
+      account: { currency: 'RSD', household: activeHousehold(identity) },
+    };
+    const [movements, reserves] = await Promise.all([
+      this.prisma.accountMovement.findMany({
+        where,
+        select: { amountMinor: true },
+      }),
+      this.prisma.reserveMovement.findMany({
+        where,
+        select: { amountMinor: true },
+      }),
+    ]);
+    return (
+      sumMinor(movements.map(({ amountMinor }) => amountMinor)) -
+      sumMinor(reserves.map(({ amountMinor }) => amountMinor))
+    );
+  }
 
   async list(
     identity: Identity,
@@ -87,62 +116,34 @@ export class PlannedExpensesService {
       timeZone,
     );
     const selectedMonth = requestedMonth ?? currentMonth;
-    const current = selectedMonth === currentMonth;
-    let rows: SnapshotRow[];
-    try {
-      rows = await this.prisma.$queryRaw(Prisma.sql`
-        WITH authorized AS (
-          SELECT h.id FROM households h
-          JOIN household_members m ON m.household_id=h.id
-          WHERE h.id=${householdId} AND h.status='active'
-            AND m.identity_subject=${identity.subject} AND m.status='active'
-        )
-        SELECT 'access' AS section,NULL AS id,NULL AS month,NULL AS title,
-          NULL AS amountMinor,NULL AS currency,NULL AS kind
-        FROM authorized
-        UNION ALL
-        SELECT 'expense',p.id,p.month,p.title,CAST(p.amount_minor AS TEXT),NULL,NULL
-        FROM planned_expenses p JOIN authorized a ON a.id=p.household_id
-        WHERE p.month=${selectedMonth}
-        ${
-          current
-            ? Prisma.sql`UNION ALL
-          SELECT 'balance',NULL,NULL,NULL,b.amountMinor,b.currency,b.kind
-          FROM (${balanceRows(householdId, null)}) b
-          WHERE b.currency='RSD' AND EXISTS(SELECT 1 FROM authorized)`
-            : Prisma.empty
-        }
-        ORDER BY section,id
-      `);
-    } catch {
+    const [items, available] = await Promise.all([
+      this.prisma.plannedExpense.findMany({
+        where: {
+          householdId,
+          month: selectedMonth,
+          household: activeHousehold(identity),
+        },
+        orderBy: { id: 'asc' },
+        select: expenseFields,
+      }),
+      selectedMonth === currentMonth
+        ? this.availableBalance(identity, householdId)
+        : Promise.resolve(null),
+    ]).catch(() => {
       throw unavailable();
-    }
-    if (!rows.some(({ section }) => section === 'access'))
-      throw householdNotFound();
+    });
 
-    const items: PlannedExpense[] = [];
-    const balances: BalanceRow[] = [];
-    for (const row of rows) {
-      if (row.section === 'expense') {
-        const { id, month, title, amountMinor } = row;
-        items.push({ id, month, title, amountMinor });
-      } else if (row.section === 'balance') {
-        balances.push(row);
-      }
-    }
-    const total = sumMinor(items.map(({ amountMinor }) => BigInt(amountMinor)));
-    const availableMinor = current
-      ? (summarizeBalances(balances)[0]?.availableMinor ?? '0')
-      : null;
+    // Each query filters by active membership. Recheck access so an empty
+    // result after revocation is reported as a missing household.
+    await this.access.get(identity, householdId);
+    const total = sumMinor(items.map(({ amountMinor }) => amountMinor));
     return {
       month: selectedMonth,
-      items,
+      items: items.map(serializeExpense),
       totalMinor: total.toString(),
-      availableMinor,
+      availableMinor: available?.toString() ?? null,
       remainingMinor:
-        availableMinor === null
-          ? null
-          : (BigInt(availableMinor) - total).toString(),
+        available === null ? null : (available - total).toString(),
     };
   }
 
@@ -152,26 +153,28 @@ export class PlannedExpensesService {
     input: CreatePlannedExpenseDto,
   ) {
     const selectedMonth = month(input.month);
-    const { title, amountMinor } = expenseInput(input);
-    const id = crypto.randomUUID();
+    const values = expenseInput(input);
+    const { memberId } = await this.access.get(identity, householdId);
     const now = new Date().toISOString();
-    const [, result] = await this.access.batch(
-      identity,
-      householdId,
-      'member',
-      [
-        this.db
-          .prepare(
-            `INSERT INTO planned_expenses (id,household_id,month,title,amount_minor,created_at,updated_at)
-         VALUES (?,?,?,?,CAST(? AS INTEGER),?,?)
-         RETURNING id,month,title,CAST(amount_minor AS TEXT) AS amountMinor`,
-          )
-          .bind(id, householdId, selectedMonth, title, amountMinor, now, now),
-      ],
-    );
-    const item = result.results[0] as PlannedExpense | undefined;
-    if (!item) throw unavailable();
-    return item;
+    try {
+      const expense = await this.prisma.plannedExpense.create({
+        data: {
+          ...values,
+          id: crypto.randomUUID(),
+          householdId,
+          month: selectedMonth,
+          createdByMemberId: memberId,
+          createdAt: now,
+          updatedAt: now,
+        },
+        select: expenseFields,
+      });
+      return serializeExpense(expense);
+    } catch (error) {
+      if (String(error).includes('household_access_denied'))
+        throw householdNotFound();
+      throw unavailable();
+    }
   }
 
   async update(
@@ -180,39 +183,34 @@ export class PlannedExpensesService {
     id: string,
     input: UpdatePlannedExpenseDto,
   ) {
-    const { title, amountMinor } = expenseInput(input);
-    const [, result] = await this.access.batch(
-      identity,
-      householdId,
-      'member',
-      [
-        this.db
-          .prepare(
-            `UPDATE planned_expenses SET title=?,amount_minor=CAST(? AS INTEGER),updated_at=?
-         WHERE household_id=? AND id=?
-         RETURNING id,month,title,CAST(amount_minor AS TEXT) AS amountMinor`,
-          )
-          .bind(title, amountMinor, new Date().toISOString(), householdId, id),
-      ],
-    );
-    const item = result.results[0] as PlannedExpense | undefined;
-    if (!item) throw expenseNotFound();
-    return item;
+    const values = expenseInput(input);
+    const [expense] = await this.prisma.plannedExpense
+      .updateManyAndReturn({
+        where: { id, householdId, household: activeHousehold(identity) },
+        data: { ...values, updatedAt: new Date().toISOString() },
+        select: expenseFields,
+      })
+      .catch(() => {
+        throw unavailable();
+      });
+    if (!expense) {
+      await this.access.get(identity, householdId);
+      throw expenseNotFound();
+    }
+    return serializeExpense(expense);
   }
 
   async remove(identity: Identity, householdId: string, id: string) {
-    const [, result] = await this.access.batch(
-      identity,
-      householdId,
-      'member',
-      [
-        this.db
-          .prepare(
-            'DELETE FROM planned_expenses WHERE household_id=? AND id=? RETURNING id',
-          )
-          .bind(householdId, id),
-      ],
-    );
-    if (!result.results.length) throw expenseNotFound();
+    const { count } = await this.prisma.plannedExpense
+      .deleteMany({
+        where: { id, householdId, household: activeHousehold(identity) },
+      })
+      .catch(() => {
+        throw unavailable();
+      });
+    if (!count) {
+      await this.access.get(identity, householdId);
+      throw expenseNotFound();
+    }
   }
 }
