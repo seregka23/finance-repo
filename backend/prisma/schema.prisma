@@ -35,6 +35,7 @@ model Household {
   createdAt String @map("created_at")
   updatedAt String @map("updated_at")
   members HouseholdMember[]
+  accounts Account[]
   categories Category[]
   transactions Transaction[]
   plannedExpenses PlannedExpense[]
@@ -71,6 +72,9 @@ model Account {
   status String @default("active")
   createdAt String @map("created_at")
   updatedAt String @map("updated_at")
+  household Household @relation(fields: [householdId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  accountMovements AccountMovement[]
+  reserveMovements ReserveMovement[]
   postings PostingDetails[]
   outgoingTransfers TransferDetails[] @relation("TransferFrom")
   incomingTransfers TransferDetails[] @relation("TransferTo")
@@ -111,6 +115,7 @@ model PlannedExpense {
   month String
   title String
   amountMinor BigInt @map("amount_minor")
+  createdByMemberId String? @map("created_by_member_id")
   createdAt String @map("created_at")
   updatedAt String @map("updated_at")
   household Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
@@ -158,6 +163,7 @@ model AccountMovement {
   exchangeRate String? @map("exchange_rate")
   exchangeRateSource String? @map("exchange_rate_source")
   createdAt String @map("created_at")
+  account Account @relation(fields: [householdId, accountId, currency], references: [householdId, id, currency], onDelete: Restrict, onUpdate: NoAction)
   @@unique([householdId, id])
   @@map("account_movements")
 }
@@ -185,6 +191,7 @@ model ReserveMovement {
   movementDate String @map("movement_date")
   amountMinor BigInt @map("amount_minor")
   createdAt String @map("created_at")
+  account Account @relation(fields: [householdId, accountId], references: [householdId, id], onDelete: Restrict, onUpdate: NoAction)
   @@unique([householdId, id])
   @@map("reserve_movements")
 }

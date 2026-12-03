@@ -1592,6 +1592,51 @@ async function verify() {
       });
     },
   );
+  await check(
+    "planned-expense forecast subtracts RSD reserves and excludes foreign balances",
+    async () => {
+      const path = `/api/v1/households/${other.id}`;
+      const initial = await api(`${path}/planned-expenses`, stranger);
+      const createAccount = (currency, openingBalanceMinor) =>
+        api(`${path}/accounts`, stranger, {
+          method: "POST",
+          status: 201,
+          body: {
+            name: `Planning cash ${currency}`,
+            type: "cash",
+            currency,
+            designation: "personal",
+            ownerMemberId: null,
+            openingBalanceMinor,
+            openingDate: `${initial.month}-01`,
+          },
+        });
+      const cash = await createAccount("RSD", "100000");
+      await createAccount("EUR", "1000000");
+      const reserve = await api(`${path}/reserves`, stranger, {
+        method: "POST",
+        status: 201,
+        body: { accountId: cash.id, name: "Set aside" },
+      });
+      await api(`${path}/reserves/${reserve.id}/movements`, stranger, {
+        method: "POST",
+        status: 201,
+        body: { type: "allocation", amountMinor: "30000" },
+      });
+      await api(`${path}/planned-expenses`, stranger, {
+        method: "POST",
+        status: 201,
+        body: { month: initial.month, title: "Planned purchase", amountMinor: "25000" },
+      });
+      const forecast = await api(`${path}/planned-expenses`, stranger);
+      const dashboard = await api(`${path}/dashboard`, stranger);
+      const rsd = dashboard.balances.find((balance) => balance.currency === "RSD");
+      assert.equal(forecast.availableMinor, rsd?.availableMinor);
+      assert.equal(forecast.availableMinor, "70000");
+      assert.equal(forecast.totalMinor, "25000");
+      assert.equal(forecast.remainingMinor, "45000");
+    },
+  );
   console.log(
     `Household access verification passed (${groups} groups; actual Worker and disposable local D1).`,
   );
