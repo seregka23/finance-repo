@@ -36,7 +36,7 @@ export class AuthPanel implements AfterViewInit {
   private readonly renderer = inject(Renderer2);
   private readonly injector = inject(Injector);
   private readonly emailField = viewChild<ElementRef<HTMLInputElement>>('emailField');
-  private readonly passwordField = viewChild<ElementRef<HTMLInputElement>>('passwordField');
+  private readonly passwordField = viewChild('passwordField', { read: MatInput });
   private readonly confirmationField = viewChild<ElementRef<HTMLInputElement>>('confirmationField');
   private readonly submitError = viewChild<ElementRef<HTMLElement>>('submitError');
   private pendingFocus: ActionFocus | null = null;
@@ -61,6 +61,8 @@ export class AuthPanel implements AfterViewInit {
   }
 
   protected chooseAuth(mode: 'login' | 'register'): void {
+    const password = this.passwordField();
+    if (password) password.value = '';
     this.authMode.set(mode);
     this.authError.set('');
     this.passwordMismatch.set(false);
@@ -70,7 +72,7 @@ export class AuthPanel implements AfterViewInit {
   protected checkPasswordMatch(): void {
     if (
       this.passwordMismatch() &&
-      this.passwordField()?.nativeElement.value === this.confirmationField()?.nativeElement.value
+      this.passwordField()?.value === this.confirmationField()?.nativeElement.value
     ) {
       this.passwordMismatch.set(false);
     }
