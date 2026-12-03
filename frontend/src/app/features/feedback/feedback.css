@@ -39,6 +39,10 @@ a {
     max-height: none;
   }
 
+  mat-dialog-actions {
+    padding-block: 10px;
+  }
+
   textarea {
     max-block-size: 30dvh;
   }
