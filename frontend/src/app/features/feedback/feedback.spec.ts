@@ -56,6 +56,68 @@ describe('feedback', () => {
     await fixture.whenStable();
     expect(el.querySelector<HTMLInputElement>('#feedback-title')?.value).toBe('');
     expect(el.querySelector<HTMLTextAreaElement>('#feedback-message')?.value).toBe('');
+    expect(el.querySelector('mat-error')).toBeNull();
+  });
+  it('associates trimmed length errors and focuses the first invalid field', async () => {
+    const request = vi.spyOn(TestBed.inject(Api), 'request').mockResolvedValue({
+      issueNumber: 42,
+      issueUrl: 'https://github.com/seregka23/finance-repo/issues/42',
+    });
+    const fixture = TestBed.createComponent(Feedback);
+    await fixture.whenStable();
+    const trigger = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+    const title = overlay.querySelector<HTMLInputElement>('#feedback-title')!;
+    const message = overlay.querySelector<HTMLTextAreaElement>('#feedback-message')!;
+    const form = overlay.querySelector('form')!;
+    const submit = overlay.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const send = async () => {
+      submit.focus();
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await fixture.whenStable();
+    };
+    const expectFieldError = (field: HTMLElement, copy: string) => {
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      const error = field.closest('mat-form-field')?.querySelector('mat-error');
+      expect(error?.textContent?.trim()).toBe(copy);
+      expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(error?.id);
+    };
+
+    type(title, '  Four  ');
+    type(message, '  Ninechars  ');
+    await send();
+    expect(document.activeElement).toBe(title);
+    expectFieldError(title, 'Enter a title of 5–100 characters.');
+    expectFieldError(message, 'Enter a message of 10–2000 characters.');
+    expect(request).not.toHaveBeenCalled();
+
+    type(title, '  Valid title  ');
+    await fixture.whenStable();
+    expect(title.getAttribute('aria-invalid')).toBe('false');
+    expect(title.hasAttribute('aria-describedby')).toBe(false);
+    await send();
+    expect(document.activeElement).toBe(message);
+    expect(request).not.toHaveBeenCalled();
+
+    type(message, '');
+    await fixture.whenStable();
+    expectFieldError(message, 'Enter a message of 10–2000 characters.');
+
+    type(message, '  Valid message  ');
+    await fixture.whenStable();
+    expect(message.getAttribute('aria-invalid')).toBe('false');
+    expect(message.hasAttribute('aria-describedby')).toBe(false);
+    await send();
+    expect(request).toHaveBeenCalledExactlyOnceWith('/feedback', 'POST', {
+      title: 'Valid title',
+      message: 'Valid message',
+    });
   });
   it('preserves typed values and explains uncertain delivery', async () => {
     const api = TestBed.inject(Api);

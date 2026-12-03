@@ -59,6 +59,8 @@ export const sr: Record<Message, string> = {
     'Naslov i poruka biće javni na GitHub-u. Ne unosite privatne ili osetljive podatke.',
   'Enter a title of 5–100 characters and a message of 10–2000 characters.':
     'Unesite naslov od 5 do 100 znakova i poruku od 10 do 2000 znakova.',
+  'Enter a title of 5–100 characters.': 'Unesite naslov od 5 do 100 znakova.',
+  'Enter a message of 10–2000 characters.': 'Unesite poruku od 10 do 2000 znakova.',
   'Too many feedback submissions. Please wait and try again.':
     'Previše poslatih prijava. Sačekajte i pokušajte ponovo.',
   'Feedback is temporarily unavailable. Please try again later.':

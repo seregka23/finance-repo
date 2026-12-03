@@ -55,6 +55,8 @@ export const ru = {
     'Заголовок и сообщение будут опубликованы на GitHub. Не указывайте личные или конфиденциальные данные.',
   'Enter a title of 5–100 characters and a message of 10–2000 characters.':
     'Введите заголовок от 5 до 100 символов и сообщение от 10 до 2000 символов.',
+  'Enter a title of 5–100 characters.': 'Введите заголовок от 5 до 100 символов.',
+  'Enter a message of 10–2000 characters.': 'Введите сообщение от 10 до 2000 символов.',
   'Too many feedback submissions. Please wait and try again.':
     'Слишком много обращений. Подождите и попробуйте снова.',
   'Feedback is temporarily unavailable. Please try again later.':

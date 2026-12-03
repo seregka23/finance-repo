@@ -1,15 +1,25 @@
 import {
   afterNextRender,
+  afterRenderEffect,
   Component,
   DestroyRef,
   ElementRef,
   inject,
   Injector,
+  Renderer2,
   signal,
   TemplateRef,
   viewChild,
 } from '@angular/core';
-import { form, FormField, maxLength, required } from '@angular/forms/signals';
+import {
+  form,
+  FormField,
+  FormRoot,
+  MAX_LENGTH,
+  metadata,
+  required,
+  validate,
+} from '@angular/forms/signals';
 import { MatButton } from '@angular/material/button';
 import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -17,9 +27,17 @@ import { MatInput } from '@angular/material/input';
 import { Api, ApiError } from '../../core/api';
 import { Localization } from '../../core/i18n/localization';
 
+const TITLE_MAX_LENGTH = 100;
+const MESSAGE_MAX_LENGTH = 2000;
+
+function trimmedLengthError(value: string, min: number, max: number) {
+  const length = value.trim().length;
+  return length < min || length > max ? { kind: 'length' } : undefined;
+}
+
 @Component({
   selector: 'app-feedback',
-  imports: [FormField, MatButton, MatDialogModule, MatFormFieldModule, MatInput],
+  imports: [FormField, FormRoot, MatButton, MatDialogModule, MatFormFieldModule, MatInput],
   templateUrl: './feedback.html',
   styleUrl: './feedback.css',
 })
@@ -29,28 +47,58 @@ export class Feedback {
   private readonly dialogs = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
+  private readonly renderer = inject(Renderer2);
   private readonly dialog = viewChild.required<TemplateRef<unknown>>('dialog');
   private readonly trigger = viewChild.required('trigger', { read: ElementRef<HTMLButtonElement> });
   private dialogRef: MatDialogRef<unknown> | null = null;
-  protected readonly pending = signal(false);
   protected readonly error = signal('');
   protected readonly issue = signal<{ number: number; url: string } | null>(null);
-  protected readonly model = signal({ title: '', message: '' });
-  protected readonly feedbackForm = form(this.model, (path) => {
-    required(path.title);
-    maxLength(path.title, 100);
-    required(path.message);
-    maxLength(path.message, 2000);
-  });
+  private readonly model = signal({ title: '', message: '' });
+  protected readonly feedbackForm = form(
+    this.model,
+    (path) => {
+      required(path.title);
+      metadata(path.title, MAX_LENGTH, () => TITLE_MAX_LENGTH);
+      validate(path.title, ({ value }) => trimmedLengthError(value(), 5, TITLE_MAX_LENGTH));
+      required(path.message);
+      metadata(path.message, MAX_LENGTH, () => MESSAGE_MAX_LENGTH);
+      validate(path.message, ({ value }) => trimmedLengthError(value(), 10, MESSAGE_MAX_LENGTH));
+    },
+    {
+      submission: {
+        action: () => this.send(),
+        onInvalid: (form) => {
+          this.error.set('');
+          const field = form.title().invalid() ? form.title() : form.message();
+          afterNextRender(() => field.focusBoundControl(), { injector: this.injector });
+        },
+      },
+    },
+  );
 
   constructor() {
     this.destroyRef.onDestroy(() => this.dialogRef?.close());
+    afterRenderEffect({
+      write: () => {
+        // Material omits aria-invalid on empty required inputs, even after validation.
+        for (const field of [this.feedbackForm.title(), this.feedbackForm.message()]) {
+          const binding = field.formFieldBindings()[0];
+          if (binding && field.value() === '') {
+            this.renderer.setAttribute(
+              binding.element,
+              'aria-invalid',
+              String(field.touched() && field.invalid()),
+            );
+          }
+        }
+      },
+    });
   }
 
   protected open(): void {
     if (this.dialogRef) return;
     if (this.issue()) {
-      this.model.set({ title: '', message: '' });
+      this.feedbackForm().reset({ title: '', message: '' });
       this.issue.set(null);
       this.error.set('');
     }
@@ -70,16 +118,10 @@ export class Feedback {
       (profile && !profile.open ? profile.querySelector('summary') : trigger)?.focus();
     });
   }
-  protected async send(): Promise<void> {
-    if (this.pending()) return;
+  private async send(): Promise<void> {
     const { title: rawTitle, message: rawMessage } = this.model();
     const title = rawTitle.trim(),
       message = rawMessage.trim();
-    if (title.length < 5 || title.length > 100 || message.length < 10 || message.length > 2000) {
-      this.error.set('Enter a title of 5–100 characters and a message of 10–2000 characters.');
-      return;
-    }
-    this.pending.set(true);
     this.error.set('');
     try {
       const result = await this.api.request<{ issueNumber: number; issueUrl: string }>(
@@ -112,8 +154,6 @@ export class Feedback {
               ? 'Feedback is temporarily unavailable. Please try again later.'
               : 'Feedback may have been sent. Check GitHub before trying again.',
       );
-    } finally {
-      this.pending.set(false);
     }
   }
 }
