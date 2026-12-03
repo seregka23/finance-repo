@@ -530,7 +530,8 @@ async function run() {
       await name.waitFor();
       await section.getByText(/50,000\.00\s+RSD/).first().waitFor();
       await section
-        .getByText(/^Estimated (balance|shortfall) after planned expenses$/)
+        .locator("dt")
+        .filter({ hasText: /Estimated (balance|shortfall) after planned expenses/ })
         .waitFor();
       assert.ok(
         await page.evaluate(
