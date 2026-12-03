@@ -8,10 +8,21 @@ and its references relevant to the task (for example forms, HTTP, or testing).
 When creating a new Angular application, also read
 [`angular-new-app/SKILL.md`](../.agents/skills/angular-new-app/SKILL.md).
 Follow the required skill workflow in the root `AGENTS.md`; report exact skill
-and reference paths read, guidance applied, and any deviations. A design skill
-does not replace the Angular skill.
+and reference paths read, guidance applied, and any deviations.
 
-## Project design reference
+## UI design workflow
+
+For UI design, styling, responsive layout, or usability review, also read
+[Impeccable](../.agents/skills/impeccable/SKILL.md) and the task-specific
+references it identifies. From the repository root, run the context command
+once per session. Replace `<path>` with the affected source file or route.
+
+```sh
+.agents/skills/impeccable/scripts/impeccable context --target '<path>'
+```
+
+If the launcher is unavailable, follow the fallback in the skill and read
+the existing project design context directly.
 
 For UI work, read [DESIGN.md](../DESIGN.md) and follow the user-supplied
 [Family Finance HTML template](../docs/design/family-finance-design.html).
