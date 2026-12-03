@@ -175,8 +175,14 @@ export const ru = {
   'The app records these expenses automatically each month. Stopping a recurring transaction keeps the expenses already recorded.':
     'Приложение автоматически проводит эти расходы каждый месяц. После остановки уже проведённые операции сохранятся.',
   'Loading recurring transactions…': 'Загрузка регулярных операций…',
-  'An active account and expense category are required to add a recurring transaction.':
-    'Для добавления регулярной операции нужны активный счёт и категория расходов.',
+  'Loading accounts and expense categories…':
+    'Загрузка счетов и категорий расходов…',
+  'Could not load accounts and expense categories.':
+    'Не удалось загрузить счета и категории расходов.',
+  'Add or restore an account to schedule a recurring transaction.':
+    'Добавьте или восстановите счёт, чтобы настроить регулярную операцию.',
+  'Add or restore an expense category to schedule a recurring transaction.':
+    'Добавьте или восстановите категорию расходов, чтобы настроить регулярную операцию.',
   'No recurring transactions.': 'Регулярных операций пока нет.',
   'Monthly on day {day}': 'Каждый месяц, число: {day}',
   'Next: {date}': 'Следующая дата: {date}',

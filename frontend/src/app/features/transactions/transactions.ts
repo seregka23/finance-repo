@@ -140,7 +140,6 @@ export class Transactions {
   protected readonly review = signal<Row | null>(null);
   protected readonly active = computed(() => this.accounts().filter((a) => a.status === 'active'));
   protected readonly recurringOpen = signal(false);
-  protected readonly recurringCategories = computed(() => this.eligible('expense'));
   protected readonly filters = this.fb.nonNullable.group({
     search: '',
     dateFrom: '',

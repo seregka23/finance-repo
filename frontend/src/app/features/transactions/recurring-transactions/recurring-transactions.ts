@@ -26,7 +26,8 @@ import { MatButton } from '@angular/material/button';
 import { MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
-import { Api } from '../../../core/api';
+import { RouterLink } from '@angular/router';
+import { Api, ApiError } from '../../../core/api';
 import { Localization } from '../../../core/i18n/localization';
 import {
   decimalToMinor,
@@ -34,7 +35,8 @@ import {
   formatMinor,
 } from '../../../shared/formatters/formatters';
 import { Account } from '../../accounts/account.model';
-import { Category } from '../../categories/categories.service';
+import { AccountsService } from '../../accounts/accounts.service';
+import { CategoriesService, Category } from '../../categories/categories.service';
 
 interface RecurringTransaction {
   id: string;
@@ -51,6 +53,10 @@ interface RecurringTransaction {
   lastError: string | null;
 }
 
+type Choices =
+  | { status: 'loading' | 'error' }
+  | { status: 'ready'; accounts: Account[]; categories: Category[] };
+
 const fields = { title: '', accountId: '', categoryId: '', amount: '', day: '', rate: '' };
 const lastErrors: Record<string, string> = {
   CREATOR_INACTIVE: 'The person who set up this recurring transaction no longer has access.',
@@ -65,16 +71,24 @@ function monthlyDay(value: string): number {
 
 @Component({
   selector: 'app-recurring-transactions',
-  imports: [FormField, FormRoot, MatButton, MatDialogModule, MatFormFieldModule, MatInput],
+  imports: [
+    FormField,
+    FormRoot,
+    MatButton,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInput,
+    RouterLink,
+  ],
   templateUrl: './recurring-transactions.html',
   styleUrl: './recurring-transactions.css',
 })
 export class RecurringTransactions implements OnInit {
   readonly householdId = input.required<string>();
-  readonly accounts = input.required<readonly Account[]>();
-  readonly categories = input.required<readonly Category[]>();
   protected readonly i18n = inject(Localization);
   private readonly api = inject(Api);
+  private readonly accountsService = inject(AccountsService);
+  private readonly categoriesService = inject(CategoriesService);
   private readonly dialogs = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
@@ -85,6 +99,23 @@ export class RecurringTransactions implements OnInit {
   protected readonly items = signal<RecurringTransaction[]>([]);
   protected readonly loading = signal(true);
   protected readonly loadError = signal('');
+  protected readonly choices = signal<Choices>({ status: 'loading' });
+  protected readonly accounts = computed(() => {
+    const choices = this.choices();
+    return choices.status === 'ready' ? choices.accounts : [];
+  });
+  protected readonly categories = computed(() => {
+    const choices = this.choices();
+    return choices.status === 'ready' ? choices.categories : [];
+  });
+  protected readonly canCreate = computed(
+    () =>
+      !this.loading() &&
+      !this.loadError() &&
+      !this.busy() &&
+      !!this.accounts().length &&
+      !!this.categories().length,
+  );
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly status = signal('');
@@ -155,6 +186,7 @@ export class RecurringTransactions implements OnInit {
 
   ngOnInit(): void {
     void this.load();
+    void this.loadChoices();
   }
 
   private active(householdId: string): boolean {
@@ -163,6 +195,28 @@ export class RecurringTransactions implements OnInit {
 
   private base(householdId: string): string {
     return `/households/${encodeURIComponent(householdId)}/recurring-transactions`;
+  }
+
+  protected async loadChoices(): Promise<void> {
+    const id = this.householdId();
+    this.choices.set({ status: 'loading' });
+    try {
+      const [{ accounts }, { categories }] = await Promise.all([
+        this.accountsService.list(id),
+        this.categoriesService.listEligible(id, 'expense'),
+      ]);
+      if (this.active(id)) {
+        this.choices.set({
+          status: 'ready',
+          accounts: accounts.filter((account) => account.status === 'active'),
+          categories,
+        });
+      }
+    } catch (error) {
+      if (!this.active(id)) return;
+      if (error instanceof ApiError && error.status === 401) await this.api.handleError(error);
+      if (this.active(id)) this.choices.set({ status: 'error' });
+    }
   }
 
   protected async load(): Promise<void> {
@@ -196,7 +250,7 @@ export class RecurringTransactions implements OnInit {
   }
 
   protected create(event: Event): void {
-    if (this.dialogRef) return;
+    if (this.dialogRef || !this.canCreate()) return;
     this.ruleForm().reset(fields);
     this.open(event);
   }

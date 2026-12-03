@@ -162,6 +162,12 @@ async function run() {
     try {
       const recurringPage = await recurringContext.newPage();
       recurringPage.on("pageerror", (error) => pageErrors.push(error.message));
+      await recurringPage.route("**/api/v1/households/*/members", (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: { code: "UNAVAILABLE", message: "Fixture membership list unavailable" } },
+        }),
+      );
       await recurringPage.goto(`${base}/_verification/sign-in/stranger`);
       await recurringPage
         .getByRole("navigation", { name: "Main navigation" })
@@ -192,6 +198,8 @@ async function run() {
       await confirm.getByRole("button", { name: "Stop", exact: true }).click();
       await confirm.waitFor({ state: "hidden" });
       await title.waitFor({ state: "hidden" });
+      await recurringPage.unroute("**/api/v1/households/*/members");
+      await recurringPage.reload();
       await recurringPage.getByText("YouTube subscription", { exact: true }).waitFor();
     } finally {
       await recurringContext.close();
