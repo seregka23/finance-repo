@@ -1517,7 +1517,7 @@ async function run() {
           .click();
         await page.getByRole("button", { name: "Edit", exact: true }).click();
         for (const [name, value] of Object.entries(fields)) {
-          await field(name).fill(value);
+          await editor.getByLabel(name, { exact: true }).fill(value);
         }
         const pending = page.waitForResponse(
           (response) =>
