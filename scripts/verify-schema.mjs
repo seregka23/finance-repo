@@ -47,6 +47,7 @@ const tables = [
   "idempotency_keys",
   "import_drafts",
   "receipt_items",
+  "feedback_screenshots",
 ];
 
 async function configuration(migrationsDir) {
@@ -380,7 +381,8 @@ async function verify() {
           "0008_transfers.sql",
           "0009_refunds.sql",
           "0010_reserves.sql",
-        "0011_import_review.sql",
+          "0011_import_review.sql",
+          "0012_feedback_screenshots.sql",
         ],
       );
       assert.deepEqual(

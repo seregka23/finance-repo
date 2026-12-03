@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { buffer } from 'node:stream/consumers';
 import { FeedbackService } from './feedback.js';
 import { withTraceId } from '../backend-logger.js';
 import type { Database } from '../database/database.types.js';
@@ -13,13 +15,25 @@ function setup(token: string | null = 'synthetic') {
   raw.exec(
     'CREATE TABLE auth_throttles(key TEXT PRIMARY KEY,window_start INTEGER NOT NULL,attempts INTEGER NOT NULL CHECK(attempts>0))',
   );
+  raw.exec(
+    readFileSync(
+      new URL(
+        '../../migrations/0012_feedback_screenshots.sql',
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+  );
   const adapter = {
     prepare(sql: string) {
-      let values: (string | number)[] = [];
+      let values: SQLInputValue[] = [];
       return {
-        bind(...v: (string | number)[]) {
+        bind(...v: SQLInputValue[]) {
           values = v;
           return this;
+        },
+        async first() {
+          return raw.prepare(sql).get(...values) ?? null;
         },
         execute() {
           const stmt = raw.prepare(sql);
@@ -47,6 +61,11 @@ const body = {
   title: ' App @mention ',
   message: 'Please fix **this**\n@somebody #12 <b>text</b>',
 };
+const screenshot = {
+  contentType: 'image/png',
+  data: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==',
+};
+const site = new URL('https://finance.example.invalid');
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -107,6 +126,90 @@ describe('feedback', () => {
         service.submit(identity('u'), 'ip', body),
       ).rejects.toMatchObject({ status: 503 });
       expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      raw.close();
+    }
+  });
+  it('preserves attachment order and serves the original image bytes', async () => {
+    const { service, raw } = setup();
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(new Response('{"number":42}', { status: 201 }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await service.submit(
+        identity('u'),
+        'ip',
+        { ...body, screenshots: [screenshot, screenshot] },
+        site,
+      );
+      const issue = JSON.parse(fetch.mock.calls[0][1].body) as { body: string };
+      const links = [
+        ...issue.body.matchAll(/!\[Screenshot (\d+)\]\(([^)]+)\)/g),
+      ];
+      expect(links.map((link) => link[1])).toEqual(['1', '2']);
+      expect(links[0][2]).not.toBe(links[1][2]);
+      for (const link of links) {
+        const url = new URL(link[2]);
+        expect(url.origin).toBe(site.origin);
+        const image = await service.screenshot(url.pathname.split('/').at(-1)!);
+        expect(image.getHeaders().type).toBe('image/png');
+        const bytes = await buffer(image.getStream());
+        expect(bytes.toString('base64')).toBe(screenshot.data);
+      }
+    } finally {
+      raw.close();
+    }
+  });
+  it('rejects invalid screenshot arrays before rate limiting, storage, or delivery', async () => {
+    const { service, raw } = setup();
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      for (const screenshots of [
+        null,
+        [screenshot, screenshot, screenshot, screenshot],
+        [{ ...screenshot, data: 'bad' }],
+        [{ ...screenshot, data: 'A'.repeat(4 * Math.ceil((1024 * 1024) / 3)) }],
+        [{ ...screenshot, contentType: 'image/jpeg' }],
+        [{ ...screenshot, contentType: 'image/svg+xml' }],
+      ]) {
+        await expect(
+          service.submit(identity('u'), 'ip', { ...body, screenshots }, site),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { error: { code: 'INVALID_SCREENSHOTS' } },
+        });
+      }
+      expect(raw.prepare('SELECT * FROM auth_throttles').all()).toEqual([]);
+      expect(raw.prepare('SELECT * FROM feedback_screenshots').all()).toEqual(
+        [],
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      raw.close();
+    }
+  });
+  it('removes screenshots after a rejection and keeps them after uncertain delivery', async () => {
+    const { service, raw } = setup();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 422 }))
+        .mockResolvedValueOnce(new Response(null, { status: 500 })),
+    );
+    try {
+      const input = { ...body, screenshots: [screenshot] };
+      const rows = raw.prepare('SELECT id FROM feedback_screenshots');
+      await expect(
+        service.submit(identity('u'), 'ip', input, site),
+      ).rejects.toMatchObject({ status: 502 });
+      expect(rows.all()).toHaveLength(0);
+      await expect(
+        service.submit(identity('u'), 'ip', input, site),
+      ).rejects.toMatchObject({ status: 502 });
+      expect(rows.all()).toHaveLength(1);
     } finally {
       raw.close();
     }

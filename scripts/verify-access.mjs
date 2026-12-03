@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
+import { crc32 } from "node:zlib";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 // Keeping the fixture under backend allows Wrangler to resolve Nest dependencies.
@@ -191,6 +192,7 @@ const auth = new AuthService(env.DB,prisma);
 const browserTokens = {};
 let recognitionCalls = 0;
 let categoryCalls = 0;
+let feedbackIssueBody = '';
 const originalFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (target, options) => {
   const address = typeof target === 'string' ? target : target instanceof URL ? target.href : target.url;
@@ -203,6 +205,9 @@ globalThis.fetch = async (target, options) => {
         Object.keys(body).sort().join(',') !== 'body,title' || !body.title.includes('Feedback fixture') ||
         !body.body.includes('Synthetic feedback message') || JSON.stringify(body).includes('@example.invalid'))
       return new Response(null, {status: 400});
+    if (body.title === 'Feedback fixture browser' && !body.body.includes('/api/v1/feedback/screenshots/'))
+      return new Response(null, {status: 400});
+    feedbackIssueBody = body.body;
     if (body.title.includes('rejected')) return Response.json({message:'fixture-private-github-error'}, {status:403});
     return Response.json({number:42, html_url:'https://example.invalid/untrusted-link'}, {status:201});
   }
@@ -270,6 +275,7 @@ export default { async fetch(request,bindings,context) {
   const url = new URL(request.url);
   if (url.pathname === '/_verification/recognition-calls') return Response.json(recognitionCalls);
   if (url.pathname === '/_verification/category-calls') return Response.json(categoryCalls);
+  if (url.pathname === '/_verification/feedback-issue-body') return Response.json(feedbackIssueBody);
   if(url.pathname === '/_verification/sql' && request.method === 'POST') {
     const {sql} = await request.json();
     return Response.json(await env.DB.prepare(sql).all());
@@ -403,7 +409,7 @@ async function verify() {
     stranger = await token("stranger");
   let household, other, invitation, memberId;
   await check(
-    "feedback uses the signed-in route and returns the canonical issue link",
+    "feedback publishes text and optional screenshots through the signed-in route",
     async () => {
       const path = "/api/v1/feedback";
       const body = {
@@ -437,13 +443,53 @@ async function verify() {
         issueNumber: 42,
         issueUrl: "https://github.com/seregka23/finance-repo/issues/42",
       });
+      const pixel = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      // Add a valid PNG text chunk so this request exceeds the default JSON limit.
+      const textChunk = Buffer.alloc(128 * 1024, 0x61);
+      textChunk.writeUInt32BE(textChunk.length - 12);
+      textChunk.write("tEXtComment\0", 4);
+      textChunk.writeUInt32BE(
+        crc32(textChunk.subarray(4, -4)),
+        textChunk.length - 4,
+      );
+      const png = Buffer.concat([
+        pixel.subarray(0, -12),
+        textChunk,
+        pixel.subarray(-12),
+      ]);
+      const screenshot = {
+        contentType: "image/png",
+        data: png.toString("base64"),
+      };
+      const invalidScreenshot = await post(owner, 400, {
+        body: { ...body, screenshots: [{ ...screenshot, data: "aGVsbG8=" }] },
+      });
+      assert.equal(invalidScreenshot.error.code, "INVALID_SCREENSHOTS");
+      const attached = { ...body, screenshots: [screenshot] };
+      await post(owner, 201, { body: attached });
+      const imageUrl = async () => {
+        const markdown = await api("/_verification/feedback-issue-body");
+        const image = markdown.match(/!\[[^\]]+\]\(([^)]+)\)/)?.[1];
+        assert.ok(image, markdown);
+        assert.equal(new URL(image).origin, appOrigin);
+        return image;
+      };
+      const image = await fetch(await imageUrl());
+      assert.equal(image.status, 200);
+      assert.equal(image.headers.get("content-type"), "image/png");
+      assert.equal(image.headers.get("x-content-type-options"), "nosniff");
+      assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
       const failure = await post(owner, 502, {
-        body: { ...body, title: "Feedback fixture rejected" },
+        body: { ...attached, title: "Feedback fixture rejected" },
       });
       assert.equal(failure.error.code, "FEEDBACK_FAILED");
       assert.ok(
         !JSON.stringify(failure).includes("fixture-private-github-error"),
       );
+      assert.equal((await fetch(await imageUrl())).status, 404);
     },
   );
   await check(

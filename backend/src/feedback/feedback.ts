@@ -1,15 +1,23 @@
 import {
   Controller,
+  Get,
+  Header,
   HttpException,
   Inject,
   Injectable,
+  Param,
   Post,
   Req,
+  StreamableFile,
 } from '@nestjs/common';
+import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
 import { validateRequest, BodyDto } from '../validation/request-dto.js';
 import { FeedbackDto } from './feedback.dto.js';
+import { parseScreenshots } from './feedback-screenshots.js';
 import { apiError } from '../auth/auth.errors.js';
 import { digest } from '../auth/auth.crypto.js';
+import { origin } from '../auth/auth.http.js';
 import type { AuthRequest, Identity } from '../auth/auth.types.js';
 import { DATABASE } from '../database/database.tokens.js';
 import type { Database } from '../database/database.types.js';
@@ -56,7 +64,7 @@ function validate(value: unknown) {
     hasControl(message, true)
   )
     throw invalid();
-  return { title, message };
+  return { title, message, screenshots: parseScreenshots(b.screenshots) };
 }
 function plain(value: string) {
   return value.replaceAll('@', '@\u200b');
@@ -147,17 +155,76 @@ export class FeedbackService {
       throw unavailable();
     }
   }
-  async submit(identity: Identity, ip: string, body: unknown) {
-    const { title, message } = validate(body);
+  private async storeScreenshots(
+    screenshots: ReturnType<typeof parseScreenshots>,
+  ): Promise<string[]> {
+    if (screenshots.length === 0) return [];
+    const ids = screenshots.map(() => randomUUID());
+    try {
+      await this.db.batch(
+        screenshots.map(({ contentType, content }, i) =>
+          this.db
+            .prepare(
+              'INSERT INTO feedback_screenshots (id, content_type, content) VALUES (?, ?, ?)',
+            )
+            .bind(ids[i], contentType, content),
+        ),
+      );
+    } catch (error) {
+      logEvent(
+        'error',
+        'feedback.screenshots.store_failed',
+        'Could not store feedback screenshots',
+        errorDetails(error),
+      );
+      throw unavailable();
+    }
+    return ids;
+  }
+
+  async screenshot(id: string) {
+    const notFound = () => apiError(404, 'NOT_FOUND', 'Screenshot not found');
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        id,
+      )
+    )
+      throw notFound();
+    const row = await this.db
+      .prepare(
+        'SELECT content_type, content FROM feedback_screenshots WHERE id=?',
+      )
+      .bind(id)
+      .first<{ content_type: string; content: number[] }>();
+    if (!row) throw notFound();
+    return new StreamableFile(Buffer.from(row.content), {
+      type: row.content_type,
+    });
+  }
+
+  async submit(
+    identity: Identity,
+    ip: string,
+    body: unknown,
+    requestOrigin?: URL,
+  ) {
+    const { title, message, screenshots } = validate(body);
     const token = this.token;
-    if (!token?.trim()) throw unavailable();
+    if (!token?.trim() || (screenshots.length > 0 && !requestOrigin))
+      throw unavailable();
     await this.throttle(identity, ip);
+    const ids = await this.storeScreenshots(screenshots);
+    const images = ids.map(
+      (id, i) =>
+        `![Screenshot ${i + 1}](${new URL(`/api/v1/feedback/screenshots/${id}`, requestOrigin).href})`,
+    );
     const issueTitle = plain(title),
-      issueBody = plain(message)
+      text = plain(message)
         .replace(/\r\n?/g, '\n')
         .split('\n')
         .map((line) => '    ' + line)
         .join('\n');
+    const issueBody = [text, ...images].join('\n\n');
     const signal = AbortSignal.timeout(10000);
     let upstreamStatus: number | undefined;
     try {
@@ -200,6 +267,30 @@ export class FeedbackService {
         issueUrl: `https://github.com/seregka23/finance-repo/issues/${number}`,
       };
     } catch (error) {
+      // An ambiguous failure may have created the issue. Keep its screenshots
+      // available unless GitHub returned a definitive rejection.
+      if (
+        ids.length &&
+        upstreamStatus !== undefined &&
+        [400, 401, 403, 404, 410, 422, 429].includes(upstreamStatus)
+      ) {
+        try {
+          await this.db.batch(
+            ids.map((id) =>
+              this.db
+                .prepare('DELETE FROM feedback_screenshots WHERE id=?')
+                .bind(id),
+            ),
+          );
+        } catch (cleanupError) {
+          logEvent(
+            'error',
+            'feedback.screenshots.cleanup_failed',
+            'Could not remove rejected feedback screenshots',
+            errorDetails(cleanupError),
+          );
+        }
+      }
       let reason: string;
       let errorMessage: string;
       if (signal.aborted) {
@@ -245,6 +336,14 @@ export class FeedbackController {
       req.identity,
       req.get('x-internal-client-ip') ?? '',
       body,
+      origin(req),
     );
+  }
+
+  @Get('screenshots/:id')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Content-Security-Policy', "default-src 'none'; sandbox")
+  screenshot(@Param('id') id: string) {
+    return this.service.screenshot(id);
   }
 }

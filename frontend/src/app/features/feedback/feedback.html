@@ -15,7 +15,7 @@
         <p class="notice">
           {{
             i18n.t(
-              'Your title and message will be public on GitHub. Do not include private or sensitive information.'
+              'Your title, message, and screenshots will be public on GitHub. Do not include private or sensitive information.'
             )
           }}
         </p>
@@ -44,6 +44,54 @@
             <mat-hint>{{ i18n.t('Use {min} to {max} characters.', messageLength) }}</mat-hint>
             <mat-error>{{ i18n.t('Enter a message of 10–2000 characters.') }}</mat-error>
           </mat-form-field>
+          <div class="screenshots">
+            <button
+              #picker
+              type="button"
+              matButton="outlined"
+              disabledInteractive
+              [disabled]="feedbackForm().submitting() || screenshots().length >= maxScreenshots"
+              aria-describedby="feedback-screenshot-hint"
+              (click)="
+                !feedbackForm().submitting() &&
+                screenshots().length < maxScreenshots &&
+                screenshotInput.click()
+              "
+            >
+              {{ i18n.t('Attach screenshots') }}
+            </button>
+            <input
+              #screenshotInput
+              type="file"
+              hidden
+              multiple
+              [accept]="screenshotAccept"
+              [disabled]="feedbackForm().submitting()"
+              (change)="addScreenshots(screenshotInput)"
+            />
+            <p id="feedback-screenshot-hint">{{ i18n.t(screenshotLimits) }}</p>
+            @if (screenshotError()) {
+              <p class="alert" role="alert">{{ i18n.t(screenshotError()) }}</p>
+            }
+            @if (screenshots().length) {
+              <ul class="screenshot-list" role="list">
+                @for (file of screenshots(); track $index; let index = $index) {
+                  <li>
+                    <span>{{ file.name }}</span>
+                    <button
+                      type="button"
+                      matButton
+                      [disabled]="feedbackForm().submitting()"
+                      [attr.aria-label]="i18n.t('Remove {name}', { name: file.name })"
+                      (click)="removeScreenshot(index, picker)"
+                    >
+                      {{ i18n.t('Remove') }}
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+          </div>
         </form>
       }
     </div>

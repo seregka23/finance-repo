@@ -12,6 +12,7 @@ import {
   withTraceId,
 } from './backend-logger.js';
 import express from 'express';
+import { FEEDBACK_BODY_LIMIT } from './feedback/feedback-screenshots.js';
 import {
   INTERNAL_TRACE_HEADER,
   TRACE_HEADER,
@@ -81,6 +82,18 @@ function initialize(): Promise<INestApplication> {
         },
       );
       const extractionParser = express.json({ limit: '1500kb' });
+      const feedbackParser = express.json({ limit: FEEDBACK_BODY_LIMIT });
+      app.use(
+        '/api/v1/feedback',
+        (
+          req: express.Request,
+          res: express.Response,
+          next: express.NextFunction,
+        ) =>
+          req.method === 'POST' && req.path === '/'
+            ? feedbackParser(req, res, next)
+            : next(),
+      );
       // A wrapper avoids Nest mistaking this route-local parser for its global parser.
       app.use(
         [

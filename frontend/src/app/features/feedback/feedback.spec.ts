@@ -14,6 +14,75 @@ describe('feedback', () => {
     });
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it('keeps valid screenshots in the draft, sends the selected bytes, and clears them on success', async () => {
+    const request = vi.spyOn(TestBed.inject(Api), 'request');
+    request.mockRejectedValueOnce(new ApiError('INVALID_SCREENSHOTS', 'Invalid screenshot', 400));
+    request.mockResolvedValueOnce({
+      issueNumber: 42,
+      issueUrl: 'https://github.com/seregka23/finance-repo/issues/42',
+    });
+    const fixture = TestBed.createComponent(Feedback);
+    await fixture.whenStable();
+    const trigger: HTMLButtonElement = fixture.nativeElement.querySelector('button');
+    const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+    const dialogs = TestbedHarnessEnvironment.documentRootLoader(fixture);
+    const select = (files: File[]) => {
+      const input = overlay.querySelector<HTMLInputElement>('input[type=file]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: files });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const submit = () => overlay.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    trigger.click();
+    await fixture.whenStable();
+    select([new File(['svg'], 'blocked.svg', { type: 'image/svg+xml' })]);
+    await fixture.whenStable();
+    expect(overlay.querySelector('[role=alert]')?.textContent).toContain('Choose up to 3');
+    select([
+      new File(['png'], 'keep.png', { type: 'image/png' }),
+      new File(['webp'], 'remove.webp', { type: 'image/webp' }),
+    ]);
+    await fixture.whenStable();
+    await (await dialogs.getHarness(MatDialogHarness)).close();
+    trigger.click();
+    await fixture.whenStable();
+    expect(overlay.querySelector('.screenshot-list')?.textContent).toContain('keep.png');
+    overlay.querySelector<HTMLButtonElement>('button[aria-label="Remove remove.webp"]')!.click();
+    await fixture.whenStable();
+    expect(overlay.querySelector('.screenshot-list')?.textContent).not.toContain('remove.webp');
+
+    for (const [id, value] of [
+      ['feedback-title', 'A useful title'],
+      ['feedback-message', 'A useful message'],
+    ]) {
+      const field = overlay.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`)!;
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await fixture.whenStable();
+    submit();
+    await vi.waitFor(() => {
+      expect(overlay.querySelector('[role=alert]')?.textContent).toContain(
+        'Could not attach the screenshots',
+      );
+    });
+    const payload = {
+      title: 'A useful title',
+      message: 'A useful message',
+      screenshots: [{ contentType: 'image/png', data: 'cG5n' }],
+    };
+    expect(request).toHaveBeenNthCalledWith(1, '/feedback', 'POST', payload);
+    expect(overlay.querySelector('.screenshot-list')?.textContent).toContain('keep.png');
+
+    submit();
+    await vi.waitFor(() => expect(overlay.querySelector('#feedback-issue-link')).not.toBeNull());
+    expect(request).toHaveBeenNthCalledWith(2, '/feedback', 'POST', payload);
+    await (await dialogs.getHarness(MatDialogHarness)).close();
+    trigger.click();
+    await fixture.whenStable();
+    expect(overlay.querySelector('.screenshot-list')).toBeNull();
+  });
+
   it('sends only trimmed text once and displays the verified issue link', async () => {
     const api = TestBed.inject(Api);
     let resolve!: (value: { issueNumber: number; issueUrl: string }) => void;

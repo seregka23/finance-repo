@@ -21,6 +21,36 @@ textarea {
   resize: vertical;
 }
 
+.screenshots {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.screenshots > button {
+  justify-self: start;
+}
+
+#feedback-screenshot-hint {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.screenshot-list {
+  display: grid;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.screenshot-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
 a {
   justify-self: start;
 }

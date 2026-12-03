@@ -410,10 +410,14 @@ The local Workerd acceptance tests substitute a provider and use synthetic data.
 
 ## Site feedback
 
-Signed-in users can submit a title and message from **Profile → Feedback**.
-Submissions create public issues in `seregka23/finance-repo`. The form reminds
-users to omit private information. The Worker uses only the submitted title
-and message as issue content.
+Signed-in users can submit a title, message, and up to three optional
+screenshots from **Profile → Feedback**. Screenshots can be PNG, JPEG, or WebP
+and must be 1 MiB or smaller. Submissions create public issues in
+`seregka23/finance-repo`, with screenshots embedded from the app's public
+image URLs. The form reminds users to omit private information. The Worker
+stores screenshots in D1. Apply migration `0012_feedback_screenshots.sql`
+before deploying the attachment feature. Anyone with a screenshot URL can
+retrieve the image, including after the GitHub issue is closed or deleted.
 
 Enable submissions by creating a GitHub fine-grained token for
 `seregka23/finance-repo` with repository permission **Issues: Read and write**.
