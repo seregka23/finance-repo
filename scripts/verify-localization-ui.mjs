@@ -132,7 +132,14 @@ async function tabToAuthButton(page, label) {
     `${label} has no visible keyboard focus outline (${outlineStyle}, ${outlineWidth})`,
   );
 }
-async function smokeDialog(page, opener, name, initial, label) {
+async function smokeDialog(
+  page,
+  opener,
+  name,
+  initial,
+  label,
+  restoredFocus = opener,
+) {
   await page.waitForFunction(
     (element) => !element.disabled,
     await opener.elementHandle(),
@@ -160,7 +167,7 @@ async function smokeDialog(page, opener, name, initial, label) {
   await expectFocus(page, first, `${label} forward Tab boundary`);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  await expectFocus(page, opener, `${label} focus restoration`);
+  await expectFocus(page, restoredFocus, `${label} focus restoration`);
 }
 
 async function smokeAuth(page, base) {
@@ -392,13 +399,15 @@ async function smokeRoutes(page, base) {
         });
       }
       await check(`${language} ${size.width}px feedback dialog`, async () => {
-        await page.locator(".profile-menu summary").press("Enter");
+        const profileSummary = page.locator(".profile-menu summary");
+        await profileSummary.press("Enter");
         await smokeDialog(
           page,
           page.getByRole("button", exact(t("Feedback"))),
           t("Send feedback"),
           "#feedback-title",
           t("Send feedback"),
+          profileSummary,
         );
       });
     }

@@ -88,7 +88,12 @@
         </div>
       }
       @if (api.session()) {
-        <details #profile class="profile-menu" (keydown.escape)="closeProfile($event, profile)">
+        <details
+          #profile
+          class="profile-menu"
+          (focusout)="closeProfileOnFocusExit($event, profile)"
+          (keydown.escape)="closeProfile($event, profile)"
+        >
           <summary>{{ i18n.t('Profile') }}</summary>
           <div class="profile-links">
             <p>{{ api.session()!.user.email }}</p>
