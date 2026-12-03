@@ -463,7 +463,8 @@ export const sr: Record<Message, string> = {
   'Invalid email or password.': 'Neispravna adresa e-pošte ili lozinka.',
   'This item has changed. Refresh and try again.':
     'Podaci su promenjeni. Osvežite stranicu i pokušajte ponovo.',
-  'This invitation is invalid or has expired.': 'Ovaj poziv nije ispravan ili je istekao.',
+  'This invitation could not be accepted. Check that you are signed in with the invited email address, or ask the household owner for a new link.':
+    'Poziv nije mogao da se prihvati. Proverite da li ste prijavljeni adresom e-pošte na koju je poziv poslat ili zatražite novi link od vlasnika domaćinstva.',
   'This household already has the maximum number of members.':
     'Domaćinstvo već ima maksimalan broj članova.',
   'You do not have permission to do this.': 'Nemate dozvolu za ovu radnju.',

@@ -459,8 +459,8 @@ export const ru = {
   'Invalid email or password.': 'Неверная электронная почта или пароль.',
   'This item has changed. Refresh and try again.':
     'Данные изменились. Обновите страницу и попробуйте снова.',
-  'This invitation is invalid or has expired.':
-    'Приглашение недействительно или срок его действия истёк.',
+  'This invitation could not be accepted. Check that you are signed in with the invited email address, or ask the household owner for a new link.':
+    'Не удалось принять приглашение. Проверьте, что вы вошли с адресом электронной почты, на который пришло приглашение, или попросите владельца семьи прислать новую ссылку.',
   'This household already has the maximum number of members.':
     'В семье уже максимальное число участников.',
   'You do not have permission to do this.': 'У вас нет прав для этого действия.',

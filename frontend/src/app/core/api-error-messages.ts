@@ -19,7 +19,8 @@ export const apiErrorMessages: Record<string, string> = {
   DATABASE_UNAVAILABLE: 'The service is temporarily unavailable. Please try again later.',
   AUTH_UNAVAILABLE: 'The service is temporarily unavailable. Please try again later.',
   VERSION_CONFLICT: 'This item has changed. Refresh and try again.',
-  INVITATION_INVALID: 'This invitation is invalid or has expired.',
+  INVITATION_INVALID:
+    'This invitation could not be accepted. Check that you are signed in with the invited email address, or ask the household owner for a new link.',
   HOUSEHOLD_FULL: 'This household already has the maximum number of members.',
   OWNER_REQUIRED: 'You do not have permission to do this.',
   INVALID_INPUT: 'Please check the entered information.',
