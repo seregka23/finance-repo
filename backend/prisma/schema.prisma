@@ -39,6 +39,7 @@ model Household {
   categories Category[]
   transactions Transaction[]
   plannedExpenses PlannedExpense[]
+  recurringTransactions RecurringTransaction[]
   @@map("households")
 }
 
@@ -52,6 +53,7 @@ model HouseholdMember {
   updatedAt String @map("updated_at")
   email String?
   household Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  recurringTransactions RecurringTransaction[]
   @@unique([householdId, identitySubject])
   @@unique([householdId, id])
   @@map("household_members")
@@ -75,6 +77,7 @@ model Account {
   household Household @relation(fields: [householdId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   accountMovements AccountMovement[]
   reserveMovements ReserveMovement[]
+  recurringTransactions RecurringTransaction[]
   postings PostingDetails[]
   outgoingTransfers TransferDetails[] @relation("TransferFrom")
   incomingTransfers TransferDetails[] @relation("TransferTo")
@@ -92,6 +95,7 @@ model Category {
   createdAt String @map("created_at")
   updatedAt String @map("updated_at")
   household Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  recurringTransactions RecurringTransaction[]
   @@unique([householdId, id])
   @@map("categories")
 }
@@ -122,6 +126,30 @@ model PlannedExpense {
   @@unique([householdId, id])
   @@index([householdId, month, id], map: "planned_expenses_household_month_idx")
   @@map("planned_expenses")
+}
+
+model RecurringTransaction {
+  id String @id
+  householdId String @map("household_id")
+  createdByMemberId String @map("created_by_member_id")
+  accountId String @map("account_id")
+  categoryId String @map("category_id")
+  title String
+  amountMinor BigInt @map("amount_minor")
+  currency String
+  exchangeRate String? @map("exchange_rate")
+  dayOfMonth Int @map("day_of_month")
+  nextDate String @map("next_date")
+  createdAt String @map("created_at")
+  disabledAt String? @map("disabled_at")
+  lastAttemptAt Int @default(0) @map("last_attempt_at")
+  lastError String? @map("last_error")
+  household Household @relation(fields: [householdId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  createdByMember HouseholdMember @relation(fields: [householdId, createdByMemberId], references: [householdId, id], onDelete: Restrict, onUpdate: NoAction)
+  account Account @relation(fields: [householdId, accountId, currency], references: [householdId, id, currency], onDelete: Restrict, onUpdate: NoAction)
+  category Category @relation(fields: [householdId, categoryId], references: [householdId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([householdId, createdAt, id], map: "recurring_transactions_household_idx")
+  @@map("recurring_transactions")
 }
 
 model Transaction {
