@@ -556,11 +556,13 @@ async function run() {
       await dialog.waitFor({ state: "hidden" });
       await section.getByText(/52,000\.00\s+RSD/).first().waitFor();
       await section.getByRole("button", { name: /^Delete/ }).click();
-      await page
-        .getByRole("alertdialog")
-        .getByRole("button", { name: "Delete", exact: true })
-        .click();
+      const confirmation = page.getByRole("alertdialog");
+      await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
+      await confirmation.waitFor({ state: "hidden" });
       await name.waitFor({ state: "hidden" });
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await navigate("Dashboard");
+      await page.evaluate(() => window.scrollTo(0, 0));
     },
   );
   await check(
