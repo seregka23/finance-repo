@@ -278,6 +278,45 @@ describe('household session', () => {
     expect(document.activeElement).toBe(email);
   });
 
+  it('keeps Profile open for internal focus and closes it when focus leaves', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async (url) =>
+        new Response(
+          JSON.stringify(
+            String(url).endsWith('/auth/config')
+              ? { configured: true }
+              : { user: { email: 'a@example.com' }, households: [] },
+          ),
+        ),
+    );
+    TestBed.configureTestingModule({ imports: [App], providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+    const profile = element.querySelector<HTMLDetailsElement>('.profile-menu')!;
+    const summary = profile.querySelector('summary')!;
+    const firstLink = profile.querySelector('a')!;
+    const language = element.querySelector<HTMLSelectElement>('#app-language')!;
+
+    summary.focus();
+    profile.open = true;
+    firstLink.focus();
+    expect(profile.open).toBe(true);
+    summary.focus();
+    expect(profile.open).toBe(true);
+
+    language.focus();
+    expect(profile.open).toBe(false);
+    expect(document.activeElement).toBe(language);
+
+    summary.focus();
+    profile.open = true;
+    firstLink.focus();
+    firstLink.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(profile.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+  });
+
   it('preserves a selected household only while it remains in the session', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch');
     fetchMock.mockResolvedValueOnce(

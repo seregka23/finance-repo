@@ -52,6 +52,11 @@ export class App {
   protected selectHousehold(event: Event): void {
     this.api.selectedId.set((event.target as HTMLSelectElement).value);
   }
+  protected closeProfileOnFocusExit(event: FocusEvent, profile: HTMLDetailsElement): void {
+    if (profile.open && !profile.contains(event.relatedTarget as Node | null)) {
+      profile.open = false;
+    }
+  }
   protected closeProfile(event: Event, profile: HTMLDetailsElement): void {
     if (!profile.open) return;
     event.preventDefault();
