@@ -33,7 +33,10 @@ const INVITATION_TOKEN = /^[A-Za-z0-9_-]{43}$/;
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, MatButton, MatRipple, AuthPanel, Feedback],
   templateUrl: './app.html',
-  host: { '(window:hashchange)': 'captureInvitation()' },
+  host: {
+    '(window:hashchange)': 'captureInvitation()',
+    '(document:click)': 'closeProfileOnOutsideClick($event)',
+  },
 })
 export class App {
   protected readonly i18n = inject(Localization);
@@ -62,9 +65,34 @@ export class App {
     this.api.selectedId.set((event.target as HTMLSelectElement).value);
   }
   protected closeProfileOnFocusExit(event: FocusEvent, profile: HTMLDetailsElement): void {
-    if (profile.open && !profile.contains(event.relatedTarget as Node | null)) {
+    const destination = event.relatedTarget;
+    // A touch tap can blur the summary before its target receives the click.
+    if (profile.open && destination instanceof Node && !profile.contains(destination)) {
       profile.open = false;
     }
+  }
+  protected closeProfileOnOutsideClick(event: MouseEvent): void {
+    const profile = this.profile()?.nativeElement;
+    if (profile?.open && event.target instanceof Node && !profile.contains(event.target)) {
+      profile.open = false;
+    }
+  }
+  protected closeProfileAfterLink(event: MouseEvent, profile: HTMLDetailsElement): void {
+    if (
+      !profile.open ||
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey ||
+      !(event.target instanceof Element)
+    )
+      return;
+    const link = event.target.closest('a[href]');
+    if (!link) return;
+    const focusedLink = link.contains(this.document.activeElement);
+    profile.open = false;
+    if (focusedLink) profile.querySelector('summary')?.focus();
   }
   protected closeProfile(event: Event, profile: HTMLDetailsElement): void {
     if (!profile.open) return;
@@ -77,6 +105,7 @@ export class App {
   private readonly renderer = inject(Renderer2);
   private readonly injector = inject(Injector);
   private readonly content = viewChild.required<ElementRef<HTMLElement>>('content');
+  private readonly profile = viewChild<ElementRef<HTMLDetailsElement>>('profile');
   private pendingResultFocus: ActionFocus | null = null;
   private invitationFocus: ActionFocus | null = null;
   protected readonly invitationStatus = signal('');

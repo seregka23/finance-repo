@@ -278,7 +278,7 @@ describe('household session', () => {
     expect(document.activeElement).toBe(email);
   });
 
-  it('keeps Profile open for internal focus and closes it when focus leaves', async () => {
+  it('keeps Profile usable across touch-style blur, focus exit, link activation, and outside clicks', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(
       async (url) =>
         new Response(
@@ -289,7 +289,10 @@ describe('household session', () => {
           ),
         ),
     );
-    TestBed.configureTestingModule({ imports: [App], providers: [provideRouter([])] });
+    TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter([{ path: 'settings', component: ProtectedTestPage }])],
+    });
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
@@ -315,6 +318,32 @@ describe('household session', () => {
     firstLink.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(profile.open).toBe(false);
     expect(document.activeElement).toBe(summary);
+
+    profile.open = true;
+    summary.blur();
+    expect(profile.open).toBe(true);
+    firstLink.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/settings');
+    expect(profile.open).toBe(false);
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(element.querySelector('.content h1')),
+    );
+
+    summary.focus();
+    profile.open = true;
+    firstLink.focus();
+    firstLink.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/settings');
+    expect(profile.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+
+    profile.open = true;
+    summary.blur();
+    expect(profile.open).toBe(true);
+    element.querySelector<HTMLElement>('.content h1')!.click();
+    expect(profile.open).toBe(false);
   });
 
   it('preserves a selected household only while it remains in the session', async () => {

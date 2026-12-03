@@ -95,7 +95,7 @@
           (keydown.escape)="closeProfile($event, profile)"
         >
           <summary>{{ i18n.t('Profile') }}</summary>
-          <div class="profile-links">
+          <div class="profile-links" (click)="closeProfileAfterLink($event, profile)">
             <p>{{ api.session()!.user.email }}</p>
             <a routerLink="/settings">{{ i18n.t('Household settings') }}</a>
             <a routerLink="/categories">{{ i18n.t('Categories') }}</a>
