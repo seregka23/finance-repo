@@ -60,11 +60,7 @@
   <div id="recurring-transaction-panel" [hidden]="!recurringOpen()">
     @if (recurringOpen()) {
       @if (api.selectedId(); as householdId) {
-        <app-recurring-transactions
-          [householdId]="householdId"
-          [accounts]="active()"
-          [categories]="recurringCategories()"
-        />
+        <app-recurring-transactions [householdId]="householdId" />
       }
     }
   </div>

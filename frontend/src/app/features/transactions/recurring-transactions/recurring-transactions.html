@@ -3,14 +3,7 @@
     <h2 #heading id="recurring-transactions-heading" tabindex="-1">
       {{ i18n.t('Recurring transactions') }}
     </h2>
-    <button
-      matButton="outlined"
-      type="button"
-      [disabled]="
-        loading() || !!loadError() || busy() || !accounts().length || !categories().length
-      "
-      (click)="create($event)"
-    >
+    <button matButton="outlined" type="button" [disabled]="!canCreate()" (click)="create($event)">
       {{ i18n.t('Add recurring transaction') }}
     </button>
   </div>
@@ -24,6 +17,31 @@
   @if (status()) {
     <p class="notice" role="status">{{ i18n.t(status()) }}</p>
   }
+  @switch (choices().status) {
+    @case ('loading') {
+      <p role="status">{{ i18n.t('Loading accounts and expense categories…') }}</p>
+    }
+    @case ('error') {
+      <div class="alert" role="alert">
+        {{ i18n.t('Could not load accounts and expense categories.') }}
+        <button matButton type="button" (click)="loadChoices()">{{ i18n.t('Retry') }}</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (!accounts().length) {
+        <p>
+          {{ i18n.t('Add or restore an account to schedule a recurring transaction.') }}
+          <a routerLink="/accounts">{{ i18n.t('Go to accounts') }}</a>
+        </p>
+      }
+      @if (!categories().length) {
+        <p>
+          {{ i18n.t('Add or restore an expense category to schedule a recurring transaction.') }}
+          <a routerLink="/categories">{{ i18n.t('Manage categories') }}</a>
+        </p>
+      }
+    }
+  }
   @if (loading()) {
     <p role="status">{{ i18n.t('Loading recurring transactions…') }}</p>
   } @else if (loadError()) {
@@ -32,15 +50,6 @@
       <button matButton type="button" (click)="load()">{{ i18n.t('Retry') }}</button>
     </div>
   } @else {
-    @if (!accounts().length || !categories().length) {
-      <p class="sub">
-        {{
-          i18n.t(
-            'An active account and expense category are required to add a recurring transaction.'
-          )
-        }}
-      </p>
-    }
     @if (!items().length) {
       <p class="empty">{{ i18n.t('No recurring transactions.') }}</p>
     } @else {

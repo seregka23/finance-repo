@@ -179,8 +179,14 @@ export const sr: Record<Message, string> = {
   'The app records these expenses automatically each month. Stopping a recurring transaction keeps the expenses already recorded.':
     'Aplikacija automatski evidentira ove troškove svakog meseca. Zaustavljanjem ponavljanja ne brišu se evidentirani troškovi.',
   'Loading recurring transactions…': 'Učitavanje ponavljajućih transakcija…',
-  'An active account and expense category are required to add a recurring transaction.':
-    'Za dodavanje ponavljajuće transakcije potrebni su aktivan račun i kategorija troškova.',
+  'Loading accounts and expense categories…':
+    'Učitavanje računa i kategorija troškova…',
+  'Could not load accounts and expense categories.':
+    'Učitavanje računa i kategorija troškova nije uspelo.',
+  'Add or restore an account to schedule a recurring transaction.':
+    'Dodajte ili ponovo aktivirajte račun da biste zakazali ponavljajuću transakciju.',
+  'Add or restore an expense category to schedule a recurring transaction.':
+    'Dodajte ili ponovo aktivirajte kategoriju troškova da biste zakazali ponavljajuću transakciju.',
   'No recurring transactions.': 'Nema ponavljajućih transakcija.',
   'Monthly on day {day}': 'Svakog meseca, dan: {day}',
   'Next: {date}': 'Sledeći datum: {date}',
