@@ -142,7 +142,7 @@
             <app-auth-panel
               [invite]="invite()"
               (ready)="focusResult()"
-              (authenticated)="onAuthenticated($event)"
+              (authenticated)="focusAfterAction($event)"
             />
           } @loading {
             <p role="status">{{ i18n.t('Loading your workspace…') }}</p>
@@ -163,17 +163,29 @@
                 <button
                   matButton="filled"
                   type="button"
+                  disabledInteractive
                   [disabled]="accepting()"
-                  (click)="accept()"
+                  (click)="accept($event)"
                 >
                   {{ accepting() ? i18n.t('Accepting…') : i18n.t('Accept invitation') }}
                 </button>
-                <button matButton="outlined" type="button" (click)="dismissInvite()">
+                <button
+                  matButton="outlined"
+                  type="button"
+                  disabledInteractive
+                  [disabled]="accepting()"
+                  (click)="dismissInvite($event)"
+                >
                   {{ i18n.t('Dismiss') }}
                 </button>
               </div>
             </section>
           }
+          <div role="status">
+            @if (invitationStatus(); as message) {
+              <p class="notice">{{ i18n.t(message) }}</p>
+            }
+          </div>
           <router-outlet (activate)="focusResult()" />
         }
       }

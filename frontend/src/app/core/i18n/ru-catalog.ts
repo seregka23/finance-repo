@@ -177,6 +177,9 @@ export const ru = {
     'Вход временно недоступен. Попробуйте ещё раз.',
   'Try again': 'Попробовать снова',
   'Household invitation': 'Приглашение в семью',
+  'Invitation dismissed.': 'Приглашение закрыто.',
+  'Invitation accepted. You joined the household.':
+    'Приглашение принято. Вы присоединились к семье.',
   Dismiss: 'Закрыть',
   'A shared place for your household finances.': 'Общее пространство для финансов вашей семьи.',
   'You have an invitation. Sign in with the invited email address to review it.':

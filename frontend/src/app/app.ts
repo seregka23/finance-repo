@@ -12,7 +12,14 @@ import {
   viewChild,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
-import { NavigationEnd, Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
+import {
+  NavigationEnd,
+  NavigationStart,
+  Router,
+  RouterOutlet,
+  RouterLink,
+  RouterLinkActive,
+} from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
 import { MatRipple } from '@angular/material/core';
@@ -71,6 +78,8 @@ export class App {
   private readonly injector = inject(Injector);
   private readonly content = viewChild.required<ElementRef<HTMLElement>>('content');
   private pendingResultFocus: ActionFocus | null = null;
+  private invitationFocus: ActionFocus | null = null;
+  protected readonly invitationStatus = signal('');
   protected readonly config = signal<AuthConfig | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
@@ -84,13 +93,20 @@ export class App {
       else sessionStorage.removeItem('family-invite');
     }
     this.captureInvitation();
-    inject(DestroyRef).onDestroy(() => this.pendingResultFocus?.release());
+    inject(DestroyRef).onDestroy(() => {
+      this.pendingResultFocus?.release();
+      this.clearInvitationStatus();
+    });
     effect(() => {
       document.documentElement.lang =
         this.i18n.language() === 'sr' ? 'sr-Latn' : this.i18n.language();
       document.title = `${this.i18n.t(this.currentTitle())} | Family Finance`;
     });
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      if (event instanceof NavigationStart) {
+        this.invitationFocus?.release();
+        this.invitationFocus = null;
+      }
       if (event instanceof NavigationEnd) {
         document.querySelector<HTMLDetailsElement>('.profile-menu')?.removeAttribute('open');
         const path = event.urlAfterRedirects.split(/[?#]/)[0];
@@ -124,6 +140,7 @@ export class App {
       return;
     }
     this.invalidInvitation.set(false);
+    this.clearInvitationStatus();
     sessionStorage.setItem('family-invite', invitation);
     this.invite.set(invitation);
   }
@@ -139,7 +156,7 @@ export class App {
     );
     void this.load();
   }
-  protected onAuthenticated(focus: ActionFocus): void {
+  protected focusAfterAction(focus: ActionFocus): void {
     this.pendingResultFocus?.release();
     this.pendingResultFocus = focus;
     this.focusResult();
@@ -154,6 +171,7 @@ export class App {
         const target = this.content().nativeElement.querySelector<HTMLElement>(selector);
         if (!target && request.retained) return;
         this.pendingResultFocus = null;
+        if (this.invitationFocus === request) this.invitationFocus = null;
         const retained = request.retained;
         request.release();
         if (retained) target?.focus();
@@ -192,31 +210,64 @@ export class App {
       await this.showRequestError(e);
       return;
     }
+    this.clearInvitationStatus();
     this.api.session.set(null);
     this.api.selectedId.set(null);
   }
-  protected async accept(): Promise<void> {
+  protected async accept(event: Event): Promise<void> {
+    const token = this.invite();
+    if (!token || this.accepting()) return;
+    this.captureInvitationFocus(event);
+    const focus = this.invitationFocus;
     this.accepting.set(true);
     this.error.set('');
     try {
-      const h = await this.api.request<{ id: string }>('/invitations/accept', 'POST', {
-        token: this.invite(),
-      });
-      sessionStorage.removeItem('family-invite');
-      this.invite.set('');
+      const h = await this.api.request<{ id: string }>('/invitations/accept', 'POST', { token });
+      if (this.invite() === token) {
+        this.finishInvitation('Invitation accepted. You joined the household.');
+      }
       await this.api.refreshSession(h.id);
     } catch (e) {
       await this.showRequestError(e);
     } finally {
       this.accepting.set(false);
+      if (this.invitationFocus === focus && this.pendingResultFocus !== focus) {
+        focus?.release();
+        this.invitationFocus = null;
+      }
     }
   }
   private async showRequestError(error: unknown): Promise<void> {
     const message = await this.api.handleError(error);
     this.error.set(message === this.api.sessionNotice() ? '' : message);
   }
-  protected dismissInvite(): void {
+  protected dismissInvite(event: Event): void {
+    if (this.accepting()) return;
+    this.captureInvitationFocus(event);
+    this.finishInvitation('Invitation dismissed.');
+  }
+
+  private captureInvitationFocus(event: Event): void {
+    this.invitationFocus?.release();
+    this.invitationFocus = captureActionFocus(
+      this.document,
+      this.renderer,
+      event.currentTarget as HTMLElement,
+    );
+  }
+
+  private finishInvitation(message: string): void {
     sessionStorage.removeItem('family-invite');
     this.invite.set('');
+    this.invitationStatus.set(message);
+    const focus = this.invitationFocus;
+    if (focus?.retained) this.focusAfterAction(focus);
+    else this.invitationFocus = null;
+  }
+
+  private clearInvitationStatus(): void {
+    this.invitationFocus?.release();
+    this.invitationFocus = null;
+    this.invitationStatus.set('');
   }
 }

@@ -181,6 +181,9 @@ export const sr: Record<Message, string> = {
     'Prijava trenutno nije dostupna. Pokušajte ponovo.',
   'Try again': 'Pokušaj ponovo',
   'Household invitation': 'Poziv u domaćinstvo',
+  'Invitation dismissed.': 'Pozivnica je zatvorena.',
+  'Invitation accepted. You joined the household.':
+    'Pozivnica je prihvaćena. Pridružili ste se domaćinstvu.',
   Dismiss: 'Zatvori',
   'A shared place for your household finances.': 'Zajedničko mesto za finansije vašeg domaćinstva.',
   'You have an invitation. Sign in with the invited email address to review it.':

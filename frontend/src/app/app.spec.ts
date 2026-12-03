@@ -488,6 +488,82 @@ describe('invitation links', () => {
     );
   });
 
+  it.each(['dismiss', 'accept', 'move focus while accepting'])(
+    'keeps the protected route and reports the outcome when users %s an invitation',
+    async (action) => {
+      const token = 'a'.repeat(43);
+      sessionStorage.setItem('family-invite', token);
+      const session = { user: { email: 'a@example.com' }, households: [{ id: 'joined' }] };
+      let complete!: (response: Response) => void;
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+        if (String(url).endsWith('/invitations/accept')) {
+          return new Promise((resolve) => (complete = resolve));
+        }
+        return new Response(
+          JSON.stringify(String(url).endsWith('/auth/config') ? { configured: true } : session),
+        );
+      });
+      TestBed.configureTestingModule({
+        imports: [App],
+        providers: [provideRouter([{ path: 'reports', component: ProtectedTestPage }])],
+      });
+      const fixture = TestBed.createComponent(App);
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/reports?month=2026-11');
+      await fixture.whenStable();
+      const element = fixture.nativeElement as HTMLElement;
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(element.querySelector('.content h1')),
+      );
+      const liveStatus = element.querySelector<HTMLElement>('.content [role="status"]');
+      expect(liveStatus?.textContent?.trim()).toBe('');
+      const buttons = element.querySelectorAll<HTMLButtonElement>('.invite-review button');
+      const [accept, dismiss] = buttons;
+      const control = action === 'dismiss' ? dismiss : accept;
+      control.focus();
+      control.click();
+      await fixture.whenStable();
+
+      if (action !== 'dismiss') {
+        expect(document.activeElement).toBe(accept);
+        expect(accept.getAttribute('aria-disabled')).toBe('true');
+        expect(dismiss.getAttribute('aria-disabled')).toBe('true');
+        dismiss.click();
+        expect(sessionStorage.getItem('family-invite')).toBe(token);
+        accept.click();
+        expect(
+          fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/invitations/accept')),
+        ).toHaveLength(1);
+        if (action === 'move focus while accepting') {
+          element.querySelector<HTMLSelectElement>('#app-language')!.focus();
+        }
+        complete(new Response(JSON.stringify({ id: 'joined' })));
+        await fixture.whenStable();
+      }
+      const outcome = element.querySelector<HTMLElement>('.content [role="status"]');
+      expect(outcome).toBe(liveStatus);
+      expect(outcome?.textContent?.trim()).toBe(
+        action === 'dismiss'
+          ? 'Invitation dismissed.'
+          : 'Invitation accepted. You joined the household.',
+      );
+      expect(document.activeElement).toBe(
+        action === 'move focus while accepting'
+          ? element.querySelector('#app-language')
+          : element.querySelector('.content h1'),
+      );
+      expect(router.url).toBe('/reports?month=2026-11');
+      expect(sessionStorage.getItem('family-invite')).toBeNull();
+      expect(element.querySelector('.invite-review')).toBeNull();
+
+      history.replaceState({}, '', `/reports?month=2026-11#invite=${'b'.repeat(43)}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await fixture.whenStable();
+      expect(element.querySelector('.invite-review')).not.toBeNull();
+      expect(liveStatus?.textContent?.trim()).toBe('');
+    },
+  );
+
   it('captures a new fragment invitation and removes it from the address bar', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ configured: false, signInUrl: null, signOutUrl: null })),
