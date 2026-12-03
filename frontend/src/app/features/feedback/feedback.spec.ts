@@ -218,6 +218,30 @@ describe('feedback', () => {
     expect(document.activeElement).toBe(title());
   });
 
+  it('scrolls the focused field into the dialog content on resize without moving focus', async () => {
+    const fixture = TestBed.createComponent(Feedback);
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('button').click();
+    await fixture.whenStable();
+    const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+    const content = overlay.querySelector('mat-dialog-content')!;
+    const message = overlay.querySelector<HTMLTextAreaElement>('#feedback-message')!;
+    const messageField = message.closest('mat-form-field')!;
+    vi.spyOn(content, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 40, 260, 200));
+    vi.spyOn(messageField, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 170, 260, 100));
+
+    message.focus();
+    window.dispatchEvent(new Event('resize'));
+    expect(content.scrollTop).toBe(30);
+    expect(document.activeElement).toBe(message);
+
+    const close = overlay.querySelector<HTMLButtonElement>('mat-dialog-actions button')!;
+    close.focus();
+    window.dispatchEvent(new Event('resize'));
+    expect(content.scrollTop).toBe(30);
+    expect(document.activeElement).toBe(close);
+  });
+
   it('preserves typed values and explains uncertain delivery', async () => {
     const api = TestBed.inject(Api);
     vi.spyOn(api, 'request').mockRejectedValue(new ApiError('FEEDBACK_FAILED', 'failure', 502));
