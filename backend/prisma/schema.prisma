@@ -37,6 +37,7 @@ model Household {
   members HouseholdMember[]
   categories Category[]
   transactions Transaction[]
+  plannedExpenses PlannedExpense[]
   @@map("households")
 }
 
@@ -102,6 +103,20 @@ model MonthlyPlan {
   @@unique([householdId, month, categoryId])
   @@unique([householdId, id])
   @@map("monthly_plans")
+}
+
+model PlannedExpense {
+  id String @id
+  householdId String @map("household_id")
+  month String
+  title String
+  amountMinor BigInt @map("amount_minor")
+  createdAt String @map("created_at")
+  updatedAt String @map("updated_at")
+  household Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  @@unique([householdId, id])
+  @@index([householdId, month, id], map: "planned_expenses_household_month_idx")
+  @@map("planned_expenses")
 }
 
 model Transaction {

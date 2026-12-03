@@ -743,6 +743,56 @@ async function verify() {
     },
   );
   await check(
+    "planned expenses are month-scoped, household-scoped, and separate from the ledger",
+    async () => {
+      const path = `/api/v1/households/${household.id}/planned-expenses`;
+      const initial = await api(path, owner);
+      assert.deepEqual(initial.items, []);
+      assert.equal(initial.availableMinor, "0");
+      const input = {
+        month: initial.month,
+        title: "Crib",
+        amountMinor: "5000000",
+      };
+      await api(path, stranger, { status: 404 });
+      await api(path, owner, {
+        method: "POST",
+        body: { ...input, amountMinor: "0" },
+        status: 400,
+      });
+      const item = await api(path, owner, {
+        method: "POST",
+        body: input,
+        status: 201,
+      });
+      const planned = await api(path, owner);
+      assert.deepEqual(planned.items, [item]);
+      assert.equal(planned.totalMinor, "5000000");
+      assert.equal(planned.remainingMinor, "-5000000");
+      const earlier = await api(`${path}?month=2025-01`, owner);
+      assert.deepEqual(earlier.items, []);
+      assert.equal(earlier.remainingMinor, null);
+      assert.equal(
+        (await query("SELECT COUNT(*) AS count FROM account_movements"))[0].count,
+        0,
+      );
+      const edit = { title: "Crib and mattress", amountMinor: "5200000" };
+      await api(
+        `/api/v1/households/${other.id}/planned-expenses/${item.id}`,
+        stranger,
+        { method: "PATCH", body: edit, status: 404 },
+      );
+      const edited = await api(`${path}/${item.id}`, owner, {
+        method: "PATCH",
+        body: edit,
+      });
+      assert.equal(edited.title, edit.title);
+      assert.equal((await api(path, owner)).totalMinor, edit.amountMinor);
+      await api(`${path}/${item.id}`, owner, { method: "DELETE", status: 204 });
+      assert.equal((await api(path, owner)).totalMinor, "0");
+    },
+  );
+  await check(
     "owner invitation, two-member capacity, bound email and single-use acceptance",
     async () => {
       invitation = await api(
