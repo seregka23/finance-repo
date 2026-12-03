@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DATABASE } from '../database/database.tokens.js';
 import { errorDetails, logEvent } from '../backend-logger.js';
-import type { Database } from '../database/database.types.js';
+import { PrismaService } from '../database/prisma.service.js';
 import { readProviderBody } from '../finance/provider-transport.js';
 import {
   FEEDBACK_TOKEN,
@@ -14,7 +13,7 @@ const BATCH_SIZE = 20;
 @Injectable()
 export class FeedbackScreenshotCleanupService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
+    private readonly prisma: PrismaService,
     @Inject(FEEDBACK_TOKEN) private readonly token: string | null,
   ) {}
 
@@ -68,28 +67,32 @@ export class FeedbackScreenshotCleanupService {
 
     const checkedAt = Math.floor(scheduledTime / 1000);
     try {
-      const { results } = await this.db
-        .prepare(
-          `SELECT issue_number FROM feedback_screenshots
-         WHERE issue_number IS NOT NULL
-         GROUP BY issue_number
-         HAVING MIN(issue_checked_at) < ?
-         ORDER BY MIN(issue_checked_at), issue_number
-         LIMIT ?`,
-        )
-        .bind(checkedAt, BATCH_SIZE)
-        .all<{ issue_number: number }>();
-      const writes: D1PreparedStatement[] = [];
-      let closed = 0;
+      const screenshots = this.prisma.feedbackScreenshot;
+      const issues = await screenshots.groupBy({
+        by: ['issueNumber'],
+        where: {
+          issueNumber: { not: null },
+          issueCheckedAt: { lt: checkedAt },
+        },
+        orderBy: [{ _min: { issueCheckedAt: 'asc' } }, { issueNumber: 'asc' }],
+        take: BATCH_SIZE,
+      });
+      const closed: number[] = [];
+      const retained: number[] = [];
       let open = 0;
       let unverified = 0;
       let stoppedAtStatus: number | undefined;
 
-      for (const { issue_number: number } of results) {
-        if (!Number.isSafeInteger(number) || number <= 0) continue;
+      for (const { issueNumber } of issues) {
+        if (
+          issueNumber === null ||
+          !Number.isSafeInteger(issueNumber) ||
+          issueNumber <= 0
+        )
+          continue;
         let result: Awaited<ReturnType<typeof this.checkIssue>> | undefined;
         try {
-          result = await this.checkIssue(number, token);
+          result = await this.checkIssue(issueNumber, token);
         } catch {
           // Transient errors leave the image intact and rotate the issue for retry.
         }
@@ -97,34 +100,35 @@ export class FeedbackScreenshotCleanupService {
         if (result?.blocked) break;
 
         if (result?.state === 'closed') {
-          closed++;
-          writes.push(
-            this.db
-              .prepare(
-                'DELETE FROM feedback_screenshots WHERE issue_number = ? AND issue_checked_at < ?',
-              )
-              .bind(number, checkedAt),
-          );
+          closed.push(issueNumber);
         } else {
           if (result?.state === 'open') open++;
           else unverified++;
-          writes.push(
-            this.db
-              .prepare(
-                'UPDATE feedback_screenshots SET issue_checked_at = ? WHERE issue_number = ? AND issue_checked_at < ?',
-              )
-              .bind(checkedAt, number, checkedAt),
-          );
+          retained.push(issueNumber);
         }
         if (result?.stop) break;
       }
 
-      if (writes.length) await this.db.batch(writes);
+      if (closed.length)
+        await screenshots.deleteMany({
+          where: {
+            issueNumber: { in: closed },
+            issueCheckedAt: { lt: checkedAt },
+          },
+        });
+      if (retained.length)
+        await screenshots.updateMany({
+          where: {
+            issueNumber: { in: retained },
+            issueCheckedAt: { lt: checkedAt },
+          },
+          data: { issueCheckedAt: checkedAt },
+        });
       logEvent(
         unverified || stoppedAtStatus !== undefined ? 'warn' : 'info',
         'feedback.screenshots.cleanup_completed',
         'Finished checking feedback screenshots',
-        { closed, open, unverified, stoppedAtStatus },
+        { closed: closed.length, open, unverified, stoppedAtStatus },
       );
     } catch (error) {
       logEvent(

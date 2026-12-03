@@ -14,6 +14,7 @@ import {
 import express from 'express';
 import { FEEDBACK_BODY_LIMIT } from './feedback/feedback-screenshots.service.js';
 import { FeedbackScreenshotCleanupService } from './feedback/feedback-screenshot-cleanup.service.js';
+import { PrismaService } from './database/prisma.service.js';
 import {
   INTERNAL_TRACE_HEADER,
   TRACE_HEADER,
@@ -123,13 +124,18 @@ function initialize(): Promise<INestApplication> {
 
 export default {
   scheduled(controller, bindings) {
-    const cleanup = new FeedbackScreenshotCleanupService(
-      bindings.DB,
-      feedbackToken(bindings),
-    );
-    return withTraceId(randomUUID(), () =>
-      cleanup.run(controller.scheduledTime),
-    );
+    return withTraceId(randomUUID(), async () => {
+      const prisma = new PrismaService(bindings.DB);
+      const cleanup = new FeedbackScreenshotCleanupService(
+        prisma,
+        feedbackToken(bindings),
+      );
+      try {
+        await cleanup.run(controller.scheduledTime);
+      } finally {
+        await prisma.$disconnect();
+      }
+    });
   },
   fetch(request, bindings, context) {
     const traceId = randomUUID();

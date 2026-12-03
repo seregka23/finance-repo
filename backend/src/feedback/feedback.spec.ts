@@ -7,6 +7,7 @@ import { FeedbackScreenshotCleanupService } from './feedback-screenshot-cleanup.
 import { FeedbackScreenshotsService } from './feedback-screenshots.service.js';
 import { withTraceId } from '../backend-logger.js';
 import type { Database } from '../database/database.types.js';
+import { PrismaService } from '../database/prisma.service.js';
 import type { Identity } from '../auth/auth.types.js';
 const identity = (subject: string): Identity => ({
   subject,
@@ -31,18 +32,32 @@ function setup(token: string | null = 'synthetic') {
     prepare(sql: string) {
       let values: SQLInputValue[] = [];
       return {
-        bind(...v: SQLInputValue[]) {
-          values = v;
+        bind(...v: (SQLInputValue | number[])[]) {
+          values = v.map((value) =>
+            Array.isArray(value) ? Uint8Array.from(value) : value,
+          );
           return this;
         },
-        async first() {
-          return raw.prepare(sql).get(...values) ?? null;
-        },
-        async all() {
-          return { results: raw.prepare(sql).all(...values) };
+        async raw({ columnNames = false } = {}) {
+          const statement = raw.prepare(sql);
+          const columns = statement.columns().map(({ name }) => name);
+          const rows = statement.all(...values).map((row) =>
+            columns.map((name) => {
+              const value = row[name];
+              return value instanceof Uint8Array ? Array.from(value) : value;
+            }),
+          );
+          return columnNames ? [columns, ...rows] : rows;
         },
         async run() {
-          return raw.prepare(sql).run(...values);
+          const result = raw.prepare(sql).run(...values);
+          return {
+            results: [],
+            meta: {
+              changes: Number(result.changes),
+              last_row_id: Number(result.lastInsertRowid),
+            },
+          };
         },
         execute() {
           const stmt = raw.prepare(sql);
@@ -64,10 +79,11 @@ function setup(token: string | null = 'synthetic') {
       }
     },
   } as unknown as Database;
-  const screenshots = new FeedbackScreenshotsService(adapter);
+  const prisma = new PrismaService(adapter as unknown as D1Database);
+  const screenshots = new FeedbackScreenshotsService(prisma);
   return {
     raw,
-    db: adapter,
+    prisma,
     service: new FeedbackService(adapter, token, screenshots),
   };
 }
@@ -178,7 +194,9 @@ describe('feedback', () => {
         const image = await service.screenshot(url.pathname.split('/').at(-1)!);
         expect(image.getHeaders().type).toBe('image/png');
         const bytes = await buffer(image.getStream());
-        expect(bytes.toString('base64')).toBe(screenshot.data);
+        const expected = Buffer.from(screenshot.data, 'base64');
+        expect(bytes.length).toBe(expected.length);
+        expect(bytes.equals(expected)).toBe(true);
       }
     } finally {
       raw.close();
@@ -318,7 +336,9 @@ describe('feedback', () => {
       new FeedbackService(
         db as unknown as Database,
         'synthetic',
-        new FeedbackScreenshotsService(db as unknown as Database),
+        new FeedbackScreenshotsService(
+          new PrismaService(db as unknown as D1Database),
+        ),
       ).submit(identity('u'), 'ip', body),
     ).rejects.toMatchObject({
       status: 503,
@@ -437,7 +457,7 @@ describe('feedback screenshot cleanup', () => {
       );
 
   it('removes only confirmed closed issue images and rotates unverified issues', async () => {
-    const { db, raw } = setup();
+    const { prisma, raw } = setup();
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ number: 1, state: 'closed' }))
@@ -452,7 +472,9 @@ describe('feedback screenshot cleanup', () => {
         queuedRow(raw, `img-${number}`, number);
       queuedRow(raw, 'another-img-1', 1);
       queuedRow(raw, 'unlinked-image', null);
-      await new FeedbackScreenshotCleanupService(db, 'synthetic').run(10_000);
+      await new FeedbackScreenshotCleanupService(prisma, 'synthetic').run(
+        10_000,
+      );
       expect(fetch).toHaveBeenCalledTimes(6);
       expect(fetch).toHaveBeenNthCalledWith(
         1,
@@ -484,7 +506,7 @@ describe('feedback screenshot cleanup', () => {
   });
 
   it('checks a bounded batch and prioritizes issues waiting longest next time', async () => {
-    const { db, raw } = setup();
+    const { prisma, raw } = setup();
     const fetch = vi.fn(async (url: string) =>
       Response.json({ number: Number(url.split('/').at(-1)), state: 'open' }),
     );
@@ -492,7 +514,7 @@ describe('feedback screenshot cleanup', () => {
     try {
       for (let number = 1; number <= 21; number++)
         queuedRow(raw, `img-${number}`, number);
-      const cleanup = new FeedbackScreenshotCleanupService(db, 'synthetic');
+      const cleanup = new FeedbackScreenshotCleanupService(prisma, 'synthetic');
       await cleanup.run(10_000);
       expect(fetch).toHaveBeenCalledTimes(20);
       await cleanup.run(20_000);
@@ -504,7 +526,7 @@ describe('feedback screenshot cleanup', () => {
   });
 
   it('stops on rate limiting and retains the unchecked issues for later', async () => {
-    const { db, raw } = setup();
+    const { prisma, raw } = setup();
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ number: 1, state: 'closed' }))
@@ -513,7 +535,9 @@ describe('feedback screenshot cleanup', () => {
     try {
       for (let number = 1; number <= 3; number++)
         queuedRow(raw, `img-${number}`, number);
-      await new FeedbackScreenshotCleanupService(db, 'synthetic').run(10_000);
+      await new FeedbackScreenshotCleanupService(prisma, 'synthetic').run(
+        10_000,
+      );
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(
         raw

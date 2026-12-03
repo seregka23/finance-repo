@@ -466,8 +466,8 @@ async function verify() {
         "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==",
         "base64",
       );
-      // Add a valid PNG text chunk so this request exceeds the default JSON limit.
-      const textChunk = Buffer.alloc(128 * 1024, 0x61);
+      // Fill a valid PNG to the 1 MiB limit to exercise Prisma's D1 byte handling.
+      const textChunk = Buffer.alloc(1024 * 1024 - pixel.length, 0x61);
       textChunk.writeUInt32BE(textChunk.length - 12);
       textChunk.write("tEXtComment\0", 4);
       textChunk.writeUInt32BE(
@@ -483,33 +483,52 @@ async function verify() {
         contentType: "image/png",
         data: png.toString("base64"),
       };
+      const smallScreenshot = { ...screenshot, data: pixel.toString("base64") };
       const invalidScreenshot = await post(owner, 400, {
         body: { ...body, screenshots: [{ ...screenshot, data: "aGVsbG8=" }] },
       });
       assert.equal(invalidScreenshot.error.code, "INVALID_SCREENSHOTS");
-      const attached = { ...body, screenshots: [screenshot] };
-      await post(owner, 201, { body: attached });
-      const imageUrl = async () => {
+      await post(owner, 201, {
+        body: { ...body, screenshots: [screenshot, screenshot, screenshot] },
+      });
+      const imageUrls = async () => {
         const markdown = await api("/_verification/feedback-issue-body");
-        const image = markdown.match(/!\[[^\]]+\]\(([^)]+)\)/)?.[1];
-        assert.ok(image, markdown);
-        assert.equal(new URL(image).origin, appOrigin);
-        return image;
+        const matches = [...markdown.matchAll(/!\[[^\]]+\]\(([^)]+)\)/g)];
+        return matches.map(([, image]) => {
+          assert.equal(new URL(image).origin, appOrigin);
+          return image;
+        });
       };
-      const publishedImageUrl = await imageUrl();
-      const image = await fetch(publishedImageUrl);
-      assert.equal(image.status, 200);
-      assert.equal(image.headers.get("content-type"), "image/png");
-      assert.equal(image.headers.get("x-content-type-options"), "nosniff");
-      assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+      const publishedImageUrls = await imageUrls();
+      assert.equal(new Set(publishedImageUrls).size, 3);
+      const checkImage = async (url, expected) => {
+        const image = await fetch(url);
+        assert.equal(image.status, 200);
+        assert.equal(image.headers.get("content-type"), "image/png");
+        assert.equal(image.headers.get("x-content-type-options"), "nosniff");
+        const received = Buffer.from(await image.arrayBuffer());
+        assert.equal(received.length, expected.length);
+        assert.ok(received.equals(expected), "Screenshot bytes differ");
+      };
+      for (const url of publishedImageUrls) await checkImage(url, png);
+      await post(member, 201, { body: { ...body, screenshots: [smallScreenshot] } });
+      const smallImageUrls = await imageUrls();
+      assert.equal(smallImageUrls.length, 1);
+      await checkImage(smallImageUrls[0], pixel);
       const failure = await post(owner, 502, {
-        body: { ...attached, title: "Feedback fixture rejected" },
+        body: {
+          ...body,
+          title: "Feedback fixture rejected",
+          screenshots: [smallScreenshot],
+        },
       });
       assert.equal(failure.error.code, "FEEDBACK_FAILED");
       assert.ok(
         !JSON.stringify(failure).includes("fixture-private-github-error"),
       );
-      assert.equal((await fetch(await imageUrl())).status, 404);
+      const rejectedImageUrls = await imageUrls();
+      assert.equal(rejectedImageUrls.length, 1);
+      assert.equal((await fetch(rejectedImageUrls[0])).status, 404);
 
       const scheduled = async () => {
         const url = new URL("/__scheduled", base);
@@ -520,13 +539,14 @@ async function verify() {
         assert.equal(response, "Ran scheduled event");
       };
       await scheduled();
-      assert.equal((await fetch(publishedImageUrl)).status, 200);
+      assert.equal((await fetch(publishedImageUrls[0])).status, 200);
       await api("/_verification/close-feedback-issue", null, {
         method: "POST",
         status: 204,
       });
       await scheduled();
-      assert.equal((await fetch(publishedImageUrl)).status, 404);
+      for (const url of [...publishedImageUrls, ...smallImageUrls])
+        assert.equal((await fetch(url)).status, 404);
     },
   );
   await check(

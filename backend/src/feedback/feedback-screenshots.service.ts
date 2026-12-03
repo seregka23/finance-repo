@@ -1,10 +1,9 @@
-import { Inject, Injectable, StreamableFile } from '@nestjs/common';
+import { Injectable, StreamableFile } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { apiError } from '../auth/auth.errors.js';
 import { errorDetails, logEvent } from '../backend-logger.js';
-import { DATABASE } from '../database/database.tokens.js';
-import type { Database } from '../database/database.types.js';
+import { PrismaService } from '../database/prisma.service.js';
 import { feedbackUnavailable } from './feedback.errors.js';
 
 const MAX_FILES = 3;
@@ -51,11 +50,11 @@ function invalidScreenshots() {
   );
 }
 
-type Screenshot = { contentType: string; content: Buffer };
+type Screenshot = { contentType: string; content: Uint8Array<ArrayBuffer> };
 
 @Injectable()
 export class FeedbackScreenshotsService {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   parse(value: unknown): Screenshot[] {
     if (value === undefined) return [];
@@ -83,23 +82,23 @@ export class FeedbackScreenshotsService {
         !matchesImageSignature(item.contentType, content)
       )
         throw invalidScreenshots();
-      return { contentType: item.contentType, content };
+      // Prisma serializes the backing buffer. Copy out of Node's shared pool
+      // so the stored bytes contain only this image.
+      return {
+        contentType: item.contentType,
+        content: Uint8Array.from(content),
+      };
     });
   }
 
   async store(screenshots: Screenshot[]): Promise<string[]> {
     if (screenshots.length === 0) return [];
-    const ids = screenshots.map(() => randomUUID());
+    const data = screenshots.map((screenshot) => ({
+      ...screenshot,
+      id: randomUUID(),
+    }));
     try {
-      await this.db.batch(
-        screenshots.map(({ contentType, content }, i) =>
-          this.db
-            .prepare(
-              'INSERT INTO feedback_screenshots (id, content_type, content) VALUES (?, ?, ?)',
-            )
-            .bind(ids[i], contentType, content),
-        ),
-      );
+      await this.prisma.feedbackScreenshot.createMany({ data });
     } catch (error) {
       logEvent(
         'error',
@@ -109,7 +108,7 @@ export class FeedbackScreenshotsService {
       );
       throw feedbackUnavailable();
     }
-    return ids;
+    return data.map(({ id }) => id);
   }
 
   async get(id: string) {
@@ -120,28 +119,23 @@ export class FeedbackScreenshotsService {
       )
     )
       throw notFound();
-    const row = await this.db
-      .prepare(
-        'SELECT content_type, content FROM feedback_screenshots WHERE id=?',
-      )
-      .bind(id)
-      .first<{ content_type: string; content: number[] }>();
+    const row = await this.prisma.feedbackScreenshot.findUnique({
+      where: { id },
+      select: { contentType: true, content: true },
+    });
     if (!row) throw notFound();
     return new StreamableFile(Buffer.from(row.content), {
-      type: row.content_type,
+      type: row.contentType,
     });
   }
 
   async linkIssue(ids: string[], issueNumber: number): Promise<void> {
     if (ids.length === 0) return;
     try {
-      await this.db
-        .prepare(
-          `UPDATE feedback_screenshots SET issue_number = ?, issue_checked_at = ?
-               WHERE id IN (${ids.map(() => '?').join(', ')})`,
-        )
-        .bind(issueNumber, Math.floor(Date.now() / 1000), ...ids)
-        .run();
+      await this.prisma.feedbackScreenshot.updateMany({
+        where: { id: { in: ids } },
+        data: { issueNumber, issueCheckedAt: Math.floor(Date.now() / 1000) },
+      });
     } catch (error) {
       // The issue already exists. Keep its images accessible without
       // prompting the user to resubmit on a bookkeeping failure.
@@ -156,13 +150,9 @@ export class FeedbackScreenshotsService {
 
   async removeRejected(ids: string[]): Promise<void> {
     try {
-      await this.db.batch(
-        ids.map((id) =>
-          this.db
-            .prepare('DELETE FROM feedback_screenshots WHERE id=?')
-            .bind(id),
-        ),
-      );
+      await this.prisma.feedbackScreenshot.deleteMany({
+        where: { id: { in: ids } },
+      });
     } catch (cleanupError) {
       logEvent(
         'error',
