@@ -53,6 +53,7 @@
         type="submit"
         form="feedback-form"
         matButton="filled"
+        disabledInteractive
         [disabled]="feedbackForm().submitting()"
       >
         {{ i18n.t(feedbackForm().submitting() ? 'Sending…' : 'Send feedback') }}

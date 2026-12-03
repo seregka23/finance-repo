@@ -119,6 +119,50 @@ describe('feedback', () => {
       message: 'Valid message',
     });
   });
+  it('keeps Send focused through a pending request and a rate-limit error', async () => {
+    let reject!: (reason: ApiError) => void;
+    const request = vi.spyOn(TestBed.inject(Api), 'request').mockReturnValue(
+      new Promise((_, rejectRequest) => {
+        reject = rejectRequest;
+      }),
+    );
+    const fixture = TestBed.createComponent(Feedback);
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('button').click();
+    await fixture.whenStable();
+    const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+    const title = overlay.querySelector<HTMLInputElement>('#feedback-title')!;
+    const message = overlay.querySelector<HTMLTextAreaElement>('#feedback-message')!;
+    const form = overlay.querySelector('form')!;
+    const send = overlay.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    title.value = 'Useful title';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    message.value = 'Useful feedback message';
+    message.dispatchEvent(new Event('input', { bubbles: true }));
+
+    send.focus();
+    send.click();
+    await fixture.whenStable();
+    expect(form.getAttribute('aria-busy')).toBe('true');
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    expect(send.disabled).toBe(false);
+    expect(document.activeElement).toBe(send);
+
+    send.click();
+    form.requestSubmit();
+    expect(request).toHaveBeenCalledTimes(1);
+    reject(new ApiError('RATE_LIMITED', 'Rate limited', 429));
+    await fixture.whenStable();
+    expect(overlay.querySelector('[role="alert"]')?.textContent).toContain(
+      'Too many feedback submissions. Please wait and try again.',
+    );
+    expect(form.getAttribute('aria-busy')).toBe('false');
+    expect(send.getAttribute('aria-disabled')).not.toBe('true');
+    expect(document.activeElement).toBe(send);
+    expect(title.value).toBe('Useful title');
+    expect(message.value).toBe('Useful feedback message');
+  });
+
   it('preserves typed values and explains uncertain delivery', async () => {
     const api = TestBed.inject(Api);
     vi.spyOn(api, 'request').mockRejectedValue(new ApiError('FEEDBACK_FAILED', 'failure', 502));
