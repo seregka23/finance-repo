@@ -227,18 +227,30 @@ describe('feedback', () => {
     const content = overlay.querySelector('mat-dialog-content')!;
     const message = overlay.querySelector<HTMLTextAreaElement>('#feedback-message')!;
     const messageField = message.closest('mat-form-field')!;
+    const label = messageField.querySelector('label')!;
     vi.spyOn(content, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 40, 260, 200));
-    vi.spyOn(messageField, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 170, 260, 100));
+    const fieldBounds = vi
+      .spyOn(messageField, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 170, 260, 100));
+    const labelBounds = vi
+      .spyOn(label, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 164, 100, 14));
 
     message.focus();
     window.dispatchEvent(new Event('resize'));
     expect(content.scrollTop).toBe(30);
     expect(document.activeElement).toBe(message);
 
+    fieldBounds.mockReturnValue(new DOMRect(0, 40, 260, 100));
+    labelBounds.mockReturnValue(new DOMRect(0, 34, 100, 14));
+    window.dispatchEvent(new Event('resize'));
+    expect(content.scrollTop).toBe(24);
+    expect(document.activeElement).toBe(message);
+
     const close = overlay.querySelector<HTMLButtonElement>('mat-dialog-actions button')!;
     close.focus();
     window.dispatchEvent(new Event('resize'));
-    expect(content.scrollTop).toBe(30);
+    expect(content.scrollTop).toBe(24);
     expect(document.activeElement).toBe(close);
   });
 

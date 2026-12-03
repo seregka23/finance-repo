@@ -136,12 +136,14 @@ export class Feedback {
     if (!content || !focused || !content.contains(focused)) return;
 
     const { top, bottom } = content.getBoundingClientRect();
-    const field = focused.closest('mat-form-field') ?? focused;
-    const bounds = field.getBoundingClientRect();
-    if (bounds.top < top) {
-      content.scrollTop += bounds.top - top;
+    const field = focused.closest('mat-form-field');
+    const bounds = (field ?? focused).getBoundingClientRect();
+    const labelTop = field?.querySelector('label')?.getBoundingClientRect().top;
+    const fieldTop = Math.min(bounds.top, labelTop ?? bounds.top);
+    if (fieldTop < top) {
+      content.scrollTop += fieldTop - top;
     } else if (bounds.bottom > bottom) {
-      content.scrollTop += Math.min(bounds.bottom - bottom, bounds.top - top);
+      content.scrollTop += Math.min(bounds.bottom - bottom, fieldTop - top);
     }
   }
 
