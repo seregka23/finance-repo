@@ -529,3 +529,65 @@ it('does not download an export that resolves after a household switch', async (
   expect(c.exporting()).toBe(false);
   expect(fixture.nativeElement.querySelector('a[download]')).toBeNull();
 });
+
+it('loads recurring choices independently of the journal and retries failed choices', async () => {
+  const account = { id: 'cash', name: 'Cash', currency: 'RSD', status: 'active' };
+  const listEligible = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Choices request failed'))
+    .mockResolvedValueOnce({ categories: [] })
+    .mockResolvedValueOnce({ categories: [{ id: 'utilities', name: 'Utilities' }] });
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [{ id: 'h', timeZone: 'UTC' }] }),
+          request: async () => ({ items: [] }),
+          handleError: async () => 'Journal request failed.',
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: {
+          list: async () => ({ accounts: [account] }),
+          members: async () => {
+            throw new Error('Members request failed');
+          },
+        },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+      {
+        provide: CategoriesService,
+        useValue: { list: async () => ({ categories: [] }), listEligible },
+      },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  const page = TestbedHarnessEnvironment.loader(fixture);
+  const toggle = await page.getHarness(MatButtonHarness.with({ text: 'Recurring transactions' }));
+  const add = () => page.getHarness(MatButtonHarness.with({ text: 'Add recurring transaction' }));
+  const region = () =>
+    fixture.nativeElement.querySelector('app-recurring-transactions') as HTMLElement;
+  expect(fixture.nativeElement.textContent).toContain('Journal request failed.');
+  expect(listEligible).not.toHaveBeenCalled();
+
+  await toggle.click();
+  expect(listEligible).toHaveBeenCalledWith('h', 'expense');
+  expect(await (await add()).isDisabled()).toBe(true);
+  expect(region().textContent).toContain('Could not load accounts and expense categories.');
+  expect(region().querySelector('a[href="/categories"]')).toBeNull();
+
+  region().querySelector<HTMLButtonElement>('.alert button')!.click();
+  await fixture.whenStable();
+  expect(region().querySelector('a[href="/categories"]')).not.toBeNull();
+  expect(region().querySelector('a[href="/accounts"]')).toBeNull();
+  expect(await (await add()).isDisabled()).toBe(true);
+
+  await toggle.click();
+  await toggle.click();
+  expect(await (await add()).isDisabled()).toBe(false);
+});

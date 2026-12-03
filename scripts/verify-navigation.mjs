@@ -154,6 +154,57 @@ async function run() {
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => pageErrors.push(error.message));
+  await check("monthly recurring transactions can be created and stopped at 320px", async () => {
+    const recurringContext = await browser.newContext({
+      locale: "en-US",
+      viewport: { width: 320, height: 740 },
+    });
+    try {
+      const recurringPage = await recurringContext.newPage();
+      recurringPage.on("pageerror", (error) => pageErrors.push(error.message));
+      await recurringPage.route("**/api/v1/households/*/members", (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: { code: "UNAVAILABLE", message: "Fixture membership list unavailable" } },
+        }),
+      );
+      await recurringPage.goto(`${base}/_verification/sign-in/stranger`);
+      await recurringPage
+        .getByRole("navigation", { name: "Main navigation" })
+        .getByRole("link", { name: "Transactions", exact: true })
+        .click();
+      await recurringPage.getByRole("button", { name: "Recurring transactions", exact: true }).click();
+      const recurring = recurringPage.getByRole("region", { name: "Recurring transactions" });
+      await recurring.getByRole("button", { name: "Add recurring transaction", exact: true }).click();
+      const editor = recurringPage.getByRole("dialog");
+      await editor.getByLabel(/^Name/).fill("Browser video subscription");
+      await editor.getByLabel(/^Account/).selectOption({ label: "Planning cash RSD (RSD)" });
+      await editor.getByLabel(/^Category/).selectOption({ label: "Subscriptions" });
+      await editor.getByLabel(/^Amount/).fill("85.00");
+      await editor.getByLabel(/^Day of month/).fill("8");
+      await axe(recurringPage, "320px recurring transaction editor");
+      await editor.getByRole("button", { name: "Save", exact: true }).click();
+      await editor.waitFor({ state: "hidden" });
+      const title = recurring.getByText("Browser video subscription", { exact: true });
+      await title.waitFor();
+      await axe(recurringPage, "320px recurring transactions list");
+      await recurring
+        .getByRole("button", {
+          name: "Stop recurring transaction: Browser video subscription",
+          exact: true,
+        })
+        .click();
+      const confirm = recurringPage.getByRole("alertdialog");
+      await confirm.getByRole("button", { name: "Stop", exact: true }).click();
+      await confirm.waitFor({ state: "hidden" });
+      await title.waitFor({ state: "hidden" });
+      await recurringPage.unroute("**/api/v1/households/*/members");
+      await recurringPage.reload();
+      await recurringPage.getByText("YouTube subscription", { exact: true }).waitFor();
+    } finally {
+      await recurringContext.close();
+    }
+  });
   async function api(path, method, body, status, headers = {}) {
     const response = await page.request.fetch(`${base}/api/v1${path}`, {
       method,
@@ -505,6 +556,64 @@ async function run() {
           .first()
           .isVisible(),
       );
+    },
+  );
+  await check(
+    "monthly planned expenses can be created, edited and removed at 320px",
+    async () => {
+      await page.setViewportSize({ width: 320, height: 740 });
+      await navigate("Budgets");
+      const section = page.getByRole("region", { name: "Planned expenses" });
+      const picker = page.getByLabel("Month", { exact: true });
+      const add = section.getByRole("button", {
+        name: "Add planned expense",
+        exact: true,
+      });
+      await add.click();
+      const month = await picker.inputValue();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel(/^Name/).fill("Crib for the nursery");
+      await dialog.getByLabel(/^Amount/).fill("50000.00");
+      await axe(page, "320px planned expense dialog");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await dialog.waitFor({ state: "hidden" });
+      const name = section.getByText("Crib for the nursery", { exact: true });
+      await name.waitFor();
+      await section.getByText(/50,000\.00\s+RSD/).first().waitFor();
+      await section
+        .locator("dt")
+        .filter({ hasText: /Estimated (balance|shortfall) after planned expenses/ })
+        .waitFor();
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      await axe(page, "320px planned expense and forecast");
+      await screenshot(page, "mobile-planned-expenses");
+
+      await picker.fill("2025-01");
+      await name.waitFor({ state: "hidden" });
+      await section
+        .getByText("Balance estimates are available for the current month.", {
+          exact: true,
+        })
+        .waitFor();
+      await picker.fill(month);
+      await name.waitFor();
+      await section.getByRole("button", { name: /^Edit/ }).click();
+      await dialog.getByLabel(/^Amount/).fill("52000.00");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await section.getByText(/52,000\.00\s+RSD/).first().waitFor();
+      await section.getByRole("button", { name: /^Delete/ }).click();
+      const confirmation = page.getByRole("alertdialog");
+      await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
+      await confirmation.waitFor({ state: "hidden" });
+      await name.waitFor({ state: "hidden" });
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await navigate("Dashboard");
+      await page.evaluate(() => window.scrollTo(0, 0));
     },
   );
   await check(
@@ -1408,7 +1517,7 @@ async function run() {
           .click();
         await page.getByRole("button", { name: "Edit", exact: true }).click();
         for (const [name, value] of Object.entries(fields)) {
-          await field(name).fill(value);
+          await editor.getByLabel(name, { exact: true }).fill(value);
         }
         const pending = page.waitForResponse(
           (response) =>

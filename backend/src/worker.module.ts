@@ -30,6 +30,10 @@ import { AccountsService } from './accounts/accounts.service.js';
 import { AccountsRepository } from './accounts/accounts.repository.js';
 import { ReservesController, ReservesService } from './reserves/reserves.js';
 import { PlansController, PlansService } from './plans/plans.js';
+import { PlannedExpensesController } from './planned-expenses/planned-expenses.controller.js';
+import { PlannedExpensesService } from './planned-expenses/planned-expenses.service.js';
+import { RecurringTransactionsController } from './recurring-transactions/recurring-transactions.controller.js';
+import { RecurringTransactionsService } from './recurring-transactions/recurring-transactions.service.js';
 import { ReportsController, ReportsService } from './reports/reports.js';
 import {
   EXTRACTION_KEY,
@@ -73,6 +77,8 @@ export class WorkerModule {
         AccountsController,
         ReservesController,
         PlansController,
+        PlannedExpensesController,
+        RecurringTransactionsController,
         ReportsController,
         ExtractionController,
         ImportReviewController,
@@ -93,6 +99,8 @@ export class WorkerModule {
         AccountsRepository,
         ReservesService,
         PlansService,
+        PlannedExpensesService,
+        RecurringTransactionsService,
         ReportsService,
         ExtractionService,
         ImportReviewService,

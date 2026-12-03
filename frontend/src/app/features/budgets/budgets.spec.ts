@@ -13,6 +13,16 @@ import { Localization } from '../../core/i18n/localization';
 import { Workspace } from '../../core/workspace';
 import { CategoriesService } from '../categories/categories.service';
 
+function emptyPlannedExpenses(path: string) {
+  return {
+    month: new URLSearchParams(path.split('?')[1]).get('month'),
+    items: [],
+    totalMinor: '0',
+    availableMinor: null,
+    remainingMinor: null,
+  };
+}
+
 it('formats signed basis points exactly and clamps only the visual progress', () => {
   expect(percent('2000')).toBe('20%');
   expect(percent('-125')).toBe('−1.25%');
@@ -57,7 +67,8 @@ it.each([
   const month = '2026-11';
   const path = '/households/h/plans';
   let plans: Plan[] = [];
-  const request = vi.fn(async (_path: string, method?: string, body?: { limitMinor: string }) => {
+  const request = vi.fn(async (url: string, method?: string, body?: { limitMinor: string }) => {
+    if (url.includes('/planned-expenses?')) return emptyPlannedExpenses(url);
     if (method === 'POST') {
       plans = [
         {
@@ -144,7 +155,7 @@ it.each([
 });
 
 it('displays missing FX as an incomplete subtotal without a progress claim', async () => {
-  const request = vi.fn().mockResolvedValue({
+  const budgets = {
     month: '2026-11',
     plans: [
       {
@@ -161,7 +172,10 @@ it('displays missing FX as an incomplete subtotal without a progress claim', asy
         missingFxCount: 1,
       },
     ],
-  });
+  };
+  const request = vi.fn(async (url: string) =>
+    url.includes('/planned-expenses?') ? emptyPlannedExpenses(url) : budgets,
+  );
   TestBed.configureTestingModule({
     imports: [Budgets],
     providers: [
@@ -192,13 +206,12 @@ it('displays missing FX as an incomplete subtotal without a progress claim', asy
 it('ignores a previous month response when the month changes', async () => {
   let resolveOld!: (v: unknown) => void;
   const old = new Promise((resolve) => (resolveOld = resolve));
-  const request = vi
-    .fn()
-    .mockImplementation((path: string) =>
-      path.includes('2026-10')
-        ? old
-        : Promise.resolve({ month: path.includes('2026-12') ? '2026-12' : '2026-11', plans: [] }),
-    );
+  const request = vi.fn().mockImplementation((path: string) => {
+    if (path.includes('/planned-expenses?')) return Promise.resolve(emptyPlannedExpenses(path));
+    return path.includes('2026-10')
+      ? old
+      : Promise.resolve({ month: path.includes('2026-12') ? '2026-12' : '2026-11', plans: [] });
+  });
   TestBed.configureTestingModule({
     imports: [Budgets],
     providers: [
@@ -229,7 +242,7 @@ it('ignores a previous month response when the month changes', async () => {
 });
 
 it('keeps existing plans visible when category options fail', async () => {
-  const request = vi.fn().mockResolvedValue({
+  const budgets = {
     month: '2026-11',
     plans: [
       {
@@ -246,7 +259,10 @@ it('keeps existing plans visible when category options fail', async () => {
         missingFxCount: 0,
       },
     ],
-  });
+  };
+  const request = vi.fn(async (url: string) =>
+    url.includes('/planned-expenses?') ? emptyPlannedExpenses(url) : budgets,
+  );
   TestBed.configureTestingModule({
     imports: [Budgets],
     providers: [
