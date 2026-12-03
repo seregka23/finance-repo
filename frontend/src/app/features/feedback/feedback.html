@@ -24,12 +24,13 @@
         }
         <form
           id="feedback-form"
-          (submit)="$event.preventDefault(); send()"
-          [attr.aria-busy]="pending()"
+          [formRoot]="feedbackForm"
+          [attr.aria-busy]="feedbackForm().submitting()"
         >
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ i18n.t('Title') }}</mat-label>
             <input matInput id="feedback-title" [formField]="feedbackForm.title" />
+            <mat-error>{{ i18n.t('Enter a title of 5–100 characters.') }}</mat-error>
           </mat-form-field>
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ i18n.t('Message') }}</mat-label>
@@ -39,6 +40,7 @@
               [formField]="feedbackForm.message"
               rows="6"
             ></textarea>
+            <mat-error>{{ i18n.t('Enter a message of 10–2000 characters.') }}</mat-error>
           </mat-form-field>
         </form>
       }
@@ -47,8 +49,13 @@
   <mat-dialog-actions>
     <button type="button" matButton mat-dialog-close>{{ i18n.t('Close') }}</button>
     @if (!issue()) {
-      <button type="submit" form="feedback-form" matButton="filled" [disabled]="pending()">
-        {{ i18n.t(pending() ? 'Sending…' : 'Send feedback') }}
+      <button
+        type="submit"
+        form="feedback-form"
+        matButton="filled"
+        [disabled]="feedbackForm().submitting()"
+      >
+        {{ i18n.t(feedbackForm().submitting() ? 'Sending…' : 'Send feedback') }}
       </button>
     }
   </mat-dialog-actions>
