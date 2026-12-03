@@ -7,6 +7,7 @@
   "main": "backend/dist/worker.js",
   "compatibility_date": "2026-11-16",
   "compatibility_flags": ["nodejs_compat", "enable_nodejs_http_server_modules"],
+  "triggers": { "crons": ["0 3 * * *"] },
   "vars": {
     "APP_ENVIRONMENT": "test",
     "INFRASTRUCTURE_PROBE_ENABLED": "false"

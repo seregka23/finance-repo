@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { buffer } from 'node:stream/consumers';
 import { FeedbackService } from './feedback.js';
+import { FeedbackScreenshotCleanupService } from './feedback-screenshot-cleanup.service.js';
+import { FeedbackScreenshotsService } from './feedback-screenshots.service.js';
 import { withTraceId } from '../backend-logger.js';
 import type { Database } from '../database/database.types.js';
+import { PrismaService } from '../database/prisma.service.js';
 import type { Identity } from '../auth/auth.types.js';
 const identity = (subject: string): Identity => ({
   subject,
@@ -13,13 +18,46 @@ function setup(token: string | null = 'synthetic') {
   raw.exec(
     'CREATE TABLE auth_throttles(key TEXT PRIMARY KEY,window_start INTEGER NOT NULL,attempts INTEGER NOT NULL CHECK(attempts>0))',
   );
+  for (const filename of [
+    '0012_feedback_screenshots.sql',
+    '0013_feedback_screenshot_cleanup.sql',
+  ])
+    raw.exec(
+      readFileSync(
+        new URL(`../../migrations/${filename}`, import.meta.url),
+        'utf8',
+      ),
+    );
   const adapter = {
     prepare(sql: string) {
-      let values: (string | number)[] = [];
+      let values: SQLInputValue[] = [];
       return {
-        bind(...v: (string | number)[]) {
-          values = v;
+        bind(...v: (SQLInputValue | number[])[]) {
+          values = v.map((value) =>
+            Array.isArray(value) ? Uint8Array.from(value) : value,
+          );
           return this;
+        },
+        async raw({ columnNames = false } = {}) {
+          const statement = raw.prepare(sql);
+          const columns = statement.columns().map(({ name }) => name);
+          const rows = statement.all(...values).map((row) =>
+            columns.map((name) => {
+              const value = row[name];
+              return value instanceof Uint8Array ? Array.from(value) : value;
+            }),
+          );
+          return columnNames ? [columns, ...rows] : rows;
+        },
+        async run() {
+          const result = raw.prepare(sql).run(...values);
+          return {
+            results: [],
+            meta: {
+              changes: Number(result.changes),
+              last_row_id: Number(result.lastInsertRowid),
+            },
+          };
         },
         execute() {
           const stmt = raw.prepare(sql);
@@ -41,12 +79,23 @@ function setup(token: string | null = 'synthetic') {
       }
     },
   } as unknown as Database;
-  return { raw, service: new FeedbackService(adapter, token) };
+  const prisma = new PrismaService(adapter as unknown as D1Database);
+  const screenshots = new FeedbackScreenshotsService(prisma);
+  return {
+    raw,
+    prisma,
+    service: new FeedbackService(adapter, token, screenshots),
+  };
 }
 const body = {
   title: ' App @mention ',
-  message: 'Please fix **this**\n@somebody #12 <b>text</b>',
+  message: 'Please fix **this**\r\n    @somebody #12 <b>text</b>',
 };
+const screenshot = {
+  contentType: 'image/png',
+  data: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==',
+};
+const site = new URL('https://finance.example.invalid');
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -80,7 +129,7 @@ describe('feedback', () => {
       const payload = JSON.parse(options.body);
       expect(payload).toEqual({
         title: 'App @\u200bmention',
-        body: '    Please fix **this**\n    @\u200bsomebody #12 <b>text</b>',
+        body: 'Please fix \\*\\*this\\*\\*\n@\u200bsomebody \\#\u200b12 \\<b\\>text\\</b\\>',
       });
       expect(options.body).not.toContain('user:private-id');
       expect(options.body).not.toContain('secret@example.invalid');
@@ -107,6 +156,101 @@ describe('feedback', () => {
         service.submit(identity('u'), 'ip', body),
       ).rejects.toMatchObject({ status: 503 });
       expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      raw.close();
+    }
+  });
+  it('preserves attachment order and serves the original image bytes', async () => {
+    const { service, raw } = setup();
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(new Response('{"number":42}', { status: 201 }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await service.submit(
+        identity('u'),
+        'ip',
+        { ...body, screenshots: [screenshot, screenshot] },
+        site,
+      );
+      const issue = JSON.parse(fetch.mock.calls[0][1].body) as { body: string };
+      expect(issue.body).toMatch(/^Please fix .*\n@.*\n\n!\[Screenshot 1\]/);
+      const stored = raw
+        .prepare(
+          'SELECT DISTINCT issue_number, issue_checked_at FROM feedback_screenshots',
+        )
+        .all();
+      expect(stored).toEqual([
+        { issue_number: 42, issue_checked_at: expect.any(Number) },
+      ]);
+      const links = [
+        ...issue.body.matchAll(/!\[Screenshot (\d+)\]\(([^)]+)\)/g),
+      ];
+      expect(links.map((link) => link[1])).toEqual(['1', '2']);
+      expect(links[0][2]).not.toBe(links[1][2]);
+      for (const link of links) {
+        const url = new URL(link[2]);
+        expect(url.origin).toBe(site.origin);
+        const image = await service.screenshot(url.pathname.split('/').at(-1)!);
+        expect(image.getHeaders().type).toBe('image/png');
+        const bytes = await buffer(image.getStream());
+        const expected = Buffer.from(screenshot.data, 'base64');
+        expect(bytes.length).toBe(expected.length);
+        expect(bytes.equals(expected)).toBe(true);
+      }
+    } finally {
+      raw.close();
+    }
+  });
+  it('rejects invalid screenshot arrays before rate limiting, storage, or delivery', async () => {
+    const { service, raw } = setup();
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      for (const screenshots of [
+        null,
+        [screenshot, screenshot, screenshot, screenshot],
+        [{ ...screenshot, data: 'bad' }],
+        [{ ...screenshot, data: 'A'.repeat(4 * Math.ceil((1024 * 1024) / 3)) }],
+        [{ ...screenshot, contentType: 'image/jpeg' }],
+        [{ ...screenshot, contentType: 'image/svg+xml' }],
+      ]) {
+        await expect(
+          service.submit(identity('u'), 'ip', { ...body, screenshots }, site),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { error: { code: 'INVALID_SCREENSHOTS' } },
+        });
+      }
+      expect(raw.prepare('SELECT * FROM auth_throttles').all()).toEqual([]);
+      expect(raw.prepare('SELECT * FROM feedback_screenshots').all()).toEqual(
+        [],
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      raw.close();
+    }
+  });
+  it('removes screenshots after a rejection and keeps them after uncertain delivery', async () => {
+    const { service, raw } = setup();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 422 }))
+        .mockResolvedValueOnce(new Response(null, { status: 500 })),
+    );
+    try {
+      const input = { ...body, screenshots: [screenshot] };
+      const rows = raw.prepare('SELECT id FROM feedback_screenshots');
+      await expect(
+        service.submit(identity('u'), 'ip', input, site),
+      ).rejects.toMatchObject({ status: 502 });
+      expect(rows.all()).toHaveLength(0);
+      await expect(
+        service.submit(identity('u'), 'ip', input, site),
+      ).rejects.toMatchObject({ status: 502 });
+      expect(rows.all()).toHaveLength(1);
     } finally {
       raw.close();
     }
@@ -189,11 +333,13 @@ describe('feedback', () => {
     const network = vi.fn();
     vi.stubGlobal('fetch', network);
     await expect(
-      new FeedbackService(db as unknown as Database, 'synthetic').submit(
-        identity('u'),
-        'ip',
-        body,
-      ),
+      new FeedbackService(
+        db as unknown as Database,
+        'synthetic',
+        new FeedbackScreenshotsService(
+          new PrismaService(db as unknown as D1Database),
+        ),
+      ).submit(identity('u'), 'ip', body),
     ).rejects.toMatchObject({
       status: 503,
       response: { error: { code: 'FEEDBACK_UNAVAILABLE' } },
@@ -287,6 +433,122 @@ describe('feedback', () => {
           service.submit(identity('u'), 'ip', body),
         ).rejects.toMatchObject({ status: 502 });
       expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      raw.close();
+    }
+  });
+});
+
+describe('feedback screenshot cleanup', () => {
+  const queuedRow = (
+    raw: DatabaseSync,
+    id: string,
+    issueNumber: number | null,
+  ) =>
+    raw
+      .prepare(
+        'INSERT INTO feedback_screenshots (id, content_type, content, issue_number) VALUES (?, ?, ?, ?)',
+      )
+      .run(
+        id,
+        screenshot.contentType,
+        Buffer.from(screenshot.data, 'base64'),
+        issueNumber,
+      );
+
+  it('removes only confirmed closed issue images and rotates unverified issues', async () => {
+    const { prisma, raw } = setup();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ number: 1, state: 'closed' }))
+      .mockResolvedValueOnce(Response.json({ number: 2, state: 'open' }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ number: 99, state: 'closed' }))
+      .mockRejectedValueOnce(new TypeError('network failure'))
+      .mockResolvedValueOnce(new Response('{bad json'));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      for (let number = 1; number <= 6; number++)
+        queuedRow(raw, `img-${number}`, number);
+      queuedRow(raw, 'another-img-1', 1);
+      queuedRow(raw, 'unlinked-image', null);
+      await new FeedbackScreenshotCleanupService(prisma, 'synthetic').run(
+        10_000,
+      );
+      expect(fetch).toHaveBeenCalledTimes(6);
+      expect(fetch).toHaveBeenNthCalledWith(
+        1,
+        'https://api.github.com/repos/seregka23/finance-repo/issues/1',
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer synthetic',
+          }),
+          redirect: 'manual',
+        }),
+      );
+      expect(
+        raw
+          .prepare(
+            'SELECT issue_number, issue_checked_at FROM feedback_screenshots ORDER BY issue_number',
+          )
+          .all(),
+      ).toEqual([
+        { issue_number: null, issue_checked_at: 0 },
+        ...[2, 3, 4, 5, 6].map((number) => ({
+          issue_number: number,
+          issue_checked_at: 10,
+        })),
+      ]);
+    } finally {
+      raw.close();
+    }
+  });
+
+  it('checks a bounded batch and prioritizes issues waiting longest next time', async () => {
+    const { prisma, raw } = setup();
+    const fetch = vi.fn(async (url: string) =>
+      Response.json({ number: Number(url.split('/').at(-1)), state: 'open' }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    try {
+      for (let number = 1; number <= 21; number++)
+        queuedRow(raw, `img-${number}`, number);
+      const cleanup = new FeedbackScreenshotCleanupService(prisma, 'synthetic');
+      await cleanup.run(10_000);
+      expect(fetch).toHaveBeenCalledTimes(20);
+      await cleanup.run(20_000);
+      expect(fetch).toHaveBeenCalledTimes(40);
+      expect(fetch.mock.calls[20][0]).toMatch(/\/21$/);
+    } finally {
+      raw.close();
+    }
+  });
+
+  it('stops on rate limiting and retains the unchecked issues for later', async () => {
+    const { prisma, raw } = setup();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ number: 1, state: 'closed' }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      for (let number = 1; number <= 3; number++)
+        queuedRow(raw, `img-${number}`, number);
+      await new FeedbackScreenshotCleanupService(prisma, 'synthetic').run(
+        10_000,
+      );
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(
+        raw
+          .prepare(
+            'SELECT issue_number, issue_checked_at FROM feedback_screenshots ORDER BY issue_number',
+          )
+          .all(),
+      ).toEqual([
+        { issue_number: 2, issue_checked_at: 0 },
+        { issue_number: 3, issue_checked_at: 0 },
+      ]);
     } finally {
       raw.close();
     }

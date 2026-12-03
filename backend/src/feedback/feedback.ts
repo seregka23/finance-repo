@@ -1,29 +1,33 @@
 import {
   Controller,
+  Get,
+  Header,
   HttpException,
   Inject,
   Injectable,
+  Param,
   Post,
   Req,
 } from '@nestjs/common';
 import { validateRequest, BodyDto } from '../validation/request-dto.js';
 import { FeedbackDto } from './feedback.dto.js';
+import {
+  FEEDBACK_TOKEN,
+  githubFeedbackHeaders,
+  GITHUB_FEEDBACK_ISSUES,
+} from './feedback-github.js';
+import { FeedbackScreenshotsService } from './feedback-screenshots.service.js';
+import { feedbackUnavailable } from './feedback.errors.js';
 import { apiError } from '../auth/auth.errors.js';
 import { digest } from '../auth/auth.crypto.js';
+import { origin } from '../auth/auth.http.js';
 import type { AuthRequest, Identity } from '../auth/auth.types.js';
 import { DATABASE } from '../database/database.tokens.js';
 import type { Database } from '../database/database.types.js';
 import { readProviderBody } from '../finance/provider-transport.js';
 import { errorDetails, logEvent } from '../backend-logger.js';
 
-export const FEEDBACK_TOKEN = Symbol('FEEDBACK_TOKEN');
 const invalid = () => apiError(400, 'INVALID_INPUT', 'Invalid input');
-const unavailable = () =>
-  apiError(
-    503,
-    'FEEDBACK_UNAVAILABLE',
-    'Feedback is not configured or temporarily unavailable',
-  );
 const failed = () =>
   apiError(
     502,
@@ -56,7 +60,7 @@ function validate(value: unknown) {
     hasControl(message, true)
   )
     throw invalid();
-  return { title, message };
+  return { title, message, screenshots: b.screenshots };
 }
 function plain(value: string) {
   return value.replaceAll('@', '@\u200b');
@@ -92,9 +96,10 @@ export class FeedbackService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(FEEDBACK_TOKEN) private readonly token: string | null,
+    private readonly screenshots: FeedbackScreenshotsService,
   ) {}
   private async throttle(identity: Identity, ip: string) {
-    if (!ip || ip.length > 128) throw unavailable();
+    if (!ip || ip.length > 128) throw feedbackUnavailable();
     const now = Math.floor(Date.now() / 1000),
       cutoff = now - 900;
     const user = `feedback:user:${await digest(identity.subject)}`,
@@ -139,44 +144,60 @@ export class FeedbackService {
           !Number.isSafeInteger(value) ||
           value < 1
         )
-          throw unavailable();
+          throw feedbackUnavailable();
         if (value > max[index]) throw limit();
       }
     } catch (e) {
       if (e instanceof HttpException) throw e;
-      throw unavailable();
+      throw feedbackUnavailable();
     }
   }
-  async submit(identity: Identity, ip: string, body: unknown) {
-    const { title, message } = validate(body);
+  screenshot(id: string) {
+    return this.screenshots.get(id);
+  }
+
+  async submit(
+    identity: Identity,
+    ip: string,
+    body: unknown,
+    requestOrigin?: URL,
+  ) {
+    const { title, message, screenshots: input } = validate(body);
+    const screenshots = this.screenshots.parse(input);
     const token = this.token;
-    if (!token?.trim()) throw unavailable();
+    if (!token?.trim() || (screenshots.length > 0 && !requestOrigin))
+      throw feedbackUnavailable();
     await this.throttle(identity, ip);
+    const ids = await this.screenshots.store(screenshots);
+    const images = ids.map(
+      (id, i) =>
+        `![Screenshot ${i + 1}](${new URL(`/api/v1/feedback/screenshots/${id}`, requestOrigin).href})`,
+    );
     const issueTitle = plain(title),
-      issueBody = plain(message)
+      text = plain(message)
+        .replace(/#(?=\d)/g, '#\u200b')
         .replace(/\r\n?/g, '\n')
         .split('\n')
-        .map((line) => '    ' + line)
+        // Keep the user's text literal without letting indentation or Markdown
+        // syntax turn it into a block, link, or image.
+        .map((line) =>
+          line.trimStart().replace(/[\\`*_[\]{}()#+.!<>|~&=:-]/g, '\\$&'),
+        )
         .join('\n');
+    const issueBody = [text, ...images].join('\n\n');
     const signal = AbortSignal.timeout(10000);
     let upstreamStatus: number | undefined;
     try {
-      const response = await fetch(
-        'https://api.github.com/repos/seregka23/finance-repo/issues',
-        {
-          method: 'POST',
-          headers: {
-            Accept: 'application/vnd.github+json',
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-            'X-GitHub-Api-Version': '2022-11-28',
-            'User-Agent': 'family-finance-feedback',
-          },
-          body: JSON.stringify({ title: issueTitle, body: issueBody }),
-          signal,
-          redirect: 'manual',
+      const response = await fetch(GITHUB_FEEDBACK_ISSUES, {
+        method: 'POST',
+        headers: {
+          ...githubFeedbackHeaders(token),
+          'Content-Type': 'application/json',
         },
-      );
+        body: JSON.stringify({ title: issueTitle, body: issueBody }),
+        signal,
+        redirect: 'manual',
+      });
       upstreamStatus = response.status;
       if (upstreamStatus !== 201) {
         if (response.body) void response.body.cancel().catch(() => undefined);
@@ -192,6 +213,7 @@ export class FeedbackService {
         number <= 0
       )
         throw new Error('delivery');
+      await this.screenshots.linkIssue(ids, number);
       logEvent('info', 'feedback.github.delivered', 'GitHub issue created', {
         upstreamStatus,
       });
@@ -200,6 +222,15 @@ export class FeedbackService {
         issueUrl: `https://github.com/seregka23/finance-repo/issues/${number}`,
       };
     } catch (error) {
+      // An ambiguous failure may have created the issue. Keep its screenshots
+      // available unless GitHub returned a definitive rejection.
+      if (
+        ids.length &&
+        upstreamStatus !== undefined &&
+        [400, 401, 403, 404, 410, 422, 429].includes(upstreamStatus)
+      ) {
+        await this.screenshots.removeRejected(ids);
+      }
       let reason: string;
       let errorMessage: string;
       if (signal.aborted) {
@@ -245,6 +276,14 @@ export class FeedbackController {
       req.identity,
       req.get('x-internal-client-ip') ?? '',
       body,
+      origin(req),
     );
+  }
+
+  @Get('screenshots/:id')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Content-Security-Policy', "default-src 'none'; sandbox")
+  screenshot(@Param('id') id: string) {
+    return this.service.screenshot(id);
   }
 }

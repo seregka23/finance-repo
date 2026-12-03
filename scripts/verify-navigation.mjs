@@ -524,6 +524,11 @@ async function run() {
         name: "Message",
         exact: true,
       });
+      const screenshotInput = dialog.locator('input[type="file"]');
+      const png = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==",
+        "base64",
+      );
       for (const [width, height] of [
         [1440, 1000],
         [320, 740],
@@ -545,6 +550,22 @@ async function run() {
         if (width === 1440) {
           await title.fill("Feedback fixture browser");
           await message.fill("Synthetic feedback message");
+          await screenshotInput.setInputFiles(
+            ["feedback-screenshot.png", "discard-screenshot.png"].map((name) => ({
+              name,
+              mimeType: "image/png",
+              buffer: png,
+            })),
+          );
+          await dialog
+            .getByRole("button", { name: "Remove discard-screenshot.png" })
+            .click();
+          await dialog
+            .getByText("discard-screenshot.png", { exact: true })
+            .waitFor({ state: "hidden" });
+          await dialog
+            .getByText("feedback-screenshot.png", { exact: true })
+            .waitFor();
           await page.keyboard.press("Escape");
           await dialog.waitFor({ state: "hidden" });
           await page.waitForFunction(() =>
@@ -556,6 +577,7 @@ async function run() {
       }
       assert.equal(await title.inputValue(), "Feedback fixture browser");
       assert.equal(await message.inputValue(), "Synthetic feedback message");
+      await dialog.getByText("feedback-screenshot.png", { exact: true }).waitFor();
       await dialog
         .getByRole("button", { name: "Send feedback", exact: true })
         .click();

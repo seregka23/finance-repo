@@ -12,6 +12,9 @@ import {
   withTraceId,
 } from './backend-logger.js';
 import express from 'express';
+import { FEEDBACK_BODY_LIMIT } from './feedback/feedback-screenshots.service.js';
+import { FeedbackScreenshotCleanupService } from './feedback/feedback-screenshot-cleanup.service.js';
+import { PrismaService } from './database/prisma.service.js';
 import {
   INTERNAL_TRACE_HEADER,
   TRACE_HEADER,
@@ -20,6 +23,13 @@ import {
 
 const handler = httpServerHandler({ port: 3000 });
 let application: Promise<INestApplication> | undefined;
+
+function feedbackToken(bindings: Env): string | null {
+  return 'GITHUB_FEEDBACK_TOKEN' in bindings &&
+    typeof bindings.GITHUB_FEEDBACK_TOKEN === 'string'
+    ? bindings.GITHUB_FEEDBACK_TOKEN
+    : null;
+}
 
 function initialize(): Promise<INestApplication> {
   application ??= NestFactory.create(
@@ -57,10 +67,7 @@ function initialize(): Promise<INestApplication> {
               : ''
             : null,
       },
-      'GITHUB_FEEDBACK_TOKEN' in env &&
-        typeof env.GITHUB_FEEDBACK_TOKEN === 'string'
-        ? env.GITHUB_FEEDBACK_TOKEN
-        : null,
+      feedbackToken(env),
     ),
     {
       logger: nestLogger,
@@ -81,6 +88,18 @@ function initialize(): Promise<INestApplication> {
         },
       );
       const extractionParser = express.json({ limit: '1500kb' });
+      const feedbackParser = express.json({ limit: FEEDBACK_BODY_LIMIT });
+      app.use(
+        '/api/v1/feedback',
+        (
+          req: express.Request,
+          res: express.Response,
+          next: express.NextFunction,
+        ) =>
+          req.method === 'POST' && req.path === '/'
+            ? feedbackParser(req, res, next)
+            : next(),
+      );
       // A wrapper avoids Nest mistaking this route-local parser for its global parser.
       app.use(
         [
@@ -104,6 +123,20 @@ function initialize(): Promise<INestApplication> {
 }
 
 export default {
+  scheduled(controller, bindings) {
+    return withTraceId(randomUUID(), async () => {
+      const prisma = new PrismaService(bindings.DB);
+      const cleanup = new FeedbackScreenshotCleanupService(
+        prisma,
+        feedbackToken(bindings),
+      );
+      try {
+        await cleanup.run(controller.scheduledTime);
+      } finally {
+        await prisma.$disconnect();
+      }
+    });
+  },
   fetch(request, bindings, context) {
     const traceId = randomUUID();
     return withTraceId(traceId, async () => {

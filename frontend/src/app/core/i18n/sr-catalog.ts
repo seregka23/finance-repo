@@ -55,8 +55,17 @@ export const sr: Record<Message, string> = {
   Message: 'Poruka',
   'Feedback sent.': 'Povratne informacije su poslate.',
   'View issue #{number}': 'Pogledaj prijavu #{number}',
-  'Your title and message will be public on GitHub. Do not include private or sensitive information.':
-    'Naslov i poruka biće javni na GitHub-u. Ne unosite privatne ili osetljive podatke.',
+  'Your title, message, and screenshots will be public on GitHub. Do not include private or sensitive information.':
+    'Naslov, poruka i snimci ekrana biće javni na GitHub-u. Ne unosite privatne ili osetljive podatke.',
+  'Attach screenshots': 'Priloži snimke ekrana',
+  'Choose up to 3 PNG, JPEG, or WebP images, up to 1 MiB each.':
+    'Izaberite do 3 slike u formatu PNG, JPEG ili WebP, do 1 MiB po slici.',
+  Remove: 'Ukloni',
+  'Remove {name}': 'Ukloni {name}',
+  'Could not read a screenshot. Remove it or choose the file again.':
+    'Snimak ekrana nije moguće pročitati. Uklonite ga ili ponovo izaberite datoteku.',
+  'Could not attach the screenshots. Check the file types and sizes.':
+    'Snimci ekrana nisu priloženi. Proverite formate i veličine datoteka.',
   'Enter a title of 5–100 characters and a message of 10–2000 characters.':
     'Unesite naslov od 5 do 100 znakova i poruku od 10 do 2000 znakova.',
   'Enter a title of 5–100 characters.': 'Unesite naslov od 5 do 100 znakova.',

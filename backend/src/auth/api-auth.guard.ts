@@ -11,6 +11,11 @@ export class ApiAuthGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<AuthRequest>();
     const path = req.path.toLowerCase();
     if (!path.startsWith('/api/v1/')) return true;
+    if (
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      /^\/api\/v1\/feedback\/screenshots\/[^/]+\/?$/.test(path)
+    )
+      return true;
     const trustedOrigin = origin(req);
     if (
       !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&

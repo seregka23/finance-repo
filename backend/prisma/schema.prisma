@@ -17,6 +17,15 @@ model InfrastructureProbe {
   @@map("infrastructure_probe")
 }
 
+model FeedbackScreenshot {
+  id             String @id
+  contentType    String @map("content_type")
+  content        Bytes
+  issueNumber    Int?   @map("issue_number")
+  issueCheckedAt Int    @default(0) @map("issue_checked_at")
+  @@map("feedback_screenshots")
+}
+
 model Household {
   id String @id
   name String

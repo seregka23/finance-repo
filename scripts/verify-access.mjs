@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
+import { crc32 } from "node:zlib";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 // Keeping the fixture under backend allows Wrangler to resolve Nest dependencies.
@@ -191,18 +192,26 @@ const auth = new AuthService(env.DB,prisma);
 const browserTokens = {};
 let recognitionCalls = 0;
 let categoryCalls = 0;
+let feedbackIssueBody = '';
+let feedbackIssueState = 'open';
 const originalFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (target, options) => {
   const address = typeof target === 'string' ? target : target instanceof URL ? target.href : target.url;
   if (new URL(address).hostname === 'api.github.com') {
+    const headers = new Headers(options.headers);
+    if (address === 'https://api.github.com/repos/seregka23/finance-repo/issues/42' &&
+        options.method === 'GET' && headers.get('authorization') === 'Bearer fixture-only-feedback-token')
+      return Response.json({number:42, state:feedbackIssueState});
     if (address !== 'https://api.github.com/repos/seregka23/finance-repo/issues') return new Response(null, {status:400});
     const body = JSON.parse(options.body);
-    const headers = new Headers(options.headers);
     if (options.method !== 'POST' || headers.get('authorization') !== 'Bearer fixture-only-feedback-token' ||
         headers.get('user-agent') !== 'family-finance-feedback' ||
         Object.keys(body).sort().join(',') !== 'body,title' || !body.title.includes('Feedback fixture') ||
         !body.body.includes('Synthetic feedback message') || JSON.stringify(body).includes('@example.invalid'))
       return new Response(null, {status: 400});
+    if (body.title === 'Feedback fixture browser' && !body.body.includes('/api/v1/feedback/screenshots/'))
+      return new Response(null, {status: 400});
+    feedbackIssueBody = body.body;
     if (body.title.includes('rejected')) return Response.json({message:'fixture-private-github-error'}, {status:403});
     return Response.json({number:42, html_url:'https://example.invalid/untrusted-link'}, {status:201});
   }
@@ -266,10 +275,25 @@ globalThis.fetch = async (target, options) => {
   if (input.includes('fixture-unreadable')) draft = {...draft, type:null, status:'unknown', date:null, amountMinor:null, currency:null, merchant:null, cardLastFour:null, purchaseAmountMinor:null, purchaseCurrency:null, debitAmountMinor:null, debitCurrency:null};
   return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(draft)}]}]});
 };
-export default { async fetch(request,bindings,context) {
+export default {
+  scheduled(controller, bindings, context) {
+    // Simulate two daily runs while the fixture changes the issue status.
+    const days = feedbackIssueState === 'open' ? 1 : 2;
+    return worker.scheduled({
+      cron: controller.cron,
+      scheduledTime: controller.scheduledTime + days * 86400000,
+      noRetry: () => controller.noRetry(),
+    }, bindings, context);
+  },
+  async fetch(request,bindings,context) {
   const url = new URL(request.url);
   if (url.pathname === '/_verification/recognition-calls') return Response.json(recognitionCalls);
   if (url.pathname === '/_verification/category-calls') return Response.json(categoryCalls);
+  if (url.pathname === '/_verification/feedback-issue-body') return Response.json(feedbackIssueBody);
+  if (url.pathname === '/_verification/close-feedback-issue' && request.method === 'POST') {
+    feedbackIssueState = 'closed';
+    return new Response(null, {status:204});
+  }
   if(url.pathname === '/_verification/sql' && request.method === 'POST') {
     const {sql} = await request.json();
     return Response.json(await env.DB.prepare(sql).all());
@@ -353,7 +377,7 @@ export default { async fetch(request,bindings,context) {
         directory: join(root, "frontend/dist/frontend/browser"),
         binding: "ASSETS",
         not_found_handling: "single-page-application",
-        run_worker_first: ["/api/*", "/_verification/*"],
+        run_worker_first: ["/api/*", "/_verification/*", "/__scheduled"],
       },
       alias: Object.fromEntries(
         Object.entries(aliases).map(([k, v]) => [k, join(root, v)]),
@@ -381,6 +405,7 @@ export default { async fetch(request,bindings,context) {
     String(port),
     "--inspector-port",
     "0",
+    "--test-scheduled",
   ]);
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
@@ -403,7 +428,7 @@ async function verify() {
     stranger = await token("stranger");
   let household, other, invitation, memberId;
   await check(
-    "feedback uses the signed-in route and returns the canonical issue link",
+    "feedback publishes optional screenshots and the scheduled Worker removes them after issue closure",
     async () => {
       const path = "/api/v1/feedback";
       const body = {
@@ -437,13 +462,91 @@ async function verify() {
         issueNumber: 42,
         issueUrl: "https://github.com/seregka23/finance-repo/issues/42",
       });
+      const pixel = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      // Fill a valid PNG to the 1 MiB limit to exercise Prisma's D1 byte handling.
+      const textChunk = Buffer.alloc(1024 * 1024 - pixel.length, 0x61);
+      textChunk.writeUInt32BE(textChunk.length - 12);
+      textChunk.write("tEXtComment\0", 4);
+      textChunk.writeUInt32BE(
+        crc32(textChunk.subarray(4, -4)),
+        textChunk.length - 4,
+      );
+      const png = Buffer.concat([
+        pixel.subarray(0, -12),
+        textChunk,
+        pixel.subarray(-12),
+      ]);
+      const screenshot = {
+        contentType: "image/png",
+        data: png.toString("base64"),
+      };
+      const smallScreenshot = { ...screenshot, data: pixel.toString("base64") };
+      const invalidScreenshot = await post(owner, 400, {
+        body: { ...body, screenshots: [{ ...screenshot, data: "aGVsbG8=" }] },
+      });
+      assert.equal(invalidScreenshot.error.code, "INVALID_SCREENSHOTS");
+      await post(owner, 201, {
+        body: { ...body, screenshots: [screenshot, screenshot, screenshot] },
+      });
+      const imageUrls = async () => {
+        const markdown = await api("/_verification/feedback-issue-body");
+        const matches = [...markdown.matchAll(/!\[[^\]]+\]\(([^)]+)\)/g)];
+        return matches.map(([, image]) => {
+          assert.equal(new URL(image).origin, appOrigin);
+          return image;
+        });
+      };
+      const publishedImageUrls = await imageUrls();
+      assert.equal(new Set(publishedImageUrls).size, 3);
+      const checkImage = async (url, expected) => {
+        const image = await fetch(url);
+        assert.equal(image.status, 200);
+        assert.equal(image.headers.get("content-type"), "image/png");
+        assert.equal(image.headers.get("x-content-type-options"), "nosniff");
+        const received = Buffer.from(await image.arrayBuffer());
+        assert.equal(received.length, expected.length);
+        assert.ok(received.equals(expected), "Screenshot bytes differ");
+      };
+      for (const url of publishedImageUrls) await checkImage(url, png);
+      await post(member, 201, { body: { ...body, screenshots: [smallScreenshot] } });
+      const smallImageUrls = await imageUrls();
+      assert.equal(smallImageUrls.length, 1);
+      await checkImage(smallImageUrls[0], pixel);
       const failure = await post(owner, 502, {
-        body: { ...body, title: "Feedback fixture rejected" },
+        body: {
+          ...body,
+          title: "Feedback fixture rejected",
+          screenshots: [smallScreenshot],
+        },
       });
       assert.equal(failure.error.code, "FEEDBACK_FAILED");
       assert.ok(
         !JSON.stringify(failure).includes("fixture-private-github-error"),
       );
+      const rejectedImageUrls = await imageUrls();
+      assert.equal(rejectedImageUrls.length, 1);
+      assert.equal((await fetch(rejectedImageUrls[0])).status, 404);
+
+      const scheduled = async () => {
+        const url = new URL("/__scheduled", base);
+        url.searchParams.set("cron", "0 3 * * *");
+        const result = await fetch(url, { signal: AbortSignal.timeout(15000) });
+        const response = await result.text();
+        assert.equal(result.status, 200, response);
+        assert.equal(response, "Ran scheduled event");
+      };
+      await scheduled();
+      assert.equal((await fetch(publishedImageUrls[0])).status, 200);
+      await api("/_verification/close-feedback-issue", null, {
+        method: "POST",
+        status: 204,
+      });
+      await scheduled();
+      for (const url of [...publishedImageUrls, ...smallImageUrls])
+        assert.equal((await fetch(url)).status, 404);
     },
   );
   await check(

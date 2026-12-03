@@ -51,8 +51,17 @@ export const ru = {
   Message: 'Сообщение',
   'Feedback sent.': 'Отзыв отправлен.',
   'View issue #{number}': 'Посмотреть обращение №{number}',
-  'Your title and message will be public on GitHub. Do not include private or sensitive information.':
-    'Заголовок и сообщение будут опубликованы на GitHub. Не указывайте личные или конфиденциальные данные.',
+  'Your title, message, and screenshots will be public on GitHub. Do not include private or sensitive information.':
+    'Заголовок, сообщение и скриншоты будут опубликованы на GitHub. Не указывайте личные или конфиденциальные данные.',
+  'Attach screenshots': 'Прикрепить скриншоты',
+  'Choose up to 3 PNG, JPEG, or WebP images, up to 1 MiB each.':
+    'Выберите до 3 изображений в формате PNG, JPEG или WebP, не более 1 МиБ каждое.',
+  Remove: 'Удалить',
+  'Remove {name}': 'Удалить {name}',
+  'Could not read a screenshot. Remove it or choose the file again.':
+    'Не удалось прочитать скриншот. Удалите его или выберите файл заново.',
+  'Could not attach the screenshots. Check the file types and sizes.':
+    'Не удалось прикрепить скриншоты. Проверьте формат и размер файлов.',
   'Enter a title of 5–100 characters and a message of 10–2000 characters.':
     'Введите заголовок от 5 до 100 символов и сообщение от 10 до 2000 символов.',
   'Enter a title of 5–100 characters.': 'Введите заголовок от 5 до 100 символов.',
