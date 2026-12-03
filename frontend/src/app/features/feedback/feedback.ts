@@ -17,6 +17,7 @@ import {
   FormRoot,
   MAX_LENGTH,
   metadata,
+  readonly,
   required,
   validate,
 } from '@angular/forms/signals';
@@ -57,9 +58,11 @@ export class Feedback {
   protected readonly feedbackForm = form(
     this.model,
     (path) => {
+      readonly(path.title, { when: ({ state }) => state.submitting() });
       required(path.title);
       metadata(path.title, MAX_LENGTH, () => TITLE_MAX_LENGTH);
       validate(path.title, ({ value }) => trimmedLengthError(value(), 5, TITLE_MAX_LENGTH));
+      readonly(path.message, { when: ({ state }) => state.submitting() });
       required(path.message);
       metadata(path.message, MAX_LENGTH, () => MESSAGE_MAX_LENGTH);
       validate(path.message, ({ value }) => trimmedLengthError(value(), 10, MESSAGE_MAX_LENGTH));

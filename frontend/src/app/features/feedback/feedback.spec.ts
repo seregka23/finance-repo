@@ -163,6 +163,53 @@ describe('feedback', () => {
     expect(message.value).toBe('Useful feedback message');
   });
 
+  it('keeps a pending draft read-only across dismissal and unlocks it after failure', async () => {
+    let reject!: (reason: ApiError) => void;
+    const request = vi.spyOn(TestBed.inject(Api), 'request').mockReturnValue(
+      new Promise((_, rejectRequest) => {
+        reject = rejectRequest;
+      }),
+    );
+    const fixture = TestBed.createComponent(Feedback);
+    await fixture.whenStable();
+    const trigger: HTMLButtonElement = fixture.nativeElement.querySelector('button');
+    trigger.click();
+    await fixture.whenStable();
+    const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+    const title = () => overlay.querySelector<HTMLInputElement>('#feedback-title')!;
+    const message = () => overlay.querySelector<HTMLTextAreaElement>('#feedback-message')!;
+    title().value = 'Useful title';
+    title().dispatchEvent(new Event('input', { bubbles: true }));
+    message().value = 'Useful feedback message';
+    message().dispatchEvent(new Event('input', { bubbles: true }));
+    overlay.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    await fixture.whenStable();
+    expect(title().readOnly).toBe(true);
+    expect(message().readOnly).toBe(true);
+
+    const dialogs = TestbedHarnessEnvironment.documentRootLoader(fixture);
+    await (await dialogs.getHarness(MatDialogHarness)).close();
+    expect(document.activeElement).toBe(trigger);
+    trigger.click();
+    await fixture.whenStable();
+    expect(title().readOnly).toBe(true);
+    expect(message().readOnly).toBe(true);
+    expect(title().disabled).toBe(false);
+    expect(message().disabled).toBe(false);
+    title().focus();
+    expect(document.activeElement).toBe(title());
+    overlay.querySelector('form')!.requestSubmit();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    reject(new ApiError('RATE_LIMITED', 'Rate limited', 429));
+    await fixture.whenStable();
+    expect(title().readOnly).toBe(false);
+    expect(message().readOnly).toBe(false);
+    expect(title().value).toBe('Useful title');
+    expect(message().value).toBe('Useful feedback message');
+    expect(document.activeElement).toBe(title());
+  });
+
   it('preserves typed values and explains uncertain delivery', async () => {
     const api = TestBed.inject(Api);
     vi.spyOn(api, 'request').mockRejectedValue(new ApiError('FEEDBACK_FAILED', 'failure', 502));
