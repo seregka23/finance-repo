@@ -108,6 +108,11 @@
       @if (loading()) {
         <p role="status">{{ i18n.t('Loading your workspace…') }}</p>
       } @else {
+        @if (invalidInvitation()) {
+          <div class="alert" role="alert">
+            {{ i18n.t('This invitation link is invalid. Ask the owner for a new link.') }}
+          </div>
+        }
         @if (error()) {
           <div id="startup-error" class="alert" role="alert" tabindex="-1">
             {{ i18n.t(error()) }}

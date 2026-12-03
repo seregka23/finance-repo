@@ -384,12 +384,71 @@ describe('invitation form', () => {
   });
 });
 
-describe('invitation links in an open app', () => {
+describe('invitation links', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     sessionStorage.clear();
     history.replaceState({}, '', '/');
   });
+  it.each(['invalid', '', 'a'.repeat(42) + '%2B'])(
+    'rejects an invalid cold invitation (%s) without changing the route or query',
+    async (token) => {
+      const request = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(async (url) =>
+          String(url).endsWith('/auth/config')
+            ? new Response(JSON.stringify({ configured: true }))
+            : new Response('{}', { status: 401 }),
+        );
+      sessionStorage.setItem('family-invite', 'legacy-invalid');
+      history.replaceState({}, '', `/reports?month=2026-11#invite=${token}`);
+      TestBed.configureTestingModule({ imports: [App], providers: [provideRouter([])] });
+      const fixture = TestBed.createComponent(App);
+      await fixture.whenStable();
+      const element = fixture.nativeElement as HTMLElement;
+
+      expect(location.pathname + location.search + location.hash).toBe('/reports?month=2026-11');
+      expect(sessionStorage.getItem('family-invite')).toBeNull();
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+        'This invitation link is invalid. Ask the owner for a new link.',
+      );
+      expect(element.querySelector('app-auth-panel')).not.toBeNull();
+      expect(element.textContent).not.toContain('You have an invitation.');
+      expect(request).not.toHaveBeenCalledWith('/api/v1/invitations/accept', expect.anything());
+    },
+  );
+
+  it('preserves a valid cold invite and does not replace it with an invalid warm link', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async (url) =>
+        new Response(
+          JSON.stringify(
+            String(url).endsWith('/auth/config')
+              ? { configured: true }
+              : { user: { email: 'a@example.com' }, households: [] },
+          ),
+        ),
+    );
+    const token = 'a'.repeat(43);
+    history.replaceState({}, '', `/reports?month=2026-11#invite=${token}`);
+    TestBed.configureTestingModule({ imports: [App], providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('.invite-review')).not.toBeNull();
+    expect(sessionStorage.getItem('family-invite')).toBe(token);
+    expect(location.hash).toBe('');
+
+    history.replaceState({}, '', '/reports?month=2026-11#invite=invalid');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await fixture.whenStable();
+    expect(sessionStorage.getItem('family-invite')).toBe(token);
+    expect(location.hash).toBe('');
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+      'This invitation link is invalid.',
+    );
+  });
+
   it('captures a new fragment invitation and removes it from the address bar', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ configured: false, signInUrl: null, signOutUrl: null })),
