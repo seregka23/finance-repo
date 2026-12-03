@@ -58,7 +58,7 @@ describe('feedback', () => {
     expect(el.querySelector<HTMLTextAreaElement>('#feedback-message')?.value).toBe('');
     expect(el.querySelector('mat-error')).toBeNull();
   });
-  it('associates trimmed length errors and focuses the first invalid field', async () => {
+  it('describes length ranges before submit and restores hints after correcting field errors', async () => {
     const request = vi.spyOn(TestBed.inject(Api), 'request').mockResolvedValue({
       issueNumber: 42,
       issueUrl: 'https://github.com/seregka23/finance-repo/issues/42',
@@ -89,6 +89,14 @@ describe('feedback', () => {
       expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(error?.id);
     };
 
+    const expectHint = (field: HTMLElement, copy: string) => {
+      const hint = field.closest('mat-form-field')?.querySelector('mat-hint');
+      expect(hint?.textContent?.trim()).toBe(copy);
+      expect(field.getAttribute('aria-describedby')).toBe(hint?.id);
+    };
+
+    expectHint(title, 'Use 5 to 100 characters.');
+    expectHint(message, 'Use 10 to 2000 characters.');
     type(title, '  Four  ');
     type(message, '  Ninechars  ');
     await send();
@@ -100,7 +108,7 @@ describe('feedback', () => {
     type(title, '  Valid title  ');
     await fixture.whenStable();
     expect(title.getAttribute('aria-invalid')).toBe('false');
-    expect(title.hasAttribute('aria-describedby')).toBe(false);
+    expectHint(title, 'Use 5 to 100 characters.');
     await send();
     expect(document.activeElement).toBe(message);
     expect(request).not.toHaveBeenCalled();
@@ -112,7 +120,7 @@ describe('feedback', () => {
     type(message, '  Valid message  ');
     await fixture.whenStable();
     expect(message.getAttribute('aria-invalid')).toBe('false');
-    expect(message.hasAttribute('aria-describedby')).toBe(false);
+    expectHint(message, 'Use 10 to 2000 characters.');
     await send();
     expect(request).toHaveBeenCalledExactlyOnceWith('/feedback', 'POST', {
       title: 'Valid title',

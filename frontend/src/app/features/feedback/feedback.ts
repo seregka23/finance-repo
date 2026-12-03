@@ -28,9 +28,6 @@ import { MatInput } from '@angular/material/input';
 import { Api, ApiError } from '../../core/api';
 import { Localization } from '../../core/i18n/localization';
 
-const TITLE_MAX_LENGTH = 100;
-const MESSAGE_MAX_LENGTH = 2000;
-
 function trimmedLengthError(value: string, min: number, max: number) {
   const length = value.trim().length;
   return length < min || length > max ? { kind: 'length' } : undefined;
@@ -54,18 +51,24 @@ export class Feedback {
   private dialogRef: MatDialogRef<unknown> | null = null;
   protected readonly error = signal('');
   protected readonly issue = signal<{ number: number; url: string } | null>(null);
+  protected readonly titleLength = { min: 5, max: 100 };
+  protected readonly messageLength = { min: 10, max: 2000 };
   private readonly model = signal({ title: '', message: '' });
   protected readonly feedbackForm = form(
     this.model,
     (path) => {
       readonly(path.title, { when: ({ state }) => state.submitting() });
       required(path.title);
-      metadata(path.title, MAX_LENGTH, () => TITLE_MAX_LENGTH);
-      validate(path.title, ({ value }) => trimmedLengthError(value(), 5, TITLE_MAX_LENGTH));
+      metadata(path.title, MAX_LENGTH, () => this.titleLength.max);
+      validate(path.title, ({ value }) =>
+        trimmedLengthError(value(), this.titleLength.min, this.titleLength.max),
+      );
       readonly(path.message, { when: ({ state }) => state.submitting() });
       required(path.message);
-      metadata(path.message, MAX_LENGTH, () => MESSAGE_MAX_LENGTH);
-      validate(path.message, ({ value }) => trimmedLengthError(value(), 10, MESSAGE_MAX_LENGTH));
+      metadata(path.message, MAX_LENGTH, () => this.messageLength.max);
+      validate(path.message, ({ value }) =>
+        trimmedLengthError(value(), this.messageLength.min, this.messageLength.max),
+      );
     },
     {
       submission: {

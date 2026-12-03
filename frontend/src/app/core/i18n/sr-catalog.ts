@@ -189,6 +189,7 @@ export const sr: Record<Message, string> = {
   'Create account': 'Napravite nalog',
   'Email address': 'Adresa e-pošte',
   Password: 'Lozinka',
+  'Use {min} to {max} characters.': 'Koristite od {min} do {max} znakova.',
   'Use 12 to 128 characters.': 'Koristite od 12 do 128 znakova.',
   'Confirm password': 'Potvrdite lozinku',
   'Signing in…': 'Prijavljivanje…',
