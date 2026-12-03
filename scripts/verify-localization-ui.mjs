@@ -430,20 +430,27 @@ try {
         .locator("#auth-confirmation")
         .fill("Second-fixture-password-2026!");
       await page.locator("app-auth-panel form button[type=submit]").click();
-      const alert = page.locator("app-auth-panel [role=alert]");
-      await alert.waitFor();
-      const english = await alert.innerText();
+      const error = page.locator("app-auth-panel mat-error");
+      await error.waitFor();
+      const english = await error.innerText();
       assert.match(english, /Passwords do not match/);
+      const confirmation = page.locator("#auth-confirmation");
+      assert.equal(await confirmation.getAttribute("aria-invalid"), "true");
+      assert.ok(
+        (await confirmation.getAttribute("aria-describedby"))
+          ?.split(" ")
+          .includes(await error.getAttribute("id")),
+      );
       for (const language of ["ru", "sr"]) {
         await change(page, language);
         await page.waitForFunction(
           (previous) =>
             document
-              .querySelector("app-auth-panel [role=alert]")
+              .querySelector("app-auth-panel mat-error")
               ?.textContent.trim() !== previous,
           english,
         );
-        const translated = await alert.innerText();
+        const translated = await error.innerText();
         assert.notEqual(translated, english);
         assert.ok(!translated.includes("Passwords do not match"));
         assert.equal(

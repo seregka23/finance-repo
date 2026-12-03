@@ -20,7 +20,7 @@
     </div>
   } @else {
     <h2>{{ authMode() === 'login' ? i18n.t('Sign in') : i18n.t('Create account') }}</h2>
-    <form (submit)="authenticate($event)">
+    <form ngNativeValidate (submit)="authenticate($event)">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ i18n.t('Email address') }}</mat-label>
         <input
@@ -37,6 +37,7 @@
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ i18n.t('Password') }}</mat-label>
         <input
+          #passwordField
           matInput
           id="auth-password"
           name="password"
@@ -45,6 +46,7 @@
           [attr.minlength]="authMode() === 'register' ? 12 : null"
           maxlength="128"
           required
+          (input)="checkPasswordMatch()"
         />
         @if (authMode() === 'register') {
           <mat-hint id="auth-password-hint">{{ i18n.t('Use 12 to 128 characters.') }}</mat-hint>
@@ -58,12 +60,20 @@
             matInput
             id="auth-confirmation"
             name="confirmation"
+            [formControl]="confirmation"
+            [errorStateMatcher]="confirmationErrorMatcher"
             type="password"
             autocomplete="new-password"
             minlength="12"
             maxlength="128"
             required
+            (input)="checkPasswordMatch()"
           />
+          @if (passwordMismatch()) {
+            <mat-error>{{
+              i18n.t('Passwords do not match. Please check and try again.')
+            }}</mat-error>
+          }
         </mat-form-field>
       }
       @if (authError()) {
