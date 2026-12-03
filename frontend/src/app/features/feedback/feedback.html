@@ -30,6 +30,7 @@
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ i18n.t('Title') }}</mat-label>
             <input matInput id="feedback-title" [formField]="feedbackForm.title" />
+            <mat-hint>{{ i18n.t('Use {min} to {max} characters.', titleLength) }}</mat-hint>
             <mat-error>{{ i18n.t('Enter a title of 5–100 characters.') }}</mat-error>
           </mat-form-field>
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -40,6 +41,7 @@
               [formField]="feedbackForm.message"
               rows="6"
             ></textarea>
+            <mat-hint>{{ i18n.t('Use {min} to {max} characters.', messageLength) }}</mat-hint>
             <mat-error>{{ i18n.t('Enter a message of 10–2000 characters.') }}</mat-error>
           </mat-form-field>
         </form>

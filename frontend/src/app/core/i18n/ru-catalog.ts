@@ -185,6 +185,7 @@ export const ru = {
   'Create account': 'Создать учётную запись',
   'Email address': 'Электронная почта',
   Password: 'Пароль',
+  'Use {min} to {max} characters.': 'Используйте от {min} до {max} символов.',
   'Use 12 to 128 characters.': 'Используйте от 12 до 128 символов.',
   'Confirm password': 'Подтвердите пароль',
   'Signing in…': 'Вход…',
