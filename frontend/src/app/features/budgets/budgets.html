@@ -150,6 +150,11 @@
       </article>
     }
   </section>
+  @if (plannedMonth(); as selectedMonth) {
+    @if (api.selectedId(); as householdId) {
+      <app-planned-expenses [householdId]="householdId" [month]="selectedMonth" />
+    }
+  }
 }
 <ng-template #editor>
   <form [formGroup]="form" (ngSubmit)="save()" [attr.aria-busy]="busy()">

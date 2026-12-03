@@ -508,6 +508,61 @@ async function run() {
     },
   );
   await check(
+    "monthly planned expenses can be created, edited and removed at 320px",
+    async () => {
+      await page.setViewportSize({ width: 320, height: 740 });
+      await navigate("Budgets");
+      const section = page.getByRole("region", { name: "Planned expenses" });
+      const picker = page.getByLabel("Month", { exact: true });
+      const add = section.getByRole("button", {
+        name: "Add planned expense",
+        exact: true,
+      });
+      await add.click();
+      const month = await picker.inputValue();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel(/^Name/).fill("Crib for the nursery");
+      await dialog.getByLabel(/^Amount/).fill("50000.00");
+      await axe(page, "320px planned expense dialog");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await dialog.waitFor({ state: "hidden" });
+      const name = section.getByText("Crib for the nursery", { exact: true });
+      await name.waitFor();
+      await section.getByText(/50,000\.00\s+RSD/).first().waitFor();
+      await section
+        .getByText(/^Estimated (balance|shortfall) after planned expenses$/)
+        .waitFor();
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      await axe(page, "320px planned expense and forecast");
+      await screenshot(page, "mobile-planned-expenses");
+
+      await picker.fill("2025-01");
+      await name.waitFor({ state: "hidden" });
+      await section
+        .getByText("Balance estimates are available for the current month.", {
+          exact: true,
+        })
+        .waitFor();
+      await picker.fill(month);
+      await name.waitFor();
+      await section.getByRole("button", { name: /^Edit/ }).click();
+      await dialog.getByLabel(/^Amount/).fill("52000.00");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await section.getByText(/52,000\.00\s+RSD/).first().waitFor();
+      await section.getByRole("button", { name: /^Delete/ }).click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Delete", exact: true })
+        .click();
+      await name.waitFor({ state: "hidden" });
+    },
+  );
+  await check(
     "profile feedback is accessible, preserves drafts and sends an issue on mobile",
     async () => {
       const profile = page.locator(".profile-menu summary");

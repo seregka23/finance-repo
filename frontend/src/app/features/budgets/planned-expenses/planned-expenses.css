@@ -1,0 +1,81 @@
+:host {
+  display: block;
+  margin-block-start: 16px;
+}
+
+.section-heading,
+.expense-row,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.section-heading,
+.expense-row {
+  justify-content: space-between;
+}
+
+.section-heading h2,
+.expense-row h3,
+.expense-row p,
+.monthly-summary dd {
+  margin: 0;
+}
+
+.description {
+  color: var(--muted);
+}
+
+.monthly-summary {
+  display: grid;
+  gap: 8px;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+
+.monthly-summary > div {
+  display: flex;
+  gap: 4px 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.monthly-summary dd,
+.expense-row p {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.shortfall {
+  color: var(--mat-sys-error, #a64a34);
+}
+
+.expense-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.expense-row {
+  padding-block: 12px;
+  border-block-end: 1px solid var(--line);
+}
+
+.expense-row:last-child {
+  border-block-end: 0;
+}
+
+.expense-row > div:first-child,
+.expense-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.editor-fields {
+  display: grid;
+  gap: 12px;
+  padding-block-start: 4px;
+  margin-block: 0;
+}

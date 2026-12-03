@@ -48,6 +48,7 @@ const tables = [
   "import_drafts",
   "receipt_items",
   "feedback_screenshots",
+  "planned_expenses",
 ];
 
 async function configuration(migrationsDir) {
@@ -384,6 +385,7 @@ async function verify() {
           "0011_import_review.sql",
           "0012_feedback_screenshots.sql",
           "0013_feedback_screenshot_cleanup.sql",
+          "0014_planned_expenses.sql",
           "0014_refunds_without_rsd_conversion.sql",
         ],
       );

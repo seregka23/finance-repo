@@ -1,0 +1,170 @@
+<section class="panel planned-expenses" aria-labelledby="planned-expenses-heading">
+  <div class="section-heading">
+    <h2 id="planned-expenses-heading" #heading tabindex="-1">{{ i18n.t('Planned expenses') }}</h2>
+    <button
+      matButton="outlined"
+      type="button"
+      [disabled]="!summary() || loading() || !!loadError() || busy()"
+      (click)="open($event, { mode: 'add' })"
+    >
+      {{ i18n.t('Add planned expense') }}
+    </button>
+  </div>
+  <p class="description">
+    {{
+      i18n.t(
+        'Use one-time expenses to estimate what will be left. Account balances change when you record a transaction.'
+      )
+    }}
+  </p>
+  @if (success()) {
+    <p class="notice" role="status">{{ i18n.t(success()) }}</p>
+  }
+  @if (loading()) {
+    <p role="status">{{ i18n.t('Loading planned expenses…') }}</p>
+  } @else if (loadError()) {
+    <div class="alert" role="alert">
+      {{ i18n.t(loadError()) }}
+      <button matButton type="button" (click)="retry()">{{ i18n.t('Retry') }}</button>
+    </div>
+  } @else if (summary(); as result) {
+    <dl class="monthly-summary">
+      <div>
+        <dt>{{ i18n.t('Total planned expenses') }}</dt>
+        <dd>{{ money(result.totalMinor) }}</dd>
+      </div>
+      @if (result.availableMinor !== null && result.remainingMinor !== null) {
+        <div>
+          <dt>{{ i18n.t('Available now') }}</dt>
+          <dd>{{ money(result.availableMinor) }}</dd>
+        </div>
+        <div>
+          <dt>
+            {{
+              i18n.t(
+                shortfall()
+                  ? 'Estimated shortfall after planned expenses'
+                  : 'Estimated balance after planned expenses'
+              )
+            }}
+          </dt>
+          <dd [class.shortfall]="shortfall()">
+            {{ money(shortfall() ? result.remainingMinor.slice(1) : result.remainingMinor) }}
+          </dd>
+        </div>
+      }
+    </dl>
+    @if (result.availableMinor === null) {
+      <p class="description">
+        {{ i18n.t('Balance estimates are available for the current month.') }}
+      </p>
+    }
+    @if (!result.items.length) {
+      <p class="empty">{{ i18n.t('No planned expenses for this month.') }}</p>
+    } @else {
+      <ul class="expense-list" role="list">
+        @for (row of result.items; track row.id) {
+          <li class="expense-row">
+            <div>
+              <h3>{{ row.title }}</h3>
+              <p>{{ money(row.amountMinor) }}</p>
+            </div>
+            <div class="actions">
+              <button
+                matButton="outlined"
+                type="button"
+                [disabled]="busy()"
+                [attr.aria-label]="i18n.t('Edit planned expense: {name}', { name: row.title })"
+                (click)="open($event, { mode: 'edit', row })"
+              >
+                {{ i18n.t('Edit') }}
+              </button>
+              <button
+                matButton="outlined"
+                type="button"
+                [disabled]="busy()"
+                [attr.aria-label]="i18n.t('Delete planned expense: {name}', { name: row.title })"
+                (click)="open($event, { mode: 'delete', row })"
+              >
+                {{ i18n.t('Delete') }}
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>
+
+<ng-template #editor>
+  <h2 mat-dialog-title>
+    {{ i18n.t(activeEditor()?.mode === 'add' ? 'Add planned expense' : 'Edit planned expense') }}
+  </h2>
+  <mat-dialog-content>
+    <form
+      id="planned-expense-form"
+      class="editor-fields"
+      [formRoot]="expenseForm"
+      [attr.aria-busy]="busy()"
+    >
+      @if (error()) {
+        <p class="alert" role="alert">{{ i18n.t(error()) }}</p>
+      }
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Name') }}</mat-label>
+        <input matInput id="planned-expense-name" [formField]="expenseForm.title" />
+        <mat-error>{{ i18n.t('Enter a name of 1 to 200 characters.') }}</mat-error>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Amount') }}</mat-label>
+        <input matInput [formField]="expenseForm.amount" inputmode="decimal" />
+        <span matTextSuffix>&nbsp;RSD</span>
+        <mat-error>{{
+          i18n.t('Enter a positive RSD amount with up to two decimal places.')
+        }}</mat-error>
+      </mat-form-field>
+    </form>
+  </mat-dialog-content>
+  <mat-dialog-actions>
+    <button matButton type="button" [disabled]="busy()" (click)="close()">
+      {{ i18n.t('Cancel') }}
+    </button>
+    <button
+      matButton="filled"
+      type="submit"
+      form="planned-expense-form"
+      disabledInteractive
+      [disabled]="busy()"
+    >
+      {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
+    </button>
+  </mat-dialog-actions>
+</ng-template>
+
+<ng-template #confirmation>
+  <h2 mat-dialog-title>{{ i18n.t('Delete this planned expense?') }}</h2>
+  <mat-dialog-content [attr.aria-busy]="busy()">
+    @if (activeEditor(); as editor) {
+      @if (editor.mode === 'delete') {
+        <p class="expense-name">{{ editor.row.title }}</p>
+      }
+    }
+    @if (error()) {
+      <p class="alert" role="alert">{{ i18n.t(error()) }}</p>
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions>
+    <button matButton type="button" [disabled]="busy()" (click)="close()">
+      {{ i18n.t('Cancel') }}
+    </button>
+    <button
+      matButton="filled"
+      type="button"
+      disabledInteractive
+      [disabled]="busy()"
+      (click)="remove()"
+    >
+      {{ i18n.t('Delete') }}
+    </button>
+  </mat-dialog-actions>
+</ng-template>
