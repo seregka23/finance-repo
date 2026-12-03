@@ -1,0 +1,64 @@
+:host {
+  display: block;
+  margin-block-end: 16px;
+}
+
+.section-heading,
+.rule,
+.rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.section-heading,
+.rule {
+  justify-content: space-between;
+}
+
+.section-heading h2,
+.rule h3,
+.rule p {
+  margin: 0;
+}
+
+.rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rule {
+  padding-block: 12px;
+  border-block-end: 1px solid var(--line);
+}
+
+.rule:last-child {
+  border-block-end: 0;
+}
+
+.rule > div:first-child,
+.rule-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.rule-actions strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.rule-error {
+  color: var(--mat-sys-error, #a64a34);
+}
+
+.editor-fields {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-block-start: 4px;
+}
+
+.editor-fields mat-form-field {
+  min-inline-size: 0;
+}

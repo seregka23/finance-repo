@@ -1,0 +1,186 @@
+<section class="panel" aria-labelledby="recurring-transactions-heading">
+  <div class="section-heading">
+    <h2 #heading id="recurring-transactions-heading" tabindex="-1">
+      {{ i18n.t('Recurring transactions') }}
+    </h2>
+    <button
+      matButton="outlined"
+      type="button"
+      [disabled]="
+        loading() || !!loadError() || busy() || !accounts().length || !categories().length
+      "
+      (click)="create($event)"
+    >
+      {{ i18n.t('Add recurring transaction') }}
+    </button>
+  </div>
+  <p class="sub">
+    {{
+      i18n.t(
+        'The app records these expenses automatically each month. Stopping a recurring transaction keeps the expenses already recorded.'
+      )
+    }}
+  </p>
+  @if (status()) {
+    <p class="notice" role="status">{{ i18n.t(status()) }}</p>
+  }
+  @if (loading()) {
+    <p role="status">{{ i18n.t('Loading recurring transactions…') }}</p>
+  } @else if (loadError()) {
+    <div class="alert" role="alert">
+      {{ i18n.t(loadError()) }}
+      <button matButton type="button" (click)="load()">{{ i18n.t('Retry') }}</button>
+    </div>
+  } @else {
+    @if (!accounts().length || !categories().length) {
+      <p class="sub">
+        {{
+          i18n.t(
+            'An active account and expense category are required to add a recurring transaction.'
+          )
+        }}
+      </p>
+    }
+    @if (!items().length) {
+      <p class="empty">{{ i18n.t('No recurring transactions.') }}</p>
+    } @else {
+      <ul class="rule-list" role="list">
+        @for (row of items(); track row.id) {
+          <li class="rule">
+            <div>
+              <h3>{{ row.title }}</h3>
+              <p class="sub">{{ row.accountName }} · {{ row.categoryName }}</p>
+              <p>
+                {{ i18n.t('Monthly on day {day}', { day: row.dayOfMonth }) }} ·
+                {{ i18n.t('Next: {date}', { date: date(row.nextDate) }) }}
+              </p>
+              @if (row.lastError) {
+                <p class="rule-error">
+                  {{ i18n.t('Last attempt: {reason}', { reason: lastError(row.lastError) }) }}
+                </p>
+              }
+            </div>
+            <div class="rule-actions">
+              <strong>{{ money(row.amountMinor, row.currency) }}</strong>
+              <button
+                matButton="outlined"
+                type="button"
+                [disabled]="busy()"
+                [attr.aria-label]="
+                  i18n.t('Stop recurring transaction: {name}', { name: row.title })
+                "
+                (click)="confirmStop($event, row)"
+              >
+                {{ i18n.t('Stop') }}
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>
+
+<ng-template #editor>
+  <h2 mat-dialog-title>{{ i18n.t('Add recurring transaction') }}</h2>
+  <mat-dialog-content>
+    <form
+      id="recurring-transaction-form"
+      class="editor-fields"
+      [formRoot]="ruleForm"
+      [attr.aria-busy]="busy()"
+    >
+      @if (error()) {
+        <p class="alert" role="alert">{{ i18n.t(error()) }}</p>
+      }
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Name') }}</mat-label>
+        <input matInput id="recurring-transaction-name" [formField]="ruleForm.title" />
+        <mat-error>{{ i18n.t('Enter a name of 1 to 200 characters.') }}</mat-error>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Account') }}</mat-label>
+        <select matNativeControl [formField]="ruleForm.accountId">
+          <option value="">{{ i18n.t('Choose account') }}</option>
+          @for (account of accounts(); track account.id) {
+            <option [value]="account.id">{{ account.name }} ({{ account.currency }})</option>
+          }
+        </select>
+        <mat-error>{{ i18n.t('Choose an active source account.') }}</mat-error>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Category') }}</mat-label>
+        <select matNativeControl [formField]="ruleForm.categoryId">
+          <option value="">{{ i18n.t('Choose category') }}</option>
+          @for (category of categories(); track category.id) {
+            <option [value]="category.id">{{ category.name }}</option>
+          }
+        </select>
+        <mat-error>{{ i18n.t('Choose an active expense category.') }}</mat-error>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Amount') }}</mat-label>
+        <input matInput [formField]="ruleForm.amount" inputmode="decimal" />
+        @if (currency(); as selectedCurrency) {
+          <span matTextSuffix>&nbsp;{{ selectedCurrency }}</span>
+        }
+        <mat-error>{{
+          i18n.t('Enter a positive amount with up to two decimal places.')
+        }}</mat-error>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Day of month') }}</mat-label>
+        <input matInput [formField]="ruleForm.day" inputmode="numeric" />
+        <mat-hint>{{ i18n.t('Shorter months use the last day.') }}</mat-hint>
+        <mat-error>{{ i18n.t('Enter a day from 1 to 31.') }}</mat-error>
+      </mat-form-field>
+      @if (needsRate()) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Fixed exchange rate') }}</mat-label>
+          <input matInput [formField]="ruleForm.rate" inputmode="decimal" />
+          <mat-hint>{{ i18n.t('RSD per 1 {currency}', { currency: currency() ?? '' }) }}</mat-hint>
+          <mat-error>{{ i18n.t('Enter a positive exchange rate.') }}</mat-error>
+        </mat-form-field>
+      }
+    </form>
+  </mat-dialog-content>
+  <mat-dialog-actions>
+    <button matButton type="button" [disabled]="busy()" (click)="close()">
+      {{ i18n.t('Cancel') }}
+    </button>
+    <button
+      matButton="filled"
+      type="submit"
+      form="recurring-transaction-form"
+      disabledInteractive
+      [disabled]="busy()"
+    >
+      {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
+    </button>
+  </mat-dialog-actions>
+</ng-template>
+
+<ng-template #confirmation>
+  <h2 mat-dialog-title>{{ i18n.t('Stop this recurring transaction?') }}</h2>
+  <mat-dialog-content [attr.aria-busy]="busy()">
+    <p class="rule-name">{{ stopping()?.title }}</p>
+    <p>{{ i18n.t('Previously recorded expenses stay in the journal.') }}</p>
+    @if (error()) {
+      <p class="alert" role="alert">{{ i18n.t(error()) }}</p>
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions>
+    <button matButton type="button" [disabled]="busy()" (click)="close()">
+      {{ i18n.t('Cancel') }}
+    </button>
+    <button
+      matButton="filled"
+      type="button"
+      disabledInteractive
+      [disabled]="busy()"
+      (click)="stop()"
+    >
+      {{ i18n.t('Stop') }}
+    </button>
+  </mat-dialog-actions>
+</ng-template>

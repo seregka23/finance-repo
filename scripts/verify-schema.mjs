@@ -49,6 +49,7 @@ const tables = [
   "receipt_items",
   "feedback_screenshots",
   "planned_expenses",
+  "recurring_transactions",
 ];
 
 async function configuration(migrationsDir) {
@@ -388,6 +389,7 @@ async function verify() {
           "0014_planned_expenses.sql",
           "0014_refunds_without_rsd_conversion.sql",
           "0015_planned_expense_create_access.sql",
+          "0016_recurring_transactions.sql",
         ],
       );
       assert.deepEqual(
