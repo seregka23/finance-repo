@@ -48,9 +48,9 @@ const draft = {
     items: [],
   },
 };
-async function setup() {
+async function setup(currency = 'RSD') {
   const request = vi.fn(async (path: string, method?: string, body?: unknown) => {
-    if (path.endsWith('/preview')) return draft;
+    if (path.endsWith('/preview')) return { ...draft, draft: { ...draft.draft, currency } };
     if (path.endsWith('/confirm')) return { transactionId: 'posted' };
     if (path.includes('/transactions?')) return { transactions: [], nextCursor: null };
     return { drafts: [] };
@@ -67,7 +67,10 @@ async function setup() {
         provide: AccountsService,
         useValue: {
           list: async () => ({
-            accounts: [{ id: 'a', name: 'Cash', currency: 'RSD', status: 'active' }],
+            accounts: [
+              { id: 'a', name: 'Cash', currency, status: 'active' },
+              { id: 'usd', name: 'Dollar cash', currency: 'USD', status: 'active' },
+            ],
           }),
         },
       },
@@ -117,6 +120,42 @@ it('requires settlement and duplicate acknowledgement before posting', async () 
     mode: 'post',
     settlementConfirmed: true,
     transaction: { accountId: 'a', categoryId: 'c', amountMinor: '1200' },
+  });
+});
+it('posts an import in its account currency with no exchange rate but rejects an incomplete pair', async () => {
+  const { fixture, component, request } = await setup('EUR');
+  component.source.patchValue({ sourceType: 'sms', text: 'Example bank message' });
+  await component.preview();
+  component.form.patchValue({
+    accountId: 'a',
+    categoryId: 'c',
+    confirmationMode: 'post',
+    settlementConfirmed: true,
+    exchangeRate: '117.5',
+  });
+  await component.confirm();
+  await fixture.whenStable();
+  expect(document.activeElement?.id).toBe('import-exchangeRateSource');
+  expect(component.fieldIssue()?.field).toBe('import-exchangeRateSource');
+  expect(request.mock.calls.some(([path]) => path.endsWith('/confirm'))).toBe(false);
+
+  component.form.patchValue({ exchangeRateSource: 'Manual' });
+  const account = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>(
+    '#import-accountId',
+  )!;
+  account.value = 'usd';
+  account.dispatchEvent(new Event('change', { bubbles: true }));
+  await fixture.whenStable();
+  await component.confirm();
+  const call = request.mock.calls.find(([path]) => path.endsWith('/confirm'));
+  expect(call?.[2]).toMatchObject({
+    mode: 'post',
+    transaction: {
+      currency: 'USD',
+      amountMinor: '1200',
+      exchangeRate: null,
+      exchangeRateSource: null,
+    },
   });
 });
 it('edits receipt lines in Material fields and attaches without a posting body', async () => {

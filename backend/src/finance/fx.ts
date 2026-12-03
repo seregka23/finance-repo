@@ -75,22 +75,22 @@ export function recordConversion(
     source,
   };
 }
-/** Return the incremental RSD refund using cumulative rounding against the recorded purchase. */
+/** Validate the refund ceiling and allocate RSD if the purchase has a conversion. */
 export function cumulativeRefundRsd(
   originalMinor: bigint,
-  originalRsdMinor: bigint,
+  originalRsdMinor: bigint | null,
   currency: unknown,
   rate: string | null,
   previousRefundMinor: bigint,
   refundMinor: bigint,
-): bigint {
+): bigint | null {
   assertSafeMinor(originalMinor);
-  assertSafeMinor(originalRsdMinor);
+  if (originalRsdMinor !== null) assertSafeMinor(originalRsdMinor);
   assertSafeMinor(previousRefundMinor);
   assertSafeMinor(refundMinor);
   if (
     originalMinor <= 0n ||
-    originalRsdMinor < 0n ||
+    (originalRsdMinor !== null && originalRsdMinor < 0n) ||
     previousRefundMinor < 0n ||
     refundMinor < 0n ||
     previousRefundMinor + refundMinor > originalMinor
@@ -100,11 +100,12 @@ export function cumulativeRefundRsd(
       'Refund exceeds the original purchase',
     );
   const recorded = convertMinorToRsd(originalMinor, currency, rate);
-  if (recorded === null || recorded !== originalRsdMinor)
+  if (recorded !== originalRsdMinor)
     throw new FinanceError(
       'INVALID_SNAPSHOT',
       'Purchase conversion snapshot is missing or inconsistent',
     );
+  if (recorded === null) return null;
   const before = convertMinorToRsd(previousRefundMinor, currency, rate)!;
   const after = convertMinorToRsd(
     previousRefundMinor + refundMinor,

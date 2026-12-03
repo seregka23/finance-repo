@@ -12,8 +12,8 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { FormBuilder, ReactiveFormsModule, ValueChangeEvent } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
 import { ErrorStateMatcher } from '@angular/material/core';
 import { MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from '@angular/material/dialog';
@@ -227,6 +227,20 @@ export class Transactions {
   private lastPayload = '';
   private key = '';
   constructor() {
+    const accountId = this.form.controls.accountId;
+    let previousAccountId = accountId.value;
+    this.form.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      if (!(event instanceof ValueChangeEvent)) return;
+      const oldAccountId = previousAccountId;
+      previousAccountId = accountId.value;
+      // A full reset also restores both FX fields, so only reset them for an account edit.
+      if (
+        event.source === accountId &&
+        this.account(oldAccountId)?.currency !== this.account(accountId.value)?.currency
+      ) {
+        this.form.patchValue({ exchangeRate: '', exchangeRateSource: '' });
+      }
+    });
     this.destroyRef.onDestroy(() => this.dialogRef?.close());
     effect((onCleanup) => {
       const id = this.api.selectedId();
@@ -722,7 +736,17 @@ export class Transactions {
     return this.fieldIssue()?.field === 'transaction-' + field;
   }
   private invalid(field: keyof Transactions['form']['controls'], message: string): void {
-    if (!this.selected() && ['reserveId', 'reserveAmount', 'merchant', 'note'].includes(field)) {
+    if (
+      !this.selected() &&
+      [
+        'reserveId',
+        'reserveAmount',
+        'merchant',
+        'note',
+        'exchangeRate',
+        'exchangeRateSource',
+      ].includes(field)
+    ) {
       this.optionalOpen.set(true);
     }
     const issue = { field: 'transaction-' + field, message };
@@ -835,11 +859,13 @@ export class Transactions {
       if (!positive(a)) return this.invalid('amount', 'Enter a valid amount greater than zero.');
       if (!this.eligible(v.type).some((x) => x.id === v.categoryId))
         return this.invalid('categoryId', 'Choose an active category.');
-      if (account.currency !== 'RSD') {
-        if (!v.exchangeRate.trim()) return this.invalid('exchangeRate', 'Enter the exchange rate.');
-        if (!v.exchangeRateSource.trim())
-          return this.invalid('exchangeRateSource', 'Enter the rate source.');
-      }
+      const exchangeRate = account.currency === 'RSD' ? null : v.exchangeRate.trim() || null;
+      const exchangeRateSource =
+        account.currency === 'RSD' ? null : v.exchangeRateSource.trim() || null;
+      if (exchangeRateSource && !exchangeRate)
+        return this.invalid('exchangeRate', 'Enter the exchange rate.');
+      if (exchangeRate && !exchangeRateSource)
+        return this.invalid('exchangeRateSource', 'Enter the rate source.');
       let funding: { reserveId: string; amountMinor: string } | undefined;
       if (v.type === 'expense' && v.reserveId) {
         const f = amount(v.reserveAmount);
@@ -860,8 +886,8 @@ export class Transactions {
         categoryId: v.categoryId,
         amountMinor: a,
         currency: account.currency,
-        exchangeRate: account.currency === 'RSD' ? null : v.exchangeRate.trim(),
-        exchangeRateSource: account.currency === 'RSD' ? null : v.exchangeRateSource.trim(),
+        exchangeRate,
+        exchangeRateSource,
       };
     }
     if (common.merchant && common.merchant.length > 200)

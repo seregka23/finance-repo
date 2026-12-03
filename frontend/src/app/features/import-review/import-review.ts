@@ -11,7 +11,8 @@ import {
   viewChildren,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { FormArray, FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormArray, FormBuilder, ReactiveFormsModule, ValueChangeEvent } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
 import { MatCard } from '@angular/material/card';
 import { MatCheckbox } from '@angular/material/checkbox';
@@ -180,6 +181,20 @@ export class ImportReview {
   private pendingDraft = this.route.snapshot.queryParamMap.get('draft');
   private readonly intentHousehold = this.api.selectedId();
   constructor() {
+    const accountId = this.form.controls.accountId;
+    let previousAccountId = accountId.value;
+    this.form.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      if (!(event instanceof ValueChangeEvent)) return;
+      const oldAccountId = previousAccountId;
+      previousAccountId = accountId.value;
+      // A full reset also restores both FX fields, so only reset them for an account edit.
+      if (
+        event.source === accountId &&
+        this.account(oldAccountId)?.currency !== this.account(accountId.value)?.currency
+      ) {
+        this.form.patchValue({ exchangeRate: '', exchangeRateSource: '' });
+      }
+    });
     effect((cleanup) => {
       const id = this.api.selectedId();
       const g = ++this.generation;
@@ -597,12 +612,13 @@ export class ImportReview {
         } else {
           if (!this.eligible(v.type).some((c) => c.id === v.categoryId))
             return this.invalid('categoryId', 'Choose an active category.');
-          if (account.currency !== 'RSD') {
-            if (!v.exchangeRate.trim())
-              return this.invalid('exchangeRate', 'Enter the exchange rate.');
-            if (!v.exchangeRateSource.trim())
-              return this.invalid('exchangeRateSource', 'Enter the rate source.');
-          }
+          const exchangeRate = account.currency === 'RSD' ? null : v.exchangeRate.trim() || null;
+          const exchangeRateSource =
+            account.currency === 'RSD' ? null : v.exchangeRateSource.trim() || null;
+          if (exchangeRateSource && !exchangeRate)
+            return this.invalid('exchangeRate', 'Enter the exchange rate.');
+          if (exchangeRate && !exchangeRateSource)
+            return this.invalid('exchangeRateSource', 'Enter the rate source.');
           transaction = {
             type: v.type,
             ...common,
@@ -610,8 +626,8 @@ export class ImportReview {
             categoryId: v.categoryId,
             amountMinor: amount,
             currency: account.currency,
-            exchangeRate: account.currency === 'RSD' ? null : v.exchangeRate.trim(),
-            exchangeRateSource: account.currency === 'RSD' ? null : v.exchangeRateSource.trim(),
+            exchangeRate,
+            exchangeRateSource,
           };
         }
       }

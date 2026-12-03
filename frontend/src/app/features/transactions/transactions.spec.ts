@@ -310,6 +310,132 @@ it('keeps expense drafts and requires confirmation of a revised reserve split', 
   expect(request.mock.calls.filter((call) => call[1] === 'POST')).toHaveLength(2);
 });
 
+it('posts a native-currency transaction and retains an existing exchange rate on edit', async () => {
+  const row = {
+    id: 'tx',
+    status: 'posted',
+    type: 'income',
+    transactionDate: '2026-11-19',
+    accountId: 'a',
+    categoryId: 'c',
+    amountMinor: '500',
+    currency: 'EUR',
+    version: 2,
+    merchant: null,
+    note: null,
+  };
+  const request = vi.fn(async (_path: string, method?: string, body?: object) =>
+    method === 'POST' || method === 'PATCH'
+      ? { ...row, ...body }
+      : { transactions: [], nextCursor: null },
+  );
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [{ id: 'h', timeZone: 'UTC' }] }),
+          request,
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: {
+          list: async () => ({
+            accounts: [
+              { id: 'a', status: 'active', currency: 'EUR' },
+              { id: 'b', status: 'active', currency: 'EUR' },
+              { id: 'usd', status: 'active', currency: 'USD' },
+            ],
+          }),
+          members: async () => ({ members: [] }),
+        },
+      },
+      {
+        provide: CategoriesService,
+        useValue: {
+          list: async () => ({ categories: [{ id: 'c', status: 'active', type: 'income' }] }),
+        },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  const component = fixture.componentInstance as unknown as {
+    create(): void;
+    edit(row: object): void;
+    form: FormGroup;
+    save(): Promise<void>;
+  };
+  component.create();
+  component.form.patchValue({
+    type: 'income',
+    transactionDate: row.transactionDate,
+    accountId: 'a',
+    categoryId: 'c',
+    amount: '5.00',
+    exchangeRateSource: 'Manual',
+  });
+  await fixture.whenStable();
+  const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+  const disclosure = overlay.querySelector('.transaction-optional-toggle')!;
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+
+  await component.save();
+  await fixture.whenStable();
+  expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+  expect(document.activeElement?.id).toBe('transaction-exchangeRate');
+  expect(document.activeElement?.getAttribute('aria-describedby')?.split(' ')).toContain(
+    'transaction-exchangeRate-error',
+  );
+  expect(request.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
+
+  component.form.patchValue({ exchangeRate: '117.5' });
+  const disclosureButton = disclosure as HTMLButtonElement;
+  disclosureButton.click();
+  await fixture.whenStable();
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+  const select = overlay.querySelector<HTMLSelectElement>('#transaction-accountId')!;
+  select.value = 'b';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await fixture.whenStable();
+  expect(component.form.value.exchangeRate).toBe('117.5');
+  expect(component.form.value.exchangeRateSource).toBe('Manual');
+
+  select.value = 'usd';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await fixture.whenStable();
+  expect(component.form.value.exchangeRate).toBe('');
+  expect(component.form.value.exchangeRateSource).toBe('');
+  await component.save();
+  await fixture.whenStable();
+  expect(request.mock.calls.find(([, method]) => method === 'POST')?.[2]).toMatchObject({
+    type: 'income',
+    currency: 'USD',
+    amountMinor: '500',
+    exchangeRate: null,
+    exchangeRateSource: null,
+  });
+
+  component.edit({ ...row, exchangeRate: '117.5', exchangeRateSource: 'Manual' });
+  await fixture.whenStable();
+  const element = fixture.nativeElement as HTMLElement;
+  expect(element.querySelector<HTMLInputElement>('#transaction-exchangeRate')?.value).toBe('117.5');
+  component.form.patchValue({ amount: '6.00' });
+  await component.save();
+  expect(request.mock.calls.find(([, method]) => method === 'PATCH')?.[2]).toMatchObject({
+    amountMinor: '600',
+    exchangeRate: '117.5',
+    exchangeRateSource: 'Manual',
+    version: 2,
+  });
+});
+
 it('exports applied filters without pagination and shows an actionable size error', async () => {
   const { ApiError } = await import('../../core/api');
   const requestBlob = vi.fn().mockRejectedValue(new ApiError('EXPORT_TOO_LARGE', 'large', 413));

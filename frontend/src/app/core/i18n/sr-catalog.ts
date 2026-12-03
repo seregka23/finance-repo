@@ -566,6 +566,8 @@ export const sr: Record<Message, string> = {
   Amount: 'Iznos',
   Category: 'Kategorija',
   Edit: 'Izmeni',
+  'Leave both blank to skip conversion to RSD.':
+    'Ostavite oba polja prazna za unos bez preračunavanja u RSD.',
   'Exchange rate': 'Kurs',
   Search: 'Pretraga',
   'Load more': 'Učitaj još',

@@ -254,7 +254,7 @@ export class RefundWrite {
         version: 1,
         sequence: seq.toString(),
         amountMinor: input.amountMinor,
-        rsdEquivalentMinor: '0',
+        rsdEquivalentMinor: null,
         transactionDate: input.transactionDate,
         accountId: input.accountId,
         merchant: input.merchant,
@@ -275,9 +275,16 @@ export class RefundWrite {
     }
     let total = 0n;
     try {
+      const unconverted =
+        pd.currency !== 'RSD' &&
+        pd.rsdEquivalentMinor === null &&
+        pd.exchangeRate === null &&
+        pd.exchangeRateSource === null;
       if (
-        pd.rsdEquivalentMinor === null ||
-        (pd.currency !== 'RSD' && (!pd.exchangeRate || !pd.exchangeRateSource))
+        !unconverted &&
+        (pd.rsdEquivalentMinor === null ||
+          (pd.currency !== 'RSD' &&
+            (!pd.exchangeRate || !pd.exchangeRateSource)))
       )
         throw conflict(
           'Purchase conversion snapshot is missing or inconsistent',
@@ -294,14 +301,15 @@ export class RefundWrite {
       for (const r of after)
         if (r.status === 'posted') {
           const amount = BigInt(r.amountMinor);
-          const allocation = cumulativeRefundRsd(
-            pd.amountMinor,
-            pd.rsdEquivalentMinor,
-            pd.currency,
-            pd.exchangeRate,
-            total,
-            amount,
-          ).toString();
+          const allocation =
+            cumulativeRefundRsd(
+              pd.amountMinor,
+              pd.rsdEquivalentMinor,
+              pd.currency,
+              pd.exchangeRate,
+              total,
+              amount,
+            )?.toString() ?? null;
           total += amount;
           if (r.id !== id && r.rsdEquivalentMinor !== allocation) {
             if (operation === 'post')
