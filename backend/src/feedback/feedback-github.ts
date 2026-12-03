@@ -1,3 +1,4 @@
+export const FEEDBACK_TOKEN = Symbol('FEEDBACK_TOKEN');
 export const GITHUB_FEEDBACK_ISSUES =
   'https://api.github.com/repos/seregka23/finance-repo/issues';
 

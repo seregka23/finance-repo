@@ -8,17 +8,16 @@ import {
   Param,
   Post,
   Req,
-  StreamableFile,
 } from '@nestjs/common';
-import { Buffer } from 'node:buffer';
-import { randomUUID } from 'node:crypto';
 import { validateRequest, BodyDto } from '../validation/request-dto.js';
 import { FeedbackDto } from './feedback.dto.js';
 import {
+  FEEDBACK_TOKEN,
   githubFeedbackHeaders,
   GITHUB_FEEDBACK_ISSUES,
 } from './feedback-github.js';
-import { parseScreenshots } from './feedback-screenshots.js';
+import { FeedbackScreenshotsService } from './feedback-screenshots.service.js';
+import { feedbackUnavailable } from './feedback.errors.js';
 import { apiError } from '../auth/auth.errors.js';
 import { digest } from '../auth/auth.crypto.js';
 import { origin } from '../auth/auth.http.js';
@@ -28,14 +27,7 @@ import type { Database } from '../database/database.types.js';
 import { readProviderBody } from '../finance/provider-transport.js';
 import { errorDetails, logEvent } from '../backend-logger.js';
 
-export const FEEDBACK_TOKEN = Symbol('FEEDBACK_TOKEN');
 const invalid = () => apiError(400, 'INVALID_INPUT', 'Invalid input');
-const unavailable = () =>
-  apiError(
-    503,
-    'FEEDBACK_UNAVAILABLE',
-    'Feedback is not configured or temporarily unavailable',
-  );
 const failed = () =>
   apiError(
     502,
@@ -68,7 +60,7 @@ function validate(value: unknown) {
     hasControl(message, true)
   )
     throw invalid();
-  return { title, message, screenshots: parseScreenshots(b.screenshots) };
+  return { title, message, screenshots: b.screenshots };
 }
 function plain(value: string) {
   return value.replaceAll('@', '@\u200b');
@@ -104,9 +96,10 @@ export class FeedbackService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(FEEDBACK_TOKEN) private readonly token: string | null,
+    private readonly screenshots: FeedbackScreenshotsService,
   ) {}
   private async throttle(identity: Identity, ip: string) {
-    if (!ip || ip.length > 128) throw unavailable();
+    if (!ip || ip.length > 128) throw feedbackUnavailable();
     const now = Math.floor(Date.now() / 1000),
       cutoff = now - 900;
     const user = `feedback:user:${await digest(identity.subject)}`,
@@ -151,59 +144,16 @@ export class FeedbackService {
           !Number.isSafeInteger(value) ||
           value < 1
         )
-          throw unavailable();
+          throw feedbackUnavailable();
         if (value > max[index]) throw limit();
       }
     } catch (e) {
       if (e instanceof HttpException) throw e;
-      throw unavailable();
+      throw feedbackUnavailable();
     }
   }
-  private async storeScreenshots(
-    screenshots: ReturnType<typeof parseScreenshots>,
-  ): Promise<string[]> {
-    if (screenshots.length === 0) return [];
-    const ids = screenshots.map(() => randomUUID());
-    try {
-      await this.db.batch(
-        screenshots.map(({ contentType, content }, i) =>
-          this.db
-            .prepare(
-              'INSERT INTO feedback_screenshots (id, content_type, content) VALUES (?, ?, ?)',
-            )
-            .bind(ids[i], contentType, content),
-        ),
-      );
-    } catch (error) {
-      logEvent(
-        'error',
-        'feedback.screenshots.store_failed',
-        'Could not store feedback screenshots',
-        errorDetails(error),
-      );
-      throw unavailable();
-    }
-    return ids;
-  }
-
-  async screenshot(id: string) {
-    const notFound = () => apiError(404, 'NOT_FOUND', 'Screenshot not found');
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-        id,
-      )
-    )
-      throw notFound();
-    const row = await this.db
-      .prepare(
-        'SELECT content_type, content FROM feedback_screenshots WHERE id=?',
-      )
-      .bind(id)
-      .first<{ content_type: string; content: number[] }>();
-    if (!row) throw notFound();
-    return new StreamableFile(Buffer.from(row.content), {
-      type: row.content_type,
-    });
+  screenshot(id: string) {
+    return this.screenshots.get(id);
   }
 
   async submit(
@@ -212,12 +162,13 @@ export class FeedbackService {
     body: unknown,
     requestOrigin?: URL,
   ) {
-    const { title, message, screenshots } = validate(body);
+    const { title, message, screenshots: input } = validate(body);
+    const screenshots = this.screenshots.parse(input);
     const token = this.token;
     if (!token?.trim() || (screenshots.length > 0 && !requestOrigin))
-      throw unavailable();
+      throw feedbackUnavailable();
     await this.throttle(identity, ip);
-    const ids = await this.storeScreenshots(screenshots);
+    const ids = await this.screenshots.store(screenshots);
     const images = ids.map(
       (id, i) =>
         `![Screenshot ${i + 1}](${new URL(`/api/v1/feedback/screenshots/${id}`, requestOrigin).href})`,
@@ -262,26 +213,7 @@ export class FeedbackService {
         number <= 0
       )
         throw new Error('delivery');
-      if (ids.length) {
-        try {
-          await this.db
-            .prepare(
-              `UPDATE feedback_screenshots SET issue_number = ?, issue_checked_at = ?
-               WHERE id IN (${ids.map(() => '?').join(', ')})`,
-            )
-            .bind(number, Math.floor(Date.now() / 1000), ...ids)
-            .run();
-        } catch (error) {
-          // The issue already exists. Keep its images accessible without
-          // prompting the user to resubmit on a bookkeeping failure.
-          logEvent(
-            'error',
-            'feedback.screenshots.issue_link_failed',
-            'Could not link screenshots to the created issue for cleanup',
-            errorDetails(error),
-          );
-        }
-      }
+      await this.screenshots.linkIssue(ids, number);
       logEvent('info', 'feedback.github.delivered', 'GitHub issue created', {
         upstreamStatus,
       });
@@ -297,22 +229,7 @@ export class FeedbackService {
         upstreamStatus !== undefined &&
         [400, 401, 403, 404, 410, 422, 429].includes(upstreamStatus)
       ) {
-        try {
-          await this.db.batch(
-            ids.map((id) =>
-              this.db
-                .prepare('DELETE FROM feedback_screenshots WHERE id=?')
-                .bind(id),
-            ),
-          );
-        } catch (cleanupError) {
-          logEvent(
-            'error',
-            'feedback.screenshots.cleanup_failed',
-            'Could not remove rejected feedback screenshots',
-            errorDetails(cleanupError),
-          );
-        }
+        await this.screenshots.removeRejected(ids);
       }
       let reason: string;
       let errorMessage: string;

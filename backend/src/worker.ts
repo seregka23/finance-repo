@@ -12,8 +12,8 @@ import {
   withTraceId,
 } from './backend-logger.js';
 import express from 'express';
-import { FEEDBACK_BODY_LIMIT } from './feedback/feedback-screenshots.js';
-import { cleanupFeedbackScreenshots } from './feedback/feedback-screenshot-cleanup.js';
+import { FEEDBACK_BODY_LIMIT } from './feedback/feedback-screenshots.service.js';
+import { FeedbackScreenshotCleanupService } from './feedback/feedback-screenshot-cleanup.service.js';
 import {
   INTERNAL_TRACE_HEADER,
   TRACE_HEADER,
@@ -123,12 +123,12 @@ function initialize(): Promise<INestApplication> {
 
 export default {
   scheduled(controller, bindings) {
+    const cleanup = new FeedbackScreenshotCleanupService(
+      bindings.DB,
+      feedbackToken(bindings),
+    );
     return withTraceId(randomUUID(), () =>
-      cleanupFeedbackScreenshots(
-        bindings.DB,
-        feedbackToken(bindings),
-        controller.scheduledTime,
-      ),
+      cleanup.run(controller.scheduledTime),
     );
   },
   fetch(request, bindings, context) {

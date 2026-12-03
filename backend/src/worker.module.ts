@@ -45,11 +45,9 @@ import {
   ImportReviewController,
   ImportReviewService,
 } from './imports/import-review.js';
-import {
-  FEEDBACK_TOKEN,
-  FeedbackController,
-  FeedbackService,
-} from './feedback/feedback.js';
+import { FeedbackController, FeedbackService } from './feedback/feedback.js';
+import { FEEDBACK_TOKEN } from './feedback/feedback-github.js';
+import { FeedbackScreenshotsService } from './feedback/feedback-screenshots.service.js';
 import { DATABASE, HealthController } from './health.controller.js';
 
 @Module({
@@ -98,6 +96,7 @@ export class WorkerModule {
         ReportsService,
         ExtractionService,
         ImportReviewService,
+        FeedbackScreenshotsService,
         FeedbackService,
         { provide: FEEDBACK_TOKEN, useValue: feedbackToken },
         CategoryDecisionService,

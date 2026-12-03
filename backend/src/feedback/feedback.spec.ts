@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { buffer } from 'node:stream/consumers';
 import { FeedbackService } from './feedback.js';
-import { cleanupFeedbackScreenshots } from './feedback-screenshot-cleanup.js';
+import { FeedbackScreenshotCleanupService } from './feedback-screenshot-cleanup.service.js';
+import { FeedbackScreenshotsService } from './feedback-screenshots.service.js';
 import { withTraceId } from '../backend-logger.js';
 import type { Database } from '../database/database.types.js';
 import type { Identity } from '../auth/auth.types.js';
@@ -63,7 +64,12 @@ function setup(token: string | null = 'synthetic') {
       }
     },
   } as unknown as Database;
-  return { raw, db: adapter, service: new FeedbackService(adapter, token) };
+  const screenshots = new FeedbackScreenshotsService(adapter);
+  return {
+    raw,
+    db: adapter,
+    service: new FeedbackService(adapter, token, screenshots),
+  };
 }
 const body = {
   title: ' App @mention ',
@@ -309,11 +315,11 @@ describe('feedback', () => {
     const network = vi.fn();
     vi.stubGlobal('fetch', network);
     await expect(
-      new FeedbackService(db as unknown as Database, 'synthetic').submit(
-        identity('u'),
-        'ip',
-        body,
-      ),
+      new FeedbackService(
+        db as unknown as Database,
+        'synthetic',
+        new FeedbackScreenshotsService(db as unknown as Database),
+      ).submit(identity('u'), 'ip', body),
     ).rejects.toMatchObject({
       status: 503,
       response: { error: { code: 'FEEDBACK_UNAVAILABLE' } },
@@ -446,7 +452,7 @@ describe('feedback screenshot cleanup', () => {
         queuedRow(raw, `img-${number}`, number);
       queuedRow(raw, 'another-img-1', 1);
       queuedRow(raw, 'unlinked-image', null);
-      await cleanupFeedbackScreenshots(db, 'synthetic', 10_000);
+      await new FeedbackScreenshotCleanupService(db, 'synthetic').run(10_000);
       expect(fetch).toHaveBeenCalledTimes(6);
       expect(fetch).toHaveBeenNthCalledWith(
         1,
@@ -486,9 +492,10 @@ describe('feedback screenshot cleanup', () => {
     try {
       for (let number = 1; number <= 21; number++)
         queuedRow(raw, `img-${number}`, number);
-      await cleanupFeedbackScreenshots(db, 'synthetic', 10_000);
+      const cleanup = new FeedbackScreenshotCleanupService(db, 'synthetic');
+      await cleanup.run(10_000);
       expect(fetch).toHaveBeenCalledTimes(20);
-      await cleanupFeedbackScreenshots(db, 'synthetic', 20_000);
+      await cleanup.run(20_000);
       expect(fetch).toHaveBeenCalledTimes(40);
       expect(fetch.mock.calls[20][0]).toMatch(/\/21$/);
     } finally {
@@ -506,7 +513,7 @@ describe('feedback screenshot cleanup', () => {
     try {
       for (let number = 1; number <= 3; number++)
         queuedRow(raw, `img-${number}`, number);
-      await cleanupFeedbackScreenshots(db, 'synthetic', 10_000);
+      await new FeedbackScreenshotCleanupService(db, 'synthetic').run(10_000);
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(
         raw
