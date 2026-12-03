@@ -12,6 +12,11 @@ form {
   margin-top: 0;
 }
 
+button[form='feedback-form']:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 3px;
+}
+
 textarea {
   resize: vertical;
 }
