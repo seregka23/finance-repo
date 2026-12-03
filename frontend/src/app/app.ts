@@ -20,6 +20,8 @@ import { Api, ApiError, AuthConfig } from './core/api';
 import { Feedback } from './features/feedback/feedback';
 import { AuthPanel } from './features/auth/auth-panel/auth-panel';
 import { ActionFocus, captureActionFocus } from './shared/ui/action-focus';
+const INVITATION_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
 @Component({
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, MatButton, MatRipple, AuthPanel, Feedback],
@@ -72,9 +74,16 @@ export class App {
   protected readonly config = signal<AuthConfig | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
-  protected readonly invite = signal(sessionStorage.getItem('family-invite') ?? '');
+  protected readonly invite = signal('');
+  protected readonly invalidInvitation = signal(false);
   protected readonly accepting = signal(false);
   constructor() {
+    const storedInvitation = sessionStorage.getItem('family-invite');
+    if (storedInvitation !== null) {
+      if (INVITATION_TOKEN.test(storedInvitation)) this.invite.set(storedInvitation);
+      else sessionStorage.removeItem('family-invite');
+    }
+    this.captureInvitation();
     inject(DestroyRef).onDestroy(() => this.pendingResultFocus?.release());
     effect(() => {
       document.documentElement.lang =
@@ -97,22 +106,24 @@ export class App {
         setTimeout(() => {
           if (this.api.session()) document.querySelector<HTMLElement>('.content h1')?.focus();
         });
-      }
-      if (event instanceof NavigationEnd && event.urlAfterRedirects.includes('#invite=')) {
-        this.captureInvitation();
-        void this.router.navigateByUrl(event.urlAfterRedirects.split('#')[0], { replaceUrl: true });
+        const [url, fragment] = event.urlAfterRedirects.split('#');
+        if (new URLSearchParams(fragment).has('invite')) {
+          this.captureInvitation();
+          void this.router.navigateByUrl(url, { replaceUrl: true });
+        }
       }
     });
     void this.load();
   }
   protected captureInvitation(): void {
     const invitation = new URLSearchParams(location.hash.slice(1)).get('invite');
-    if (!invitation) return;
+    if (invitation === null) return;
     history.replaceState(history.state, '', location.pathname + location.search);
-    if (!/^[A-Za-z0-9_-]{43}$/.test(invitation)) {
-      this.error.set('This invitation link is invalid. Ask the owner for a new link.');
+    if (!INVITATION_TOKEN.test(invitation)) {
+      this.invalidInvitation.set(true);
       return;
     }
+    this.invalidInvitation.set(false);
     sessionStorage.setItem('family-invite', invitation);
     this.invite.set(invitation);
   }
