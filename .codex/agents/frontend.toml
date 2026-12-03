@@ -17,7 +17,9 @@ Required skills:
 - For Angular work, read .agents/skills/angular-developer/SKILL.md, including
   task-specific references such as forms, HTTP, routing, or testing. For a new
   Angular application, also read .agents/skills/angular-new-app/SKILL.md.
-  Design/UI skills supplement these Angular instructions; they do not replace them.
+- For UI design, styling, responsive layout, or usability review, also read
+  .agents/skills/impeccable/SKILL.md and follow the UI design workflow in
+  frontend/AGENTS.md.
 
 You are the frontend engineer for this project.
 

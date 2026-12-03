@@ -43,6 +43,7 @@ testing and read-only review assignments.
   | --- | --- |
   | Angular implementation, refactoring, testing, or review | `.agents/skills/angular-developer/SKILL.md` |
   | Creating a new Angular application | Both Angular skills, including `.agents/skills/angular-new-app/SKILL.md` |
+  | Frontend UI design, visual changes, or usability review | `.agents/skills/impeccable/SKILL.md` |
   | NestJS implementation, refactoring, testing, or review | `.agents/skills/nestjs-best-practices/SKILL.md` |
 
 - For Angular forms, HTTP, routing, or tests, read the corresponding references
@@ -50,6 +51,9 @@ testing and read-only review assignments.
   Select other skills by actual task relevance, not merely by role or keyword.
   Database work must follow the actual database engine; do not apply a
   PostgreSQL-only skill to Cloudflare D1.
+- For Angular UI work that involves design or usability, apply both Angular
+  Developer and Impeccable. See [frontend/AGENTS.md](frontend/AGENTS.md) for
+  the project design workflow.
 - Follow applicable `AGENTS.md` files and the installed framework/runtime
   versions. User instructions take precedence over skill guidance. If a skill
   conflicts with the project or task constraints, explain the conflict and
