@@ -14,6 +14,10 @@ import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { validateRequest, BodyDto } from '../validation/request-dto.js';
 import { FeedbackDto } from './feedback.dto.js';
+import {
+  githubFeedbackHeaders,
+  GITHUB_FEEDBACK_ISSUES,
+} from './feedback-github.js';
 import { parseScreenshots } from './feedback-screenshots.js';
 import { apiError } from '../auth/auth.errors.js';
 import { digest } from '../auth/auth.crypto.js';
@@ -228,22 +232,16 @@ export class FeedbackService {
     const signal = AbortSignal.timeout(10000);
     let upstreamStatus: number | undefined;
     try {
-      const response = await fetch(
-        'https://api.github.com/repos/seregka23/finance-repo/issues',
-        {
-          method: 'POST',
-          headers: {
-            Accept: 'application/vnd.github+json',
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-            'X-GitHub-Api-Version': '2022-11-28',
-            'User-Agent': 'family-finance-feedback',
-          },
-          body: JSON.stringify({ title: issueTitle, body: issueBody }),
-          signal,
-          redirect: 'manual',
+      const response = await fetch(GITHUB_FEEDBACK_ISSUES, {
+        method: 'POST',
+        headers: {
+          ...githubFeedbackHeaders(token),
+          'Content-Type': 'application/json',
         },
-      );
+        body: JSON.stringify({ title: issueTitle, body: issueBody }),
+        signal,
+        redirect: 'manual',
+      });
       upstreamStatus = response.status;
       if (upstreamStatus !== 201) {
         if (response.body) void response.body.cancel().catch(() => undefined);
@@ -259,6 +257,26 @@ export class FeedbackService {
         number <= 0
       )
         throw new Error('delivery');
+      if (ids.length) {
+        try {
+          await this.db
+            .prepare(
+              `UPDATE feedback_screenshots SET issue_number = ?, issue_checked_at = ?
+               WHERE id IN (${ids.map(() => '?').join(', ')})`,
+            )
+            .bind(number, Math.floor(Date.now() / 1000), ...ids)
+            .run();
+        } catch (error) {
+          // The issue already exists. Keep its images accessible without
+          // prompting the user to resubmit on a bookkeeping failure.
+          logEvent(
+            'error',
+            'feedback.screenshots.issue_link_failed',
+            'Could not link screenshots to the created issue for cleanup',
+            errorDetails(error),
+          );
+        }
+      }
       logEvent('info', 'feedback.github.delivered', 'GitHub issue created', {
         upstreamStatus,
       });

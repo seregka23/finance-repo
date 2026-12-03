@@ -383,6 +383,7 @@ async function verify() {
           "0010_reserves.sql",
           "0011_import_review.sql",
           "0012_feedback_screenshots.sql",
+          "0013_feedback_screenshot_cleanup.sql",
         ],
       );
       assert.deepEqual(

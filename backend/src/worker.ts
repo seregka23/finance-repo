@@ -13,6 +13,7 @@ import {
 } from './backend-logger.js';
 import express from 'express';
 import { FEEDBACK_BODY_LIMIT } from './feedback/feedback-screenshots.js';
+import { cleanupFeedbackScreenshots } from './feedback/feedback-screenshot-cleanup.js';
 import {
   INTERNAL_TRACE_HEADER,
   TRACE_HEADER,
@@ -21,6 +22,13 @@ import {
 
 const handler = httpServerHandler({ port: 3000 });
 let application: Promise<INestApplication> | undefined;
+
+function feedbackToken(bindings: Env): string | null {
+  return 'GITHUB_FEEDBACK_TOKEN' in bindings &&
+    typeof bindings.GITHUB_FEEDBACK_TOKEN === 'string'
+    ? bindings.GITHUB_FEEDBACK_TOKEN
+    : null;
+}
 
 function initialize(): Promise<INestApplication> {
   application ??= NestFactory.create(
@@ -58,10 +66,7 @@ function initialize(): Promise<INestApplication> {
               : ''
             : null,
       },
-      'GITHUB_FEEDBACK_TOKEN' in env &&
-        typeof env.GITHUB_FEEDBACK_TOKEN === 'string'
-        ? env.GITHUB_FEEDBACK_TOKEN
-        : null,
+      feedbackToken(env),
     ),
     {
       logger: nestLogger,
@@ -117,6 +122,15 @@ function initialize(): Promise<INestApplication> {
 }
 
 export default {
+  scheduled(controller, bindings) {
+    return withTraceId(randomUUID(), () =>
+      cleanupFeedbackScreenshots(
+        bindings.DB,
+        feedbackToken(bindings),
+        controller.scheduledTime,
+      ),
+    );
+  },
   fetch(request, bindings, context) {
     const traceId = randomUUID();
     return withTraceId(traceId, async () => {

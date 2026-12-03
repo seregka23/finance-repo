@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { buffer } from 'node:stream/consumers';
 import { FeedbackService } from './feedback.js';
+import { cleanupFeedbackScreenshots } from './feedback-screenshot-cleanup.js';
 import { withTraceId } from '../backend-logger.js';
 import type { Database } from '../database/database.types.js';
 import type { Identity } from '../auth/auth.types.js';
@@ -15,15 +16,16 @@ function setup(token: string | null = 'synthetic') {
   raw.exec(
     'CREATE TABLE auth_throttles(key TEXT PRIMARY KEY,window_start INTEGER NOT NULL,attempts INTEGER NOT NULL CHECK(attempts>0))',
   );
-  raw.exec(
-    readFileSync(
-      new URL(
-        '../../migrations/0012_feedback_screenshots.sql',
-        import.meta.url,
+  for (const filename of [
+    '0012_feedback_screenshots.sql',
+    '0013_feedback_screenshot_cleanup.sql',
+  ])
+    raw.exec(
+      readFileSync(
+        new URL(`../../migrations/${filename}`, import.meta.url),
+        'utf8',
       ),
-      'utf8',
-    ),
-  );
+    );
   const adapter = {
     prepare(sql: string) {
       let values: SQLInputValue[] = [];
@@ -34,6 +36,12 @@ function setup(token: string | null = 'synthetic') {
         },
         async first() {
           return raw.prepare(sql).get(...values) ?? null;
+        },
+        async all() {
+          return { results: raw.prepare(sql).all(...values) };
+        },
+        async run() {
+          return raw.prepare(sql).run(...values);
         },
         execute() {
           const stmt = raw.prepare(sql);
@@ -55,7 +63,7 @@ function setup(token: string | null = 'synthetic') {
       }
     },
   } as unknown as Database;
-  return { raw, service: new FeedbackService(adapter, token) };
+  return { raw, db: adapter, service: new FeedbackService(adapter, token) };
 }
 const body = {
   title: ' App @mention ',
@@ -144,6 +152,14 @@ describe('feedback', () => {
         site,
       );
       const issue = JSON.parse(fetch.mock.calls[0][1].body) as { body: string };
+      const stored = raw
+        .prepare(
+          'SELECT DISTINCT issue_number, issue_checked_at FROM feedback_screenshots',
+        )
+        .all();
+      expect(stored).toEqual([
+        { issue_number: 42, issue_checked_at: expect.any(Number) },
+      ]);
       const links = [
         ...issue.body.matchAll(/!\[Screenshot (\d+)\]\(([^)]+)\)/g),
       ];
@@ -390,6 +406,117 @@ describe('feedback', () => {
           service.submit(identity('u'), 'ip', body),
         ).rejects.toMatchObject({ status: 502 });
       expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      raw.close();
+    }
+  });
+});
+
+describe('feedback screenshot cleanup', () => {
+  const queuedRow = (
+    raw: DatabaseSync,
+    id: string,
+    issueNumber: number | null,
+  ) =>
+    raw
+      .prepare(
+        'INSERT INTO feedback_screenshots (id, content_type, content, issue_number) VALUES (?, ?, ?, ?)',
+      )
+      .run(
+        id,
+        screenshot.contentType,
+        Buffer.from(screenshot.data, 'base64'),
+        issueNumber,
+      );
+
+  it('removes only confirmed closed issue images and rotates unverified issues', async () => {
+    const { db, raw } = setup();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ number: 1, state: 'closed' }))
+      .mockResolvedValueOnce(Response.json({ number: 2, state: 'open' }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ number: 99, state: 'closed' }))
+      .mockRejectedValueOnce(new TypeError('network failure'))
+      .mockResolvedValueOnce(new Response('{bad json'));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      for (let number = 1; number <= 6; number++)
+        queuedRow(raw, `img-${number}`, number);
+      queuedRow(raw, 'another-img-1', 1);
+      queuedRow(raw, 'unlinked-image', null);
+      await cleanupFeedbackScreenshots(db, 'synthetic', 10_000);
+      expect(fetch).toHaveBeenCalledTimes(6);
+      expect(fetch).toHaveBeenNthCalledWith(
+        1,
+        'https://api.github.com/repos/seregka23/finance-repo/issues/1',
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer synthetic',
+          }),
+          redirect: 'manual',
+        }),
+      );
+      expect(
+        raw
+          .prepare(
+            'SELECT issue_number, issue_checked_at FROM feedback_screenshots ORDER BY issue_number',
+          )
+          .all(),
+      ).toEqual([
+        { issue_number: null, issue_checked_at: 0 },
+        ...[2, 3, 4, 5, 6].map((number) => ({
+          issue_number: number,
+          issue_checked_at: 10,
+        })),
+      ]);
+    } finally {
+      raw.close();
+    }
+  });
+
+  it('checks a bounded batch and prioritizes issues waiting longest next time', async () => {
+    const { db, raw } = setup();
+    const fetch = vi.fn(async (url: string) =>
+      Response.json({ number: Number(url.split('/').at(-1)), state: 'open' }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    try {
+      for (let number = 1; number <= 21; number++)
+        queuedRow(raw, `img-${number}`, number);
+      await cleanupFeedbackScreenshots(db, 'synthetic', 10_000);
+      expect(fetch).toHaveBeenCalledTimes(20);
+      await cleanupFeedbackScreenshots(db, 'synthetic', 20_000);
+      expect(fetch).toHaveBeenCalledTimes(40);
+      expect(fetch.mock.calls[20][0]).toMatch(/\/21$/);
+    } finally {
+      raw.close();
+    }
+  });
+
+  it('stops on rate limiting and retains the unchecked issues for later', async () => {
+    const { db, raw } = setup();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ number: 1, state: 'closed' }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      for (let number = 1; number <= 3; number++)
+        queuedRow(raw, `img-${number}`, number);
+      await cleanupFeedbackScreenshots(db, 'synthetic', 10_000);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(
+        raw
+          .prepare(
+            'SELECT issue_number, issue_checked_at FROM feedback_screenshots ORDER BY issue_number',
+          )
+          .all(),
+      ).toEqual([
+        { issue_number: 2, issue_checked_at: 0 },
+        { issue_number: 3, issue_checked_at: 0 },
+      ]);
     } finally {
       raw.close();
     }

@@ -18,9 +18,11 @@ model InfrastructureProbe {
 }
 
 model FeedbackScreenshot {
-  id          String @id
-  contentType String @map("content_type")
-  content     Bytes
+  id             String @id
+  contentType    String @map("content_type")
+  content        Bytes
+  issueNumber    Int?   @map("issue_number")
+  issueCheckedAt Int    @default(0) @map("issue_checked_at")
   @@map("feedback_screenshots")
 }
 
