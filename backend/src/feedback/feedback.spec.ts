@@ -67,7 +67,7 @@ function setup(token: string | null = 'synthetic') {
 }
 const body = {
   title: ' App @mention ',
-  message: 'Please fix **this**\n@somebody #12 <b>text</b>',
+  message: 'Please fix **this**\r\n    @somebody #12 <b>text</b>',
 };
 const screenshot = {
   contentType: 'image/png',
@@ -107,7 +107,7 @@ describe('feedback', () => {
       const payload = JSON.parse(options.body);
       expect(payload).toEqual({
         title: 'App @\u200bmention',
-        body: '    Please fix **this**\n    @\u200bsomebody #12 <b>text</b>',
+        body: 'Please fix \\*\\*this\\*\\*\n@\u200bsomebody \\#\u200b12 \\<b\\>text\\</b\\>',
       });
       expect(options.body).not.toContain('user:private-id');
       expect(options.body).not.toContain('secret@example.invalid');
@@ -152,6 +152,7 @@ describe('feedback', () => {
         site,
       );
       const issue = JSON.parse(fetch.mock.calls[0][1].body) as { body: string };
+      expect(issue.body).toMatch(/^Please fix .*\n@.*\n\n!\[Screenshot 1\]/);
       const stored = raw
         .prepare(
           'SELECT DISTINCT issue_number, issue_checked_at FROM feedback_screenshots',

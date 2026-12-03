@@ -224,9 +224,14 @@ export class FeedbackService {
     );
     const issueTitle = plain(title),
       text = plain(message)
+        .replace(/#(?=\d)/g, '#\u200b')
         .replace(/\r\n?/g, '\n')
         .split('\n')
-        .map((line) => '    ' + line)
+        // Keep the user's text literal without letting indentation or Markdown
+        // syntax turn it into a block, link, or image.
+        .map((line) =>
+          line.trimStart().replace(/[\\`*_[\]{}()#+.!<>|~&=:-]/g, '\\$&'),
+        )
         .join('\n');
     const issueBody = [text, ...images].join('\n\n');
     const signal = AbortSignal.timeout(10000);
