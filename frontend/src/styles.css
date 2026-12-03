@@ -4,6 +4,7 @@
   --muted: #535e78;
   --line: #dfe3ee;
   --pine: #414fc0;
+  --focus-outline-color: #515fcc;
   --sidebar: #18223f;
   --accent: #c5ceff;
 }
@@ -34,7 +35,7 @@ button:disabled {
   cursor: not-allowed;
 }
 :focus-visible {
-  outline: 2px solid #515fcc;
+  outline: 2px solid var(--focus-outline-color);
   outline-offset: 3px;
 }
 h1,

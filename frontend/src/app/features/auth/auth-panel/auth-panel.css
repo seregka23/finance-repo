@@ -10,6 +10,12 @@ form .alert {
   margin: 0;
 }
 
+form button[type='submit']:focus-visible,
+.auth-switch:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 3px;
+}
+
 .auth-switch {
   margin-top: 18px;
   max-width: 100%;
