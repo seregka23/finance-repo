@@ -39,4 +39,16 @@ describe('conversion', () => {
     expect(cumulativeRefundRsd(3n, 2n, 'EUR', '0.8', 2n, 1n)).toBe(0n);
     expect(() => cumulativeRefundRsd(3n, 3n, 'EUR', '0.8', 0n, 1n)).toThrow();
   });
+  it('keeps unconverted refunds nullable while checking the native ceiling', () => {
+    expect(cumulativeRefundRsd(3n, null, 'EUR', null, 1n, 2n)).toBeNull();
+    expect(() => cumulativeRefundRsd(3n, null, 'EUR', null, 2n, 2n)).toThrow(
+      'Refund exceeds the original purchase',
+    );
+    expect(() => cumulativeRefundRsd(3n, null, 'EUR', '0.8', 0n, 1n)).toThrow(
+      'Purchase conversion snapshot is missing or inconsistent',
+    );
+    expect(() => cumulativeRefundRsd(3n, null, 'RSD', null, 0n, 1n)).toThrow(
+      'Purchase conversion snapshot is missing or inconsistent',
+    );
+  });
 });

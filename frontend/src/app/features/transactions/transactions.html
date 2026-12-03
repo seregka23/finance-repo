@@ -705,47 +705,10 @@
           </mat-form-field>
           <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'categoryId' }" />
         </div>
-
-        @if (account(formValue().accountId)?.currency !== 'RSD') {
-          <div class="entry-field">
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{ i18n.t('Exchange rate') }}</mat-label>
-              <input
-                matInput
-                inputmode="decimal"
-                id="transaction-exchangeRate"
-                [errorStateMatcher]="fieldErrorMatcher"
-                [aria-describedby]="
-                  hasFieldIssue('exchangeRate') ? 'transaction-exchangeRate-error' : ''
-                "
-                required
-                formControlName="exchangeRate"
-              />
-            </mat-form-field>
-            <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'exchangeRate' }" />
-          </div>
-          <div class="entry-field">
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{ i18n.t('Rate source') }}</mat-label>
-              <input
-                matInput
-                id="transaction-exchangeRateSource"
-                [errorStateMatcher]="fieldErrorMatcher"
-                [aria-describedby]="
-                  hasFieldIssue('exchangeRateSource') ? 'transaction-exchangeRateSource-error' : ''
-                "
-                required
-                formControlName="exchangeRateSource"
-              />
-            </mat-form-field>
-            <ng-container
-              *ngTemplateOutlet="fieldError; context: { $implicit: 'exchangeRateSource' }"
-            />
-          </div>
-        }
       }
     }
     @if (selected()) {
+      <ng-container *ngTemplateOutlet="transactionExchangeRate" />
       <ng-container *ngTemplateOutlet="transactionMetadata" />
       <ng-container *ngTemplateOutlet="transactionSubmit" />
     } @else {
@@ -772,10 +735,54 @@
           @if (formValue().type === 'expense') {
             <ng-container *ngTemplateOutlet="transactionReserve" />
           }
+          <ng-container *ngTemplateOutlet="transactionExchangeRate" />
           <ng-container *ngTemplateOutlet="transactionMetadata" />
         </div>
       </div>
     }
+    <ng-template #transactionExchangeRate>
+      @if (
+        (formValue().type === 'expense' || formValue().type === 'income') &&
+        account(formValue().accountId) &&
+        account(formValue().accountId)?.currency !== 'RSD'
+      ) {
+        <div class="entry-field">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{ i18n.t('Exchange rate') }}</mat-label>
+            <input
+              matInput
+              inputmode="decimal"
+              id="transaction-exchangeRate"
+              [errorStateMatcher]="fieldErrorMatcher"
+              [aria-describedby]="
+                hasFieldIssue('exchangeRate') ? 'transaction-exchangeRate-error' : ''
+              "
+              formControlName="exchangeRate"
+            />
+            <mat-hint>{{ i18n.t('Leave both blank to skip conversion to RSD.') }}</mat-hint>
+          </mat-form-field>
+          <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'exchangeRate' }" />
+        </div>
+        <div class="entry-field">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{ i18n.t('Rate source') }}</mat-label>
+            <input
+              matInput
+              id="transaction-exchangeRateSource"
+              [errorStateMatcher]="fieldErrorMatcher"
+              [aria-describedby]="
+                hasFieldIssue('exchangeRateSource') ? 'transaction-exchangeRateSource-error' : ''
+              "
+              formControlName="exchangeRateSource"
+            />
+          </mat-form-field>
+          <ng-container
+            *ngTemplateOutlet="fieldError; context: { $implicit: 'exchangeRateSource' }"
+          />
+        </div>
+      }
+    </ng-template>
+
     <ng-template #transactionSubmit>
       <button matButton="filled" type="submit" [disabled]="busy() || !!review()">
         {{ i18n.t(busy() ? 'Saving…' : 'Save') }}

@@ -561,6 +561,8 @@ export const ru = {
   Amount: 'Сумма',
   Category: 'Категория',
   Edit: 'Изменить',
+  'Leave both blank to skip conversion to RSD.':
+    'Оставьте оба поля пустыми, чтобы не пересчитывать сумму в RSD.',
   'Exchange rate': 'Курс',
   Search: 'Поиск',
   'Load more': 'Показать ещё',

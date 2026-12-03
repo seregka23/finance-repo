@@ -704,7 +704,95 @@ async function verify() {
     },
   );
   await check(
-    "archived purchase account/category inherit; archived credit and missing/inconsistent conversion fail",
+    "unconverted foreign income, purchases and refunds preserve their account currency",
+    async () => {
+      const source = await account("0", "EUR"),
+        credit = await account("0", "EUR");
+      const transactionDate = "2026-10-15";
+      const incomeBody = purchaseBody("1000", source, "EUR", {
+        type: "income",
+        categoryId: income.id,
+        transactionDate,
+      });
+      delete incomeBody.exchangeRate;
+      delete incomeBody.exchangeRateSource;
+      const unconverted = (record, amount) => {
+        assert.equal(record.currency, "EUR");
+        assert.equal(record.amountMinor, amount);
+        assert.equal(record.exchangeRate, null);
+        assert.equal(record.exchangeRateSource, null);
+        assert.equal(record.rsdEquivalentMinor, null);
+      };
+      unconverted(await post(incomeBody), "1000");
+      const purchase = await post(
+        purchaseBody("650", source, "EUR", { transactionDate }),
+      );
+      unconverted(purchase, "650");
+      unconverted(
+        await patch(
+          purchase,
+          purchaseBody("600", source, "EUR", { transactionDate }),
+        ),
+        "600",
+      );
+
+      const partial = refundBody(purchase, "250", credit, {
+          transactionDate: "2026-10-16",
+        }),
+        requestKey = randomUUID();
+      const refund = await post(partial, requestKey);
+      unconverted(refund, "250");
+      assert.deepEqual(await post(partial, requestKey), refund);
+      await unchanged(() =>
+        post(refundBody(purchase, "351", credit), randomUUID(), 409),
+      );
+
+      const edited = await patch(refund, { ...partial, amountMinor: "200" });
+      unconverted(edited, "200");
+      assert.deepEqual(
+        (await reporting(purchase)).map(({ type, amount, rsd }) => ({
+          type,
+          amount,
+          rsd,
+        })),
+        [
+          { type: "expense", amount: "-600", rsd: null },
+          { type: "refund", amount: "200", rsd: null },
+        ],
+      );
+      const balance = async (id) =>
+        (
+          await query(
+            `SELECT CAST(SUM(amount_minor) AS TEXT) amount FROM account_movements WHERE account_id=${quote(id)}`,
+          )
+        )[0].amount;
+      assert.equal(await balance(source), "400");
+      assert.equal(await balance(credit), "200");
+      const report = await api(
+        `/api/v1/households/${h}/reports/monthly?month=2026-10`,
+        owner,
+      );
+      assert.deepEqual(report.totals, {
+        incomeMinor: "0",
+        expenseMinor: "0",
+        netMinor: "0",
+        missingFxCount: 3,
+        originalCurrencies: [
+          {
+            currency: "EUR",
+            incomeMinor: "1000",
+            expenseMinor: "400",
+            netMinor: "600",
+          },
+        ],
+      });
+      const voided = await voidRecord(edited);
+      assert.equal(voided.status, "void");
+      assert.equal(await balance(credit), "0");
+    },
+  );
+  await check(
+    "archived purchase account/category inherit; archived credit and incomplete conversion snapshots fail",
     async () => {
       const source = await account("10000"),
         credit = await account("0"),
@@ -728,9 +816,9 @@ async function verify() {
           exchangeRateSource: "legacy",
         }),
       );
-      // Simulate an imported legacy snapshot, which current POST validation forbids.
+      // A supplied rate without its recorded conversion marks an inconsistent snapshot.
       await query(
-        `UPDATE posting_details SET rsd_equivalent_minor=NULL,exchange_rate=NULL,exchange_rate_source=NULL WHERE transaction_id=${quote(missing.id)}`,
+        `UPDATE posting_details SET rsd_equivalent_minor=NULL WHERE transaction_id=${quote(missing.id)}`,
       );
       await unchanged(() =>
         post(refundBody(missing, "1", euroDst), randomUUID(), 409),

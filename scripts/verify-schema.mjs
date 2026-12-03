@@ -384,6 +384,7 @@ async function verify() {
           "0011_import_review.sql",
           "0012_feedback_screenshots.sql",
           "0013_feedback_screenshot_cleanup.sql",
+          "0014_refunds_without_rsd_conversion.sql",
         ],
       );
       assert.deepEqual(

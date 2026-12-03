@@ -85,7 +85,7 @@ function posting(
     if (currency === 'RSD') {
       if (body.exchangeRate != null || body.exchangeRateSource != null)
         throw invalid();
-    } else {
+    } else if (body.exchangeRate != null || body.exchangeRateSource != null) {
       const raw = requiredText(body.exchangeRate, 80);
       if (!/^\d+(?:\.\d+)?$/.test(raw)) throw invalid();
       const [integer, fraction = ''] = raw.split('.');

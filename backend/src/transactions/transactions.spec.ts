@@ -66,6 +66,37 @@ describe('transaction validation', () => {
     void service.create(identity, 'h', minimal, 'key');
     expect(repo.post).toHaveBeenLastCalledWith(identity, 'h', base, 'key');
   });
+  it.each(['expense', 'income'])(
+    'creates and replaces a foreign-currency %s without conversion',
+    (type) => {
+      const { service, repo } = setup();
+      const native = { ...base, type, currency: 'EUR' };
+      const {
+        exchangeRate: _rate,
+        exchangeRateSource: _source,
+        ...omitted
+      } = native;
+
+      void service.create(identity, 'h', omitted, 'key');
+      void service.create(identity, 'h', native, 'key');
+      expect(repo.post.mock.calls).toEqual([
+        [identity, 'h', native, 'key'],
+        [identity, 'h', native, 'key'],
+      ]);
+
+      void service.edit(identity, 'h', 'transaction', {
+        ...native,
+        version: 2,
+      });
+      expect(repo.edit).toHaveBeenCalledWith(
+        identity,
+        'h',
+        'transaction',
+        native,
+        2,
+      );
+    },
+  );
   it('validates reserve funding and keeps null equivalent to omission', () => {
     const { service, repo } = setup();
     void service.create(
@@ -114,7 +145,9 @@ describe('transaction validation', () => {
     { amountMinor: '-1' },
     { amountMinor: '01' },
     { amountMinor: '9007199254740992' },
-    { currency: 'EUR' },
+    { currency: 'EUR', exchangeRate: '117.5' },
+    { currency: 'EUR', exchangeRateSource: 'bank' },
+    { currency: 'EUR', exchangeRate: '', exchangeRateSource: '' },
     { currency: 'EUR', exchangeRate: '0', exchangeRateSource: 'bank' },
     {
       currency: 'EUR',

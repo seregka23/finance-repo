@@ -590,9 +590,11 @@
                           id="import-exchangeRate"
                           [errorStateMatcher]="fieldErrorMatcher"
                           [aria-describedby]="describeField('exchangeRate')"
-                          required
                           formControlName="exchangeRate"
                         />
+                        <mat-hint>{{
+                          i18n.t('Leave both blank to skip conversion to RSD.')
+                        }}</mat-hint>
                       </mat-form-field>
                       <ng-container
                         *ngTemplateOutlet="fieldError; context: { $implicit: 'exchangeRate' }"
@@ -606,7 +608,6 @@
                           id="import-exchangeRateSource"
                           [errorStateMatcher]="fieldErrorMatcher"
                           [aria-describedby]="describeField('exchangeRateSource')"
-                          required
                           formControlName="exchangeRateSource"
                         />
                       </mat-form-field>
