@@ -163,6 +163,7 @@
                 }}
               </p>
               <form
+                #adjustmentForm
                 [formGroup]="adjustment"
                 (ngSubmit)="adjust(row)"
                 (input)="adjustmentReview.set(false)"
@@ -173,6 +174,7 @@
                   }}</mat-label>
                   <input
                     matInput
+                    [errorStateMatcher]="adjustmentErrorMatcher"
                     formControlName="amount"
                     inputmode="decimal"
                     [placeholder]="i18n.t('e.g. +10.00 or -10.00')"
@@ -181,10 +183,22 @@
                   <mat-hint>{{
                     i18n.t('Use a dot as the decimal separator, for example 10.50.')
                   }}</mat-hint>
+                  @if (adjustmentErrors().amount; as message) {
+                    <mat-error>{{ i18n.t(message) }}</mat-error>
+                  }
                 </mat-form-field>
                 <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
                   <mat-label>{{ i18n.t('Date') }}</mat-label>
-                  <input matInput type="date" formControlName="date" required />
+                  <input
+                    matInput
+                    [errorStateMatcher]="adjustmentErrorMatcher"
+                    type="date"
+                    formControlName="date"
+                    required
+                  />
+                  @if (adjustmentErrors().date; as message) {
+                    <mat-error>{{ i18n.t(message) }}</mat-error>
+                  }
                 </mat-form-field>
                 <button matButton="filled" type="submit" [disabled]="busy()">
                   {{

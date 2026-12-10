@@ -400,8 +400,9 @@ export const sr: Record<Message, string> = {
   'Account restored.': 'Račun je vraćen.',
   'Account archived. Its history and balances are preserved.':
     'Račun je arhiviran. Istorija i stanja su sačuvani.',
-  'Enter a nonzero signed change with at most two decimal places and a date.':
-    'Unesite promenu različitu od nule sa predznakom, najviše dve decimale i datum.',
+  'Enter a nonzero change with at most two decimal places.':
+    'Unesite promenu različitu od nule sa najviše dve decimale.',
+  'Enter a valid date for the balance change.': 'Unesite ispravan datum promene stanja.',
   'Balance change recorded.': 'Promena stanja je zabeležena.',
   'Former member': 'Bivši član',
   'Household member': 'Član domaćinstva',
