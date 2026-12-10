@@ -53,4 +53,9 @@ Report findings first, ordered by severity. For each finding, include:
 
 If no actionable findings are found, say so explicitly and mention any
 remaining risks or areas that were not verified.
+
+In your final report to the orchestrator, include a "Files read for context"
+section. List each repository-relative path once for files you read fully or
+partially, including excerpts from searches or diffs. Omit paths seen only in
+listings or status output. If you read no file contents, say so.
 """

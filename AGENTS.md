@@ -178,6 +178,13 @@ language. This applies even when no subagents or skills were needed.
   state the guidance applied, or say that no skills were applicable and why.
   A skill is not an executable tool: distinguish reading/applying its
   instructions from running scripts bundled with it.
+- Include a "Files read for context" section in the user's language. Each
+  participating agent tracks repository files whose contents it saw in full or
+  in part, including instructions, source files, documentation, and excerpts
+  shown by searches or diffs. Use repository-relative paths and list each path
+  once in the final report, identifying the agents that read it. Exclude paths
+  seen only in file listings, status output, or filename-only searches. If no
+  file contents were read, say so.
 - Record task and subtask start/end timestamps when the clock or runtime
   telemetry is available. Report elapsed wall time for the whole task and
   each participating agent. State whether waiting and tool execution are
@@ -204,5 +211,6 @@ For a small task, one row and one short limitations sentence are sufficient.
 
 When delegating, include these reporting requirements in every assignment.
 Subagents must return their model/reasoning metadata, skill usage, measured
-timing and token usage or explicit unavailability with their results. The orchestrator consolidates those
-reports and distinguishes reported values from directly observed telemetry.
+timing and token usage or explicit unavailability, and their list of files read
+for context. The orchestrator merges the file lists and distinguishes reported
+metrics from directly observed telemetry.
