@@ -59,4 +59,9 @@ Return a concise summary of:
 3. Data migration and compatibility considerations.
 4. Tests and checks performed.
 5. Risks and follow-up requirements.
+
+In your final report to the orchestrator, include a "Files read for context"
+section. List each repository-relative path once for files you read fully or
+partially, including excerpts from searches or diffs. Omit paths seen only in
+listings or status output. If you read no file contents, say so.
 """

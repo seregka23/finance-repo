@@ -53,4 +53,9 @@ Return a concise report containing:
 3. Commands executed and their actual results.
 4. Confirmed defects with reproduction steps and file references.
 5. Remaining test gaps or environment limitations.
+
+In your final report to the orchestrator, include a "Files read for context"
+section. List each repository-relative path once for files you read fully or
+partially, including excerpts from searches or diffs. Omit paths seen only in
+listings or status output. If you read no file contents, say so.
 """
