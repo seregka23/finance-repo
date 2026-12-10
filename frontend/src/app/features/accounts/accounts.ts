@@ -148,6 +148,37 @@ export class Accounts {
     },
   };
   protected readonly adjustment = createAdjustmentForm(this.today());
+  private readonly adjustmentForm = viewChild<ElementRef<HTMLFormElement>>('adjustmentForm');
+  private readonly adjustmentSubmitted = signal(false);
+  private readonly adjustmentValue = toSignal(
+    this.adjustment.valueChanges.pipe(map(() => this.adjustment.getRawValue())),
+    { initialValue: this.adjustment.getRawValue() },
+  );
+  private readonly adjustmentMinor = computed(() =>
+    decimalToMinor(this.adjustmentValue().amount, true, this.i18n.locale()),
+  );
+  protected readonly adjustmentErrors = computed(() => {
+    if (!this.adjustmentSubmitted()) return {};
+    const minor = this.adjustmentMinor();
+    const { date } = this.adjustmentValue();
+    return {
+      amount:
+        minor === null || minor === '0'
+          ? 'Enter a nonzero change with at most two decimal places.'
+          : undefined,
+      date:
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000-')
+          ? 'Enter a valid date for the balance change.'
+          : undefined,
+    };
+  });
+  protected readonly adjustmentErrorMatcher: ErrorStateMatcher = {
+    isErrorState: (control) => {
+      const { amount, date } = this.adjustment.controls;
+      const errors = this.adjustmentErrors();
+      return (control === amount && !!errors.amount) || (control === date && !!errors.date);
+    },
+  };
   private today(): string {
     const h = this.api.session()?.households.find((h) => h.id === this.api.selectedId());
     const parts = new Intl.DateTimeFormat('en-CA', {
@@ -238,6 +269,7 @@ export class Accounts {
   }
   private selectAccount(row: Account | null): void {
     if (!row || row.id !== this.selected()?.id) {
+      this.adjustmentSubmitted.set(false);
       this.adjustment.reset({ amount: '', date: this.today() });
     }
     this.adjustmentReview.set(false);
@@ -441,22 +473,37 @@ export class Accounts {
     );
   }
   protected async adjust(row: Account): Promise<void> {
-    if (this.historyLoading()) return;
-    const { amount, date } = this.adjustment.getRawValue();
-    const minor = decimalToMinor(amount, true, this.i18n.locale());
-    if (minor === null || minor === '0' || !date) {
-      this.error.set('Enter a nonzero signed change with at most two decimal places and a date.');
+    if (this.historyLoading() || this.busy()) return;
+    this.adjustmentSubmitted.set(true);
+    const errors = this.adjustmentErrors();
+    const firstInvalid = errors.amount ? 'amount' : errors.date ? 'date' : null;
+    if (firstInvalid) {
+      this.adjustmentReview.set(false);
+      afterNextRender(
+        () => {
+          if (this.selected()?.id !== row.id || !this.adjustmentErrors()[firstInvalid]) return;
+          const field = this.adjustmentForm()?.nativeElement.querySelector<HTMLInputElement>(
+            `[formcontrolname="${firstInvalid}"]`,
+          );
+          field?.focus({ preventScroll: true });
+          field?.closest('mat-form-field')?.scrollIntoView?.({ block: 'nearest' });
+        },
+        { injector: this.injector },
+      );
       return;
     }
     if (!this.adjustmentReview()) {
       this.adjustmentReview.set(true);
       return;
     }
+    const { date } = this.adjustmentValue();
+    const minor = this.adjustmentMinor()!;
     await this.run(
       (id) => this.service.adjust(id, row, minor, date),
       (saved) => {
         this.replace(saved);
         this.selected.set(saved);
+        this.adjustmentSubmitted.set(false);
         this.adjustment.controls.amount.reset();
         this.adjustmentReview.set(false);
         this.success.set('Balance change recorded.');

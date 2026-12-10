@@ -395,8 +395,9 @@ export const ru = {
   'Account restored.': 'Счёт восстановлен.',
   'Account archived. Its history and balances are preserved.':
     'Счёт архивирован. История и балансы сохранены.',
-  'Enter a nonzero signed change with at most two decimal places and a date.':
-    'Введите ненулевое изменение со знаком и не более чем двумя знаками после точки, а также дату.',
+  'Enter a nonzero change with at most two decimal places.':
+    'Введите ненулевое изменение с точностью до двух знаков после запятой.',
+  'Enter a valid date for the balance change.': 'Укажите допустимую дату изменения баланса.',
   'Balance change recorded.': 'Изменение баланса записано.',
   'Former member': 'Бывший участник',
   'Household member': 'Участник семьи',
@@ -532,7 +533,8 @@ export const ru = {
   'Fee exchange rate': 'Курс комиссии',
   'Rate source': 'Источник курса',
   'Optional details': 'Дополнительные сведения',
-  'Enter a merchant name up to 200 characters.': 'Введите название продавца длиной до 200 символов.',
+  'Enter a merchant name up to 200 characters.':
+    'Введите название продавца длиной до 200 символов.',
   'Enter a note up to 2,000 characters.': 'Введите заметку длиной до 2 000 символов.',
   Merchant: 'Продавец',
   Note: 'Заметка',

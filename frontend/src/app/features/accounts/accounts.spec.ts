@@ -196,6 +196,74 @@ describe('account household boundaries', () => {
     expect(service.adjust).not.toHaveBeenCalled();
   });
 
+  it('focuses invalid adjustment fields and clears their errors as they are corrected', async () => {
+    const cash = account('cash', 'Cash');
+    const { fixture, element, service } = await setup(async () => ({ accounts: [cash] }));
+    service.get.mockResolvedValue(cash);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    const page = TestbedHarnessEnvironment.loader(fixture);
+    await (await page.getHarness(MatButtonHarness.with({ text: cash.name }))).click();
+
+    const amount = element.querySelector<HTMLInputElement>('[formcontrolname="amount"]')!;
+    const date = element.querySelector<HTMLInputElement>('[formcontrolname="date"]')!;
+    const form = amount.form!;
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const update = (field: HTMLInputElement, value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const descriptions = (field: HTMLInputElement) =>
+      (field.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => form.querySelector(`[id="${id}"]`)?.textContent?.trim());
+    const amountError = 'Enter a nonzero change with at most two decimal places.';
+    const dateError = 'Enter a valid date for the balance change.';
+
+    update(amount, '0');
+    update(date, '');
+    await fixture.whenStable();
+    expect(form.querySelector('mat-error')).toBeNull();
+
+    submit.focus();
+    submit.click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(amount);
+    expect(amount.getAttribute('aria-invalid')).toBe('true');
+    expect(date.getAttribute('aria-invalid')).toBe('true');
+    expect(descriptions(amount)).toContain(amountError);
+    expect(descriptions(date)).toContain(dateError);
+    expect(element.querySelector('.alert')).toBeNull();
+
+    update(amount, '-1.25');
+    await fixture.whenStable();
+    expect(amount.getAttribute('aria-invalid')).toBe('false');
+    expect(descriptions(amount)).not.toContain(amountError);
+    expect(form.textContent).not.toContain(amountError);
+    expect(descriptions(date)).toContain(dateError);
+
+    submit.click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(date);
+
+    update(date, '2026-01-02');
+    await fixture.whenStable();
+    expect(date.getAttribute('aria-invalid')).toBe('false');
+    expect(form.querySelector('mat-error')).toBeNull();
+
+    submit.click();
+    await fixture.whenStable();
+    expect(submit.textContent).toContain('Confirm balance change');
+    expect(form.querySelector('mat-error')).toBeNull();
+    expect(service.adjust).not.toHaveBeenCalled();
+
+    service.adjust.mockResolvedValue(cash);
+    submit.click();
+    await fixture.whenStable();
+    expect(service.adjust).toHaveBeenCalledExactlyOnceWith('one', cash, '-125', '2026-01-02');
+    expect(amount.value).toBe('');
+    expect(form.querySelector('mat-error')).toBeNull();
+  });
+
   it('links creation errors to their controls and clears each error on correction', async () => {
     const { fixture, element, overlay, service } = await setup(async () => ({ accounts: [] }));
     const saved = account('created', 'Everyday account');
