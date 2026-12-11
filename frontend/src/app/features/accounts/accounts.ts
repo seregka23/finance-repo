@@ -69,7 +69,9 @@ export class Accounts {
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   private readonly historyHeading = viewChild<ElementRef<HTMLElement>>('historyHeading');
   private readonly statusFilter = viewChild<ElementRef<HTMLSelectElement>>('statusFilter');
-  private readonly accountButtons = viewChildren<ElementRef<HTMLButtonElement>>('accountButton');
+  private readonly accountButtons = viewChildren('accountButton', {
+    read: ElementRef<HTMLButtonElement>,
+  });
   private readonly addButton = viewChild('addButton', { read: ElementRef<HTMLButtonElement> });
   private editorRef: MatDialogRef<unknown> | null = null;
   protected readonly editorMode = signal<'create' | 'edit' | null>(null);
@@ -561,8 +563,8 @@ export class Accounts {
             ) {
               return;
             }
-            this.adjustmentForm()?.nativeElement
-              .querySelector<HTMLInputElement>('[formcontrolname="amount"]')
+            this.adjustmentForm()
+              ?.nativeElement.querySelector<HTMLInputElement>('[formcontrolname="amount"]')
               ?.focus();
           },
           { injector: this.injector },

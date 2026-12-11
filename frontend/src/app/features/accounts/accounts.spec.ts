@@ -95,6 +95,9 @@ describe('account household boundaries', () => {
     const { fixture, element, service } = await setup(async () => ({ accounts: [cash, bank] }));
     service.get.mockResolvedValue(bank);
     service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    await vi.waitFor(() =>
+      expect(element.querySelector('[aria-label="View Bank"]')).not.toBeNull(),
+    );
     const opener = element.querySelector<HTMLButtonElement>('[aria-label="View Bank"]')!;
     opener.focus();
     opener.click();
@@ -115,6 +118,9 @@ describe('account household boundaries', () => {
     const { fixture, element, service } = await setup(async () => ({ accounts: [cash, archived] }));
     service.get.mockResolvedValue(cash);
     service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    await vi.waitFor(() =>
+      expect(element.querySelector('[aria-label="View Cash"]')).not.toBeNull(),
+    );
     element.querySelector<HTMLButtonElement>('[aria-label="View Cash"]')!.click();
     await fixture.whenStable();
     const filter = element.querySelector<HTMLSelectElement>('select')!;
@@ -136,6 +142,9 @@ describe('account household boundaries', () => {
     const { fixture, element, service } = await setup(async () => ({ accounts: [cash] }));
     service.get.mockResolvedValue(cash);
     service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    await vi.waitFor(() =>
+      expect(element.querySelector('[aria-label="View Cash"]')).not.toBeNull(),
+    );
     element.querySelector<HTMLButtonElement>('[aria-label="View Cash"]')!.click();
     await fixture.whenStable();
     const filter = element.querySelector<HTMLSelectElement>('select')!;
