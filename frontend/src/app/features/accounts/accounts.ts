@@ -66,6 +66,7 @@ export class Accounts {
   private readonly injector = inject(Injector);
   private readonly editor = viewChild.required<TemplateRef<unknown>>('editor');
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+  private readonly historyHeading = viewChild<ElementRef<HTMLElement>>('historyHeading');
   private readonly addButton = viewChild('addButton', { read: ElementRef<HTMLButtonElement> });
   private editorRef: MatDialogRef<unknown> | null = null;
   protected readonly editorMode = signal<'create' | 'edit' | null>(null);
@@ -311,11 +312,23 @@ export class Accounts {
       if (this.current(id, g) && d === this.detailGeneration) this.historyLoading.set(false);
     }
   }
+  protected async retryHistory(): Promise<void> {
+    const row = this.selected();
+    if (!row || this.historyLoading()) return;
+    // A failed continuation leaves its cursor and the previously loaded rows intact.
+    if (this.cursor()) await this.more();
+    else {
+      this.historyHeading()?.nativeElement.focus({ preventScroll: true });
+      await this.open(row);
+    }
+  }
   protected async more(): Promise<void> {
     const id = this.api.selectedId(),
       row = this.selected(),
       cursor = this.cursor();
     if (!id || !row || !cursor || this.historyLoading()) return;
+    // Keep focus on a stable history element before the pagination control disappears.
+    this.historyHeading()?.nativeElement.focus({ preventScroll: true });
     const g = this.generation,
       d = this.detailGeneration;
     this.historyLoading.set(true);

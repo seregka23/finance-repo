@@ -9,7 +9,7 @@ import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { Accounts } from './accounts';
 import { AccountsService } from './accounts.service';
-import type { Account } from './account.model';
+import type { Account, Movement, MovementPage } from './account.model';
 import { Api } from '../../core/api';
 import { Workspace } from '../../core/workspace';
 
@@ -88,6 +88,150 @@ describe('account household boundaries', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+  it('retries the failed continuation without replacing rows and retains history focus', async () => {
+    const cash = account('cash', 'Cash');
+    const { api, fixture, element, service } = await setup(async () => ({ accounts: [cash] }));
+    vi.spyOn(api, 'handleError').mockResolvedValue('Service unavailable');
+    const movements: Movement[] = Array.from({ length: 52 }, (_, index) => ({
+      id: `movement-${index}`,
+      type: 'adjustment',
+      movementDate: '2026-01-01',
+      amountMinor: String(index + 1),
+      currency: 'RSD',
+      transactionId: null,
+      createdAt: '2026-01-01',
+    }));
+    const retry = deferred<MovementPage>();
+    service.get.mockResolvedValue(cash);
+    service.movements
+      .mockResolvedValueOnce({ movements: movements.slice(0, 50), nextCursor: 'original-cursor' })
+      .mockRejectedValueOnce(new Error('503'))
+      .mockReturnValueOnce(retry.promise);
+    const button = (text: string) =>
+      Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === text)!;
+    await (
+      await TestbedHarnessEnvironment.loader(fixture).getHarness(
+        MatButtonHarness.with({ text: 'Cash' }),
+      )
+    ).click();
+    await fixture.whenStable();
+    const originalRows = Array.from(element.querySelectorAll('.movement'));
+    const originalText = originalRows.map((row) => row.textContent);
+    const more = button('Load more history');
+    more.focus();
+    more.click();
+    await fixture.whenStable();
+    const heading = element.querySelector('h3[tabindex="-1"]');
+    expect(document.activeElement).toBe(heading);
+    expect(Array.from(element.querySelectorAll('.movement'))).toEqual(originalRows);
+    expect(button('Load more history')).toBeUndefined();
+    const retryButton = button('Retry history');
+    retryButton.focus();
+    retryButton.click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(heading);
+    expect(element.querySelectorAll('.movement')).toHaveLength(50);
+    expect(service.movements.mock.calls).toEqual([
+      ['one', cash.id],
+      ['one', cash.id, 'original-cursor'],
+      ['one', cash.id, 'original-cursor'],
+    ]);
+    retry.resolve({ movements: movements.slice(50), nextCursor: null });
+    await retry.promise;
+    await fixture.whenStable();
+    const allRows = Array.from(element.querySelectorAll('.movement'));
+    expect(allRows).toHaveLength(52);
+    expect(allRows.slice(0, 50)).toEqual(originalRows);
+    expect(allRows.slice(0, 50).map((row) => row.textContent)).toEqual(originalText);
+    expect(new Set(allRows.map((row) => row.textContent)).size).toBe(52);
+    expect(document.activeElement).toBe(heading);
+    expect(button('Retry history')).toBeUndefined();
+    expect(button('Load more history')).toBeUndefined();
+    expect(service.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a late retry result after opening another account without stealing focus', async () => {
+    const cash = account('cash', 'Cash');
+    const bank = account('bank', 'Bank');
+    const { api, fixture, element, service } = await setup(async () => ({
+      accounts: [cash, bank],
+    }));
+    vi.spyOn(api, 'handleError').mockResolvedValue('Service unavailable');
+    const pending = deferred<MovementPage>();
+    service.get.mockImplementation(async (_household, id) => (id === cash.id ? cash : bank));
+    service.movements
+      .mockResolvedValueOnce({ movements: [], nextCursor: 'cash-cursor' })
+      .mockRejectedValueOnce(new Error('503'))
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ movements: [], nextCursor: null });
+    const click = (text: string) =>
+      Array.from(element.querySelectorAll('button'))
+        .find((button) => button.textContent?.trim() === text)!
+        .click();
+    await (
+      await TestbedHarnessEnvironment.loader(fixture).getHarness(
+        MatButtonHarness.with({ text: 'Cash' }),
+      )
+    ).click();
+    await fixture.whenStable();
+    click('Load more history');
+    await fixture.whenStable();
+    click('Retry history');
+    await fixture.whenStable();
+    click('Bank');
+    await fixture.whenStable();
+    const add = element.querySelector<HTMLButtonElement>('.pagehead button')!;
+    add.focus();
+    pending.resolve({
+      movements: [
+        {
+          id: 'stale',
+          type: 'adjustment',
+          movementDate: '2026-01-01',
+          amountMinor: '123',
+          currency: 'RSD',
+          transactionId: null,
+          createdAt: '2026-01-01',
+        },
+      ],
+      nextCursor: 'stale-cursor',
+    });
+    await pending.promise;
+    await fixture.whenStable();
+    expect(element.querySelector('#detail-heading')?.textContent).toBe('Bank');
+    expect(element.querySelectorAll('.movement')).toHaveLength(0);
+    expect(element.textContent).not.toContain('Load more history');
+    expect(document.activeElement).toBe(add);
+  });
+
+  it('retries an initial history failure from the first page', async () => {
+    const cash = account('cash', 'Cash');
+    const { api, fixture, element, service } = await setup(async () => ({ accounts: [cash] }));
+    vi.spyOn(api, 'handleError').mockResolvedValue('Service unavailable');
+    service.get.mockResolvedValue(cash);
+    service.movements.mockRejectedValueOnce(new Error('503')).mockResolvedValueOnce({
+      movements: [],
+      nextCursor: null,
+    });
+    const click = (text: string) =>
+      Array.from(element.querySelectorAll('button'))
+        .find((button) => button.textContent?.trim() === text)!
+        .click();
+    await (
+      await TestbedHarnessEnvironment.loader(fixture).getHarness(
+        MatButtonHarness.with({ text: 'Cash' }),
+      )
+    ).click();
+    await fixture.whenStable();
+    click('Retry history');
+    await fixture.whenStable();
+    expect(service.movements.mock.calls).toEqual([
+      ['one', cash.id],
+      ['one', cash.id],
+    ]);
+    expect(element.textContent).toContain('No movements yet.');
+    expect(document.activeElement).toBe(element.querySelector('h3[tabindex="-1"]'));
   });
   it('ignores an old household list response after switching households', async () => {
     const old = deferred<{ accounts: Account[] }>();

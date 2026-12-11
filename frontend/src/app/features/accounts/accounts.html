@@ -129,13 +129,13 @@
               </button>
             </div>
             <p class="sub">{{ i18n.t('Archiving preserves the balance and history.') }}</p>
-            <h3>{{ i18n.t('History') }}</h3>
+            <h3 #historyHeading tabindex="-1">{{ i18n.t('History') }}</h3>
             @if (historyLoading()) {
               <p role="status">{{ i18n.t('Loading history…') }}</p>
             }
             @if (historyError()) {
               <div class="alert" role="alert">{{ i18n.t(historyError()) }}</div>
-              <button matButton="outlined" type="button" (click)="open(row)">
+              <button matButton="outlined" type="button" (click)="retryHistory()">
                 {{ i18n.t('Retry history') }}
               </button>
             }
@@ -148,7 +148,7 @@
                 ><strong>{{ format(movement.amountMinor, movement.currency) }}</strong>
               </div>
             }
-            @if (cursor() && !historyLoading()) {
+            @if (cursor() && !historyLoading() && !historyError()) {
               <button matButton="outlined" type="button" (click)="more()">
                 {{ i18n.t('Load more history') }}
               </button>
