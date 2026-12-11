@@ -89,6 +89,68 @@ describe('account household boundaries', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
+  it('returns focus to the account row when details close', async () => {
+    const cash = account('cash', 'Cash');
+    const bank = account('bank', 'Bank');
+    const { fixture, element, service } = await setup(async () => ({ accounts: [cash, bank] }));
+    service.get.mockResolvedValue(bank);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    const opener = element.querySelector<HTMLButtonElement>('[aria-label="View Bank"]')!;
+    opener.focus();
+    opener.click();
+    await fixture.whenStable();
+    const close = [...element.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Close details',
+    )!;
+    close.focus();
+    close.click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(opener);
+    expect(element.querySelector('#detail-heading')).toBeNull();
+  });
+
+  it('returns focus to a nearby row when the opening row is filtered out', async () => {
+    const cash = account('cash', 'Cash');
+    const archived: Account = { ...account('bank', 'Bank'), status: 'archived' };
+    const { fixture, element, service } = await setup(async () => ({ accounts: [cash, archived] }));
+    service.get.mockResolvedValue(cash);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    element.querySelector<HTMLButtonElement>('[aria-label="View Cash"]')!.click();
+    await fixture.whenStable();
+    const filter = element.querySelector<HTMLSelectElement>('select')!;
+    filter.value = 'archived';
+    filter.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(element.querySelector('[aria-label="View Cash"]')).toBeNull();
+    const close = [...element.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Close details',
+    )!;
+    close.focus();
+    close.click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(element.querySelector('[aria-label="View Bank"]'));
+  });
+
+  it('returns focus to the status filter when no account row remains', async () => {
+    const cash = account('cash', 'Cash');
+    const { fixture, element, service } = await setup(async () => ({ accounts: [cash] }));
+    service.get.mockResolvedValue(cash);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    element.querySelector<HTMLButtonElement>('[aria-label="View Cash"]')!.click();
+    await fixture.whenStable();
+    const filter = element.querySelector<HTMLSelectElement>('select')!;
+    filter.value = 'archived';
+    filter.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(element.querySelector('[aria-label="View Cash"]')).toBeNull();
+    const close = [...element.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Close details',
+    )!;
+    close.focus();
+    close.click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(filter);
+  });
   it('retries the failed continuation without replacing rows and retains history focus', async () => {
     const cash = account('cash', 'Cash');
     const { api, fixture, element, service } = await setup(async () => ({ accounts: [cash] }));

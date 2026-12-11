@@ -13,6 +13,7 @@ import {
   TemplateRef,
   untracked,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
@@ -67,6 +68,8 @@ export class Accounts {
   private readonly editor = viewChild.required<TemplateRef<unknown>>('editor');
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   private readonly historyHeading = viewChild<ElementRef<HTMLElement>>('historyHeading');
+  private readonly statusFilter = viewChild<ElementRef<HTMLSelectElement>>('statusFilter');
+  private readonly accountButtons = viewChildren<ElementRef<HTMLButtonElement>>('accountButton');
   private readonly addButton = viewChild('addButton', { read: ElementRef<HTMLButtonElement> });
   private editorRef: MatDialogRef<unknown> | null = null;
   protected readonly editorMode = signal<'create' | 'edit' | null>(null);
@@ -194,6 +197,7 @@ export class Accounts {
   }
   private generation = 0;
   private detailGeneration = 0;
+  private detailOpener: { id: string; index: number } | null = null;
   constructor() {
     this.destroyRef.onDestroy(() => this.closeEditor());
     effect((onCleanup) => {
@@ -207,6 +211,7 @@ export class Accounts {
       untracked(() => this.closeEditor());
       this.rows.set([]);
       this.members.set([]);
+      this.detailOpener = null;
       this.selectAccount(null);
       this.movements.set([]);
       this.loading.set(false);
@@ -277,14 +282,37 @@ export class Accounts {
     this.selected.set(row);
   }
   protected closeDetails(): void {
-    this.detailGeneration++;
+    const generation = ++this.detailGeneration;
+    const opener = this.detailOpener;
+    this.detailOpener = null;
     this.selectAccount(null);
     this.historyLoading.set(false);
+    afterNextRender(
+      () => {
+        if (generation !== this.detailGeneration) return;
+        const buttons = this.accountButtons();
+        const rowIndex = this.filtered().findIndex((row) => row.id === opener?.id);
+        const targetIndex =
+          rowIndex >= 0 ? rowIndex : Math.min(opener?.index ?? 0, buttons.length - 1);
+        const button = buttons[targetIndex]?.nativeElement;
+        if (button && !button.disabled) button.focus();
+        else (this.statusFilter()?.nativeElement ?? this.heading().nativeElement).focus();
+      },
+      { injector: this.injector },
+    );
   }
-  protected async open(row: Account): Promise<void> {
+  protected async open(row: Account, event?: Event): Promise<void> {
     if (this.busy()) return;
     const id = this.api.selectedId();
     if (!id) return;
+    if (event?.currentTarget instanceof HTMLButtonElement) {
+      this.detailOpener = {
+        id: row.id,
+        index: this.filtered().findIndex((item) => item.id === row.id),
+      };
+    } else if (this.detailOpener?.id !== row.id) {
+      this.detailOpener = null;
+    }
     const g = this.generation;
     const d = ++this.detailGeneration;
     this.selectAccount(row);
