@@ -70,6 +70,17 @@ the root guidance for graph warnings, unsupported relationships, and fallback.
 In your final report to the orchestrator, include a "Files read for context"
 section. List each repository-relative path once for files you read fully or
 partially, including excerpts from searches or diffs. Mark each read as full
-or an excerpt. Omit paths seen only in listings, graph results, or status output.
-If you read no file contents, say so.
+or an excerpt and distinguish inherited content from actual tool reads. Omit
+paths seen only in listings, graph results, or status output. If you read no
+file contents, say so.
+
+Include concise "Context discovery" and "Context expansion" sections in the
+user's language, following the root reporting rules. Record actual graph
+commands with entry, direction, depth, and limit, relevant results and material
+warnings or truncation, or identify the source of reused results. If no graph
+was used, record actual searches or direct assignment/issue paths and the
+reason; documentation/configuration tasks can use targeted discovery directly.
+For expansion beyond the assigned feature, identify paths and the concrete
+question requiring each read, or state "none". Use observed evidence without
+invented line ranges or token estimates.
 """
