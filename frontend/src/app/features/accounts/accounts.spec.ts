@@ -264,6 +264,43 @@ describe('account household boundaries', () => {
     expect(form.querySelector('mat-error')).toBeNull();
   });
 
+  it('returns focus to the inline adjustment after delayed success and prevents duplicate confirmation', async () => {
+    const cash = account('cash', 'Cash');
+    const pending = deferred<Account>();
+    const { fixture, element, service } = await setup(async () => ({ accounts: [cash] }));
+    service.get.mockResolvedValue(cash);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    service.adjust.mockReturnValue(pending.promise);
+    const page = TestbedHarnessEnvironment.loader(fixture);
+    await (await page.getHarness(MatButtonHarness.with({ text: cash.name }))).click();
+    const amount = element.querySelector<HTMLInputElement>('[formcontrolname="amount"]')!;
+    const date = element.querySelector<HTMLInputElement>('[formcontrolname="date"]')!;
+    const form = amount.form!;
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    amount.value = '+1234.56';
+    amount.dispatchEvent(new Event('input', { bubbles: true }));
+    date.value = '2026-11-24';
+    date.dispatchEvent(new Event('input', { bubbles: true }));
+    submit.focus();
+    submit.click();
+    await fixture.whenStable();
+    expect(submit.textContent).toContain('Confirm balance change');
+    expect(service.adjust).not.toHaveBeenCalled();
+    submit.click();
+    await fixture.whenStable();
+    expect(submit.disabled).toBe(true);
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    expect(service.adjust).toHaveBeenCalledExactlyOnceWith('one', cash, '123456', '2026-11-24');
+    pending.resolve({ ...cash, version: 2, balanceMinor: '123456', availableMinor: '123456' });
+    await Promise.resolve();
+    await fixture.whenStable();
+    expect(element.textContent).toContain('Balance change recorded.');
+    expect(document.activeElement).toBe(amount);
+    expect(amount.value).toBe('');
+    expect(submit.disabled).toBe(false);
+  });
+
   it('links creation errors to their controls and clears each error on correction', async () => {
     const { fixture, element, overlay, service } = await setup(async () => ({ accounts: [] }));
     const saved = account('created', 'Everyday account');
