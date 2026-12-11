@@ -71,6 +71,29 @@ the configured specialist profiles. Before accepting the result, check the
 agent's report for skill usage and applied guidance. Do not infer compliance
 solely from passing tests or from the skill files existing in the repository.
 
+## Selecting files for context
+
+- Start from paths in the issue or assignment. Locate missing entry points with
+  `rg --files` or a targeted symbol search.
+- Before broad source reading under `frontend/src` or `backend/src`, query
+  `npm run context:files -- <file> dependencies 1 20` from the repository root.
+  Use `dependents` instead of `dependencies` to find affected consumers, tests,
+  or the component owning a template or stylesheet.
+- Treat returned paths as candidates. Read the files or excerpts needed to
+  answer the task's questions. Expand depth, limit, or reading scope for a
+  concrete unanswered question; check `truncated` and `warnings` before drawing
+  conclusions about completeness, including missing generated imports.
+- The graph covers imports and literal Angular resource paths. Use targeted
+  searches for HTML usage, HTTP contracts, database relationships, and computed
+  component metadata. Continue to read applicable instructions and skills.
+- For delegation, pass entry paths, relevant bounded graph results, the question
+  to resolve, and file ownership. Let the specialist read implementation details.
+  Reuse fresh graph results across handoffs; refresh when imports, resource
+  metadata, file paths, or TypeScript configuration change.
+- Files outside the indexed source directories, including documentation and
+  configuration, can be investigated with targeted searches directly. If the
+  graph tool is unavailable, use targeted searches and report the limitation.
+
 ## Mandatory delegation for repository changes
 
 - Assign every repository change to a specialist subagent responsible for the
@@ -186,9 +209,10 @@ language. This applies even when no subagents or skills were needed.
   participating agent tracks repository files whose contents it saw in full or
   in part, including instructions, source files, documentation, and excerpts
   shown by searches or diffs. Use repository-relative paths and list each path
-  once in the final report, identifying the agents that read it. Exclude paths
-  seen only in file listings, status output, or filename-only searches. If no
-  file contents were read, say so.
+  once in the final report, identifying the agents that read it and whether each
+  read was full or an excerpt. Briefly explain reading beyond the assigned
+  feature. Exclude paths seen only in file listings, graph results, status
+  output, or filename-only searches. If no file contents were read, say so.
 - Record task and subtask start/end timestamps when the clock or runtime
   telemetry is available. Report elapsed wall time for the whole task and
   each participating agent. State whether waiting and tool execution are
