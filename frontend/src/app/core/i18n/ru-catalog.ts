@@ -306,6 +306,19 @@ export const ru = {
   'Opening balance': 'Начальный баланс',
   'As of date': 'На дату',
   'Cancel edit': 'Отменить редактирование',
+  'Account changed elsewhere': 'Счёт изменён в другом месте',
+  'Your draft is still below. Load the latest account details and review them before saving.':
+    'Ваш черновик сохранён ниже. Загрузите актуальные данные счёта и проверьте их перед сохранением.',
+  'Latest saved details': 'Последние сохранённые данные',
+  'This account is archived and cannot be edited. Copy your draft before closing this dialog.':
+    'Этот счёт в архиве, его нельзя изменить. Скопируйте черновик перед закрытием окна.',
+  'Currency is now locked. Continuing will use the latest saved currency.':
+    'Валюта заблокирована. При продолжении будет использована последняя сохранённая валюта.',
+  'Continuing keeps your draft below. Saving will replace the latest saved details with your draft.':
+    'При продолжении черновик останется ниже. Сохранение заменит последние данные счёта вашим черновиком.',
+  'Keep draft and continue': 'Сохранить черновик и продолжить',
+  'Load latest details': 'Загрузить актуальные данные',
+  'Reload latest details': 'Обновить актуальные данные',
   'Save changes': 'Сохранить изменения',
   "Organize your household's income and expenses.": 'Упорядочьте доходы и расходы семьи.',
   'Categories belong to a shared household.': 'Категории принадлежат общей семье.',
