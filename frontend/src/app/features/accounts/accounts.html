@@ -45,7 +45,7 @@
           </p>
           <mat-form-field class="filter" appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ i18n.t('Status') }}</mat-label>
-            <select matNativeControl [value]="status()" (change)="setStatus($event)">
+            <select #statusFilter matNativeControl [value]="status()" (change)="setStatus($event)">
               <option value="all">{{ i18n.t('All accounts') }}</option>
               <option value="active">{{ i18n.t('Active') }}</option>
               <option value="archived">{{ i18n.t('Archived') }}</option>
@@ -62,11 +62,12 @@
             <div class="accountrow">
               <div>
                 <button
+                  #accountButton
                   matButton
                   class="account-link"
                   type="button"
                   [disabled]="busy()"
-                  (click)="open(row)"
+                  (click)="open(row, $event)"
                   [attr.aria-label]="i18n.t('View {name}', { name: row.name })"
                 >
                   {{ row.name }}
