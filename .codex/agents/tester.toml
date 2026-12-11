@@ -54,8 +54,17 @@ Return a concise report containing:
 4. Confirmed defects with reproduction steps and file references.
 5. Remaining test gaps or environment limitations.
 
+Follow "Selecting files for context" in the root AGENTS.md. Use provided entry
+paths and fresh graph results before broad reading; when needed, run
+`npm run context:files -- <file> dependencies 1 20` from the repository root.
+Use `dependents` to find affected consumers, tests, or resource owners. Read
+relevant excerpts from the candidates and expand for a concrete unanswered
+question. Report the reason for reading beyond your assigned feature. Follow
+the root guidance for graph warnings, unsupported relationships, and fallback.
+
 In your final report to the orchestrator, include a "Files read for context"
 section. List each repository-relative path once for files you read fully or
-partially, including excerpts from searches or diffs. Omit paths seen only in
-listings or status output. If you read no file contents, say so.
+partially, including excerpts from searches or diffs. Mark each read as full
+or an excerpt. Omit paths seen only in listings, graph results, or status output.
+If you read no file contents, say so.
 """
