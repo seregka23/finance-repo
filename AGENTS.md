@@ -210,9 +210,23 @@ language. This applies even when no subagents or skills were needed.
   in part, including instructions, source files, documentation, and excerpts
   shown by searches or diffs. Use repository-relative paths and list each path
   once in the final report, identifying the agents that read it and whether each
-  read was full or an excerpt. Briefly explain reading beyond the assigned
-  feature. Exclude paths seen only in file listings, graph results, status
-  output, or filename-only searches. If no file contents were read, say so.
+  read was full or an excerpt. Identify content inherited through the assignment
+  separately from actual tool reads, so overlap between agents is auditable.
+  Use observed evidence for these labels. Exclude paths seen only in file
+  listings, graph results, status output, or filename-only searches. If no file
+  contents were read, say so.
+- Include a concise "Context discovery" section in the user's language for each
+  participating agent. Record the graph commands actually executed, including
+  entry path, direction, depth, and limit, plus relevant results and material
+  truncation or warnings. For reused results, identify the providing agent or
+  source. If no graph was used, record the actual targeted searches or direct
+  issue/assignment paths used and why the graph was unnecessary or unavailable.
+  Documentation and configuration tasks can use targeted discovery directly.
+- Include "Context expansion" in the user's language. For each read beyond the
+  assigned feature, identify the file or tight group of paths and the concrete
+  question requiring it, including integration questions handled by the
+  orchestrator. State "none" when there was no expansion. Keep evidence concise
+  and avoid invented line ranges or token estimates.
 - Record task and subtask start/end timestamps when the clock or runtime
   telemetry is available. Report elapsed wall time for the whole task and
   each participating agent. State whether waiting and tool execution are
@@ -240,5 +254,6 @@ For a small task, one row and one short limitations sentence are sufficient.
 When delegating, include these reporting requirements in every assignment.
 Subagents must return their model/reasoning metadata, skill usage, measured
 timing and token usage or explicit unavailability, and their list of files read
-for context. The orchestrator merges the file lists and distinguishes reported
-metrics from directly observed telemetry.
+for context, with their context discovery and expansion evidence. The
+orchestrator consolidates this evidence per agent, merges the file lists, and
+distinguishes reported metrics from directly observed telemetry.
