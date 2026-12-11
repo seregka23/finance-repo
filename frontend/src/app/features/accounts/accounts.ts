@@ -508,6 +508,24 @@ export class Accounts {
         this.adjustmentReview.set(false);
         this.success.set('Balance change recorded.');
         void this.open(saved);
+        const householdId = this.api.selectedId()!;
+        const generation = this.generation;
+        const detailGeneration = this.detailGeneration;
+        afterNextRender(
+          () => {
+            if (
+              !this.current(householdId, generation) ||
+              this.detailGeneration !== detailGeneration ||
+              this.selected()?.id !== saved.id
+            ) {
+              return;
+            }
+            this.adjustmentForm()?.nativeElement
+              .querySelector<HTMLInputElement>('[formcontrolname="amount"]')
+              ?.focus();
+          },
+          { injector: this.injector },
+        );
       },
     );
   }
