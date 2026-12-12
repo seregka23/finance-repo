@@ -10,7 +10,7 @@ import { vi } from 'vitest';
 import { Accounts } from './accounts';
 import { AccountsService } from './accounts.service';
 import type { Account, Movement, MovementPage } from './account.model';
-import { Api } from '../../core/api';
+import { Api, ApiError } from '../../core/api';
 import { Workspace } from '../../core/workspace';
 
 beforeEach(() => localStorage.setItem('family-finance-language', 'en'));
@@ -689,5 +689,108 @@ describe('account household boundaries', () => {
       expect.objectContaining({ name: 'Renamed savings', currency: 'EUR', version: row.version }),
     );
     expect(await overlays.hasHarness(MatDialogHarness)).toBe(false);
+  });
+  it('preserves the draft through conflict, reload failure, review and a second conflict', async () => {
+    const old = { ...account('cash', 'Original'), version: 7 };
+    const latest: Account = { ...old, name: 'Someone else', type: 'bank', version: 8 };
+    const newer = { ...latest, name: 'Another change', version: 9 };
+    const { api, fixture, element, overlay, service } = await setup(async () => ({
+      accounts: [old],
+    }));
+    vi.spyOn(api, 'handleError').mockResolvedValue('Could not load account');
+    service.get
+      .mockResolvedValueOnce(old)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(latest)
+      .mockResolvedValueOnce(newer);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    service.update.mockRejectedValue(new ApiError('VERSION_CONFLICT', 'conflict', 409));
+    const page = TestbedHarnessEnvironment.loader(fixture);
+    await (await page.getHarness(MatButtonHarness.with({ text: 'Original' }))).click();
+    await (await page.getHarness(MatButtonHarness.with({ text: 'Edit account' }))).click();
+    const name = overlay.querySelector<HTMLInputElement>('[formcontrolname="name"]')!;
+    name.value = 'My draft';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    const submit = overlay.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    submit.focus();
+    submit.click();
+    await fixture.whenStable();
+    expect(service.update).toHaveBeenCalledTimes(1);
+    expect(service.update.mock.calls[0][2]).toEqual(
+      expect.objectContaining({ name: 'My draft', version: 7 }),
+    );
+    expect(name.value).toBe('My draft');
+    expect(submit.disabled).toBe(true);
+    expect(document.activeElement).toBe(overlay.querySelector('[data-conflict-heading]'));
+    name.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    expect(service.update).toHaveBeenCalledTimes(1);
+    const click = (label: string) =>
+      [...overlay.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!.click();
+    click('Load latest details');
+    await fixture.whenStable();
+    expect(overlay.textContent).toContain('Could not load account');
+    expect(name.value).toBe('My draft');
+    expect(submit.disabled).toBe(true);
+    click('Load latest details');
+    await fixture.whenStable();
+    expect(overlay.textContent).toContain('Someone else');
+    expect(overlay.textContent).toContain('bank');
+    expect(name.value).toBe('My draft');
+    expect(submit.disabled).toBe(true);
+    click('Keep draft and continue');
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(name);
+    expect(name.value).toBe('My draft');
+    submit.click();
+    await fixture.whenStable();
+    expect(service.update.mock.calls[1][2]).toEqual(
+      expect.objectContaining({ name: 'My draft', version: 8 }),
+    );
+    expect(submit.disabled).toBe(true);
+    click('Load latest details');
+    await fixture.whenStable();
+    expect(overlay.textContent).toContain('Another change');
+    expect(name.value).toBe('My draft');
+  });
+
+  it('blocks saving an archived account and applies a newly locked currency only after review', async () => {
+    const old = { ...account('cash', 'Original'), version: 7 };
+    const latest: Account = { ...old, version: 8, currency: 'EUR', currencyLocked: true };
+    const { fixture, overlay, service } = await setup(async () => ({ accounts: [old] }));
+    service.get
+      .mockResolvedValueOnce(old)
+      .mockResolvedValueOnce({ ...latest, status: 'archived' })
+      .mockResolvedValueOnce(latest);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    service.update.mockRejectedValue(new ApiError('VERSION_CONFLICT', 'conflict', 409));
+    const page = TestbedHarnessEnvironment.loader(fixture);
+    await (await page.getHarness(MatButtonHarness.with({ text: 'Original' }))).click();
+    await (await page.getHarness(MatButtonHarness.with({ text: 'Edit account' }))).click();
+    const currency = overlay.querySelector<HTMLSelectElement>('[formcontrolname="currency"]')!;
+    const submit = overlay.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    submit.click();
+    await fixture.whenStable();
+    const click = (label: string) =>
+      [...overlay.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!.click();
+    click('Load latest details');
+    await fixture.whenStable();
+    expect(overlay.textContent).toContain('This account is archived');
+    expect(overlay.textContent).not.toContain('Keep draft and continue');
+    expect(submit.disabled).toBe(true);
+    expect(currency.value).toBe('RSD');
+    click('Reload latest details');
+    await fixture.whenStable();
+    expect(overlay.textContent).toContain('Currency is now locked');
+    expect(currency.value).toBe('RSD');
+    click('Keep draft and continue');
+    await fixture.whenStable();
+    expect(currency.value).toBe('EUR');
+    expect(currency.disabled).toBe(true);
+    submit.click();
+    await fixture.whenStable();
+    expect(service.update.mock.calls[1][2]).toEqual(
+      expect.objectContaining({ currency: 'EUR', version: 8 }),
+    );
   });
 });

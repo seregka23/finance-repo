@@ -111,3 +111,27 @@ h3 {
     text-align: right;
   }
 }
+
+.conflict {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.conflict h3 {
+  margin: 0 0 8px;
+}
+.conflict h4 {
+  margin: 12px 0 4px;
+}
+.conflict dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 12px;
+}
+.conflict dd {
+  margin: 0;
+}
+.conflict button {
+  margin-top: 8px;
+}

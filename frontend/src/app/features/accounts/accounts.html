@@ -253,6 +253,78 @@
         @if (error()) {
           <div class="alert wide" role="alert">{{ i18n.t(error()) }}</div>
         }
+        @if (conflict(); as latest) {
+          <section class="conflict wide" aria-labelledby="conflict-heading">
+            <h3 id="conflict-heading" data-conflict-heading tabindex="-1">
+              {{ i18n.t('Account changed elsewhere') }}
+            </h3>
+            <p>
+              {{
+                i18n.t(
+                  'Your draft is still below. Load the latest account details and review them before saving.'
+                )
+              }}
+            </p>
+            @if (latest !== 'reload') {
+              <h4>{{ i18n.t('Latest saved details') }}</h4>
+              <dl>
+                <dt>{{ i18n.t('Name') }}</dt>
+                <dd>{{ latest.name }}</dd>
+                <dt>{{ i18n.t('Type') }}</dt>
+                <dd>{{ i18n.t(latest.type) }}</dd>
+                <dt>{{ i18n.t('Currency') }}</dt>
+                <dd>{{ latest.currency }}</dd>
+                <dt>{{ i18n.t('Owner') }}</dt>
+                <dd>{{ owner(latest.ownerMemberId) }}</dd>
+                <dt>{{ i18n.t('Designation') }}</dt>
+                <dd>{{ i18n.t(latest.designation) }}</dd>
+                <dt>{{ i18n.t('Bank name (optional)') }}</dt>
+                <dd>{{ latest.bankName || '—' }}</dd>
+                <dt>{{ i18n.t('Last four card digits (optional)') }}</dt>
+                <dd>{{ latest.cardLastFour || '—' }}</dd>
+                <dt>{{ i18n.t('Status') }}</dt>
+                <dd>{{ i18n.t(latest.status) }}</dd>
+              </dl>
+              @if (latest.status === 'archived') {
+                <p>
+                  {{
+                    i18n.t(
+                      'This account is archived and cannot be edited. Copy your draft before closing this dialog.'
+                    )
+                  }}
+                </p>
+              } @else {
+                @if (latest.currencyLocked) {
+                  <p>
+                    {{
+                      i18n.t(
+                        'Currency is now locked. Continuing will use the latest saved currency.'
+                      )
+                    }}
+                  </p>
+                }
+                <p>
+                  {{
+                    i18n.t(
+                      'Continuing keeps your draft below. Saving will replace the latest saved details with your draft.'
+                    )
+                  }}
+                </p>
+                <button
+                  matButton="outlined"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="acceptConflict()"
+                >
+                  {{ i18n.t('Keep draft and continue') }}
+                </button>
+              }
+            }
+            <button matButton type="button" [disabled]="busy()" (click)="reloadConflict()">
+              {{ i18n.t(latest === 'reload' ? 'Load latest details' : 'Reload latest details') }}
+            </button>
+          </section>
+        }
         <mat-form-field class="wide" appearance="outline" subscriptSizing="dynamic">
           <mat-label>{{ i18n.t('Name') }}</mat-label>
           <input
@@ -408,7 +480,7 @@
       <button matButton type="button" [disabled]="busy()" (click)="closeEditor()">
         {{ i18n.t(editing() ? 'Cancel edit' : 'Cancel') }}
       </button>
-      <button matButton="filled" type="submit" [disabled]="busy()">
+      <button matButton="filled" type="submit" [disabled]="busy() || !!conflict()">
         {{
           busy()
             ? i18n.t('Saving…')

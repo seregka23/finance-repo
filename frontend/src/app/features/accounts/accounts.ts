@@ -23,7 +23,7 @@ import { MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from '@angul
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Api, Members } from '../../core/api';
+import { Api, ApiError, Members } from '../../core/api';
 import { AccountsService } from './accounts.service';
 import type { Account, AccountInput, Movement } from './account.model';
 import {
@@ -93,6 +93,7 @@ export class Accounts {
   protected readonly error = signal('');
   protected readonly success = signal('');
   protected readonly busy = signal(false);
+  protected readonly conflict = signal<'reload' | Account | null>(null);
   protected readonly adjustmentReview = signal(false);
   protected readonly format = (value: string, currency: string) =>
     formatMinor(value, currency, this.i18n.locale());
@@ -433,6 +434,7 @@ export class Accounts {
   }
   protected resetForm(): void {
     this.editorSubmitted.set(false);
+    this.conflict.set(null);
     this.form.controls.currency.enable({ emitEvent: false });
     this.form.reset({
       name: '',
@@ -448,7 +450,7 @@ export class Accounts {
   }
   protected async save(): Promise<void> {
     const ref = this.editorRef;
-    if (ref?.getState() !== MatDialogState.OPEN || this.busy()) return;
+    if (ref?.getState() !== MatDialogState.OPEN || this.busy() || this.conflict()) return;
     this.editorSubmitted.set(true);
     const errors = this.editorErrors();
     const firstInvalid = editorFields.find((field) => errors[field]);
@@ -479,6 +481,7 @@ export class Accounts {
       bankName: v.bankName.trim() || null,
       cardLastFour: v.cardLastFour || null,
     };
+    this.focusEditor('h2');
     await this.run(
       async (id) =>
         row
@@ -498,8 +501,79 @@ export class Accounts {
           void this.router.navigate(['/transactions/import'], { queryParams: { draft: resume } });
         void this.open(saved);
       },
+      (e) => {
+        if (row && e instanceof ApiError && e.status === 409 && e.code === 'VERSION_CONFLICT') {
+          this.conflict.set('reload');
+          this.focusEditor('[data-conflict-heading]');
+          return true;
+        }
+        this.focusEditor('h2');
+        return false;
+      },
     );
   }
+
+  private focusEditor(selector: string): void {
+    const ref = this.editorRef;
+    if (!ref) return;
+    afterNextRender(
+      () => {
+        if (this.editorRef === ref && ref.getState() === MatDialogState.OPEN) {
+          document.getElementById(ref.id)?.querySelector<HTMLElement>(selector)?.focus();
+        }
+      },
+      { injector: this.injector },
+    );
+  }
+
+  protected async reloadConflict(): Promise<void> {
+    const id = this.api.selectedId();
+    const row = this.selected();
+    const ref = this.editorRef;
+    if (!id || !row || !ref || !this.conflict() || this.busy()) return;
+    const g = this.generation;
+    this.focusEditor('[data-conflict-heading]');
+    this.busy.set(true);
+    this.error.set('');
+    this.conflict.set('reload');
+    try {
+      const [latest, members] = await Promise.all([
+        this.service.get(id, row.id),
+        this.service.members(id),
+      ]);
+      if (this.current(id, g) && this.editorRef === ref) {
+        this.members.set(members.members);
+        this.conflict.set(latest);
+      }
+    } catch (e) {
+      if (this.current(id, g) && this.editorRef === ref) {
+        const message = await this.api.handleError(e);
+        if (this.current(id, g) && this.editorRef === ref) this.error.set(message);
+      }
+    } finally {
+      if (this.current(id, g) && this.editorRef === ref) {
+        this.busy.set(false);
+        this.focusEditor('[data-conflict-heading]');
+      }
+    }
+  }
+
+  protected acceptConflict(): void {
+    const latest = this.conflict();
+    if (!latest || latest === 'reload' || latest.status !== 'active' || this.busy()) return;
+    this.selected.set(latest);
+    this.replace(latest);
+    if (latest.currencyLocked) {
+      this.form.controls.currency.setValue(latest.currency);
+      this.form.controls.currency.disable();
+    } else {
+      this.form.controls.currency.enable();
+    }
+    this.conflict.set(null);
+    this.error.set('');
+    this.focusEditor('[formcontrolname="name"]');
+  }
+
   protected async toggle(row: Account): Promise<void> {
     if (this.historyLoading()) return;
     await this.run(
@@ -582,6 +656,7 @@ export class Accounts {
   private async run(
     action: (id: string) => Promise<Account>,
     apply: (a: Account) => void,
+    onError?: (error: unknown) => boolean,
   ): Promise<void> {
     const id = this.api.selectedId();
     if (!id || this.busy()) return;
@@ -597,7 +672,7 @@ export class Accounts {
         void this.workspace.load(id);
       }
     } catch (e) {
-      if (this.current(id, g)) {
+      if (this.current(id, g) && !onError?.(e)) {
         const m = await this.api.handleError(e);
         if (this.current(id, g)) this.error.set(m);
       }

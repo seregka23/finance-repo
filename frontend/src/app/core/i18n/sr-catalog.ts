@@ -311,6 +311,19 @@ export const sr: Record<Message, string> = {
   'Opening balance': 'Početno stanje',
   'As of date': 'Na datum',
   'Cancel edit': 'Otkaži izmenu',
+  'Account changed elsewhere': 'Račun je izmenjen na drugom mestu',
+  'Your draft is still below. Load the latest account details and review them before saving.':
+    'Vaš nacrt je sačuvan ispod. Učitajte najnovije podatke o računu i pregledajte ih pre čuvanja.',
+  'Latest saved details': 'Poslednji sačuvani podaci',
+  'This account is archived and cannot be edited. Copy your draft before closing this dialog.':
+    'Ovaj račun je arhiviran i ne može se menjati. Kopirajte nacrt pre zatvaranja prozora.',
+  'Currency is now locked. Continuing will use the latest saved currency.':
+    'Valuta je sada zaključana. Nastavak će koristiti poslednju sačuvanu valutu.',
+  'Continuing keeps your draft below. Saving will replace the latest saved details with your draft.':
+    'Nastavak zadržava vaš nacrt ispod. Čuvanje će zameniti poslednje sačuvane podatke vašim nacrtom.',
+  'Keep draft and continue': 'Zadrži nacrt i nastavi',
+  'Load latest details': 'Učitaj najnovije podatke',
+  'Reload latest details': 'Ponovo učitaj najnovije podatke',
   'Save changes': 'Sačuvaj izmene',
   "Organize your household's income and expenses.": 'Uredite prihode i rashode domaćinstva.',
   'Categories belong to a shared household.': 'Kategorije pripadaju zajedničkom domaćinstvu.',
