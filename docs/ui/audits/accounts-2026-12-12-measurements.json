@@ -1,0 +1,79 @@
+{
+  "commit": "470484b4570e6bea2ecec1d55bad2322be5bbce6",
+  "browser": "156.0.8078.79",
+  "checkedAt": "2026-12-12T17:11:42.862Z",
+  "checks": [
+    "desktop: first-use creation fields and accessible layout",
+    "desktop: reviewed signed adjustments, editing, archiving and history",
+    "desktop: large amounts and 320px reflow",
+    "desktop: history initial and continuation retry preserve all rows",
+    "EN/RU/SR × 1440/320/390/430: long names, balances, filters, details and axe",
+    "mobile: first-use creation fields and accessible layout",
+    "mobile: reviewed signed adjustments, editing, archiving and history",
+    "mobile: large amounts and 320px reflow",
+    "mobile: history initial and continuation retry preserve all rows"
+  ],
+  "measurements": [
+    {
+      "language": "en",
+      "width": 1440,
+      "overflow": 0
+    },
+    {
+      "language": "en",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "language": "en",
+      "width": 390,
+      "overflow": 0
+    },
+    {
+      "language": "en",
+      "width": 430,
+      "overflow": 0
+    },
+    {
+      "language": "ru",
+      "width": 1440,
+      "overflow": 0
+    },
+    {
+      "language": "ru",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "language": "ru",
+      "width": 390,
+      "overflow": 0
+    },
+    {
+      "language": "ru",
+      "width": 430,
+      "overflow": 0
+    },
+    {
+      "language": "sr",
+      "width": 1440,
+      "overflow": 0
+    },
+    {
+      "language": "sr",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "language": "sr",
+      "width": 390,
+      "overflow": 0
+    },
+    {
+      "language": "sr",
+      "width": 430,
+      "overflow": 0
+    }
+  ],
+  "errors": []
+}

@@ -32,7 +32,8 @@
     "verify:refunds": "npm run build --prefix backend && node scripts/verify-refunds.mjs",
     "verify:accounts": "npm run build --prefix backend && node scripts/verify-accounts.mjs",
     "verify:transactions": "npm run build --prefix backend && node scripts/verify-transactions.mjs",
-    "verify:prisma": "node scripts/verify-prisma-schema.mjs"
+    "verify:prisma": "node scripts/verify-prisma-schema.mjs",
+    "verify:accounts:ui": "npm run build && node scripts/verify-accounts-ui.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

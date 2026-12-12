@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,11 +27,23 @@ for (const stream of [fixture.stdout, fixture.stderr])
   });
 const errors = [],
   checks = [];
-const password = "Browser-test-password-2026!";
+const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+  cwd: root,
+  encoding: "utf8",
+}).trim();
+const measurements = [];
 async function check(name, fn) {
   await fn();
   checks.push(name);
   console.log(`PASS ${name}`);
+}
+async function focusOn(locator) {
+  await locator
+    .page()
+    .waitForFunction(
+      (el) => el === document.activeElement,
+      await locator.elementHandle(),
+    );
 }
 async function axe(page) {
   const result = await new AxeBuilder({ page })
@@ -116,6 +128,11 @@ try {
         await opener.focus();
         await page.keyboard.press("Enter");
         await dialog.waitFor();
+        await page.waitForFunction(() =>
+          document
+            .querySelector('[role="dialog"]')
+            ?.contains(document.activeElement),
+        );
         assert.ok(
           await dialog.evaluate((el) => el.contains(document.activeElement)),
         );
@@ -129,7 +146,7 @@ try {
           .fill("Discard this draft");
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
-        assert.ok(await opener.evaluate((el) => el === document.activeElement));
+        await focusOn(opener);
         await page
           .getByRole("navigation", { name: "Main navigation" })
           .getByRole("link", { name: "Dashboard", exact: true })
@@ -138,9 +155,16 @@ try {
           .getByRole("link", { name: "Add account", exact: true })
           .click();
         await dialog.waitFor();
+        await page.waitForFunction(() =>
+          document
+            .querySelector('[role="dialog"]')
+            ?.contains(document.activeElement),
+        );
         assert.equal(new URL(page.url()).pathname, "/accounts");
         assert.notEqual(
-          await dialog.evaluate((el) => getComputedStyle(el).backgroundColor),
+          await dialog
+            .locator(".mat-mdc-dialog-surface")
+            .evaluate((el) => getComputedStyle(el).backgroundColor),
           "rgba(0, 0, 0, 0)",
         );
         assert.equal(
@@ -197,10 +221,46 @@ try {
           .getByLabel("Signed change (RSD)", { exact: true })
           .fill("-10.05");
         await change.getByLabel("Date", { exact: true }).fill("2026-02-01");
+        let adjustmentWrites = 0;
+        const countWrite = (request) => {
+          if (
+            request.method() === "POST" &&
+            request.url().endsWith("/adjustments")
+          )
+            adjustmentWrites++;
+        };
+        page.on("request", countWrite);
+        await change
+          .getByLabel("Signed change (RSD)", { exact: true })
+          .fill("−2.31");
         await change
           .getByRole("button", { name: "Review change", exact: true })
           .click();
-        await page.getByText(/Review: change Browser cash by -10.05/).waitFor();
+        await change.locator("mat-error").waitFor();
+        assert.equal(
+          await change
+            .getByRole("button", {
+              name: "Confirm balance change",
+              exact: true,
+            })
+            .count(),
+          0,
+        );
+        assert.equal(adjustmentWrites, 0);
+        await page.screenshot({
+          path: join(artifacts, size + "-known-149.png"),
+          fullPage: true,
+        });
+        page.off("request", countWrite);
+        await change
+          .getByLabel("Signed change (RSD)", { exact: true })
+          .fill("-10.05");
+        await change
+          .getByRole("button", { name: "Review change", exact: true })
+          .click();
+        await page
+          .getByText(/Review: change Browser cash by −10\.05 RSD/)
+          .waitFor();
         const adjusted = page.waitForResponse(
           (r) =>
             r.url().endsWith("/adjustments") && r.request().method() === "POST",
@@ -208,7 +268,12 @@ try {
         await change
           .getByRole("button", { name: "Confirm balance change", exact: true })
           .click();
-        assert.equal((await adjusted).status(), 201);
+        const adjustmentResponse = await adjusted;
+        assert.equal(adjustmentResponse.status(), 201);
+        assert.equal(
+          adjustmentResponse.request().postDataJSON().amountMinor,
+          "-1005",
+        );
         await page
           .getByText("Feb 1, 2026 · adjustment", { exact: true })
           .waitFor();
@@ -235,6 +300,7 @@ try {
           .getByRole("button", { name: "Save changes", exact: true })
           .click();
         assert.equal((await updated).status(), 200);
+        await dialog.waitFor({ state: "hidden" });
         await page
           .getByRole("button", { name: "View Renamed cash", exact: true })
           .waitFor();
@@ -277,6 +343,12 @@ try {
         await page
           .getByRole("button", { name: "Edit account", exact: true })
           .click();
+        await dialog.waitFor();
+        await page.waitForFunction(
+          () =>
+            document.querySelector('select[formcontrolname="currency"]')
+              ?.disabled,
+        );
         assert.equal(
           await page.locator('select[formcontrolname="currency"]').isDisabled(),
           true,
@@ -284,6 +356,7 @@ try {
         await page
           .getByRole("button", { name: "Cancel edit", exact: true })
           .click();
+        await dialog.waitFor({ state: "hidden" });
         const archived = page.waitForResponse((r) =>
           r.url().endsWith("/archive"),
         );
@@ -349,6 +422,11 @@ try {
         .click();
       await opener.click();
       await dialog.waitFor();
+      await page.waitForFunction(() =>
+        document
+          .querySelector('[role="dialog"]')
+          ?.contains(document.activeElement),
+      );
       const f = dialog
         .locator("form")
         .filter({ has: page.getByLabel("Opening balance", { exact: true }) });
@@ -387,12 +465,189 @@ try {
         fullPage: true,
       });
     });
+    await check(
+      `${size}: history initial and continuation retry preserve all rows`,
+      async () => {
+        // Use real ledger pages; intercept only the two transient failures.
+        const accountPath = `/api/v1/households/${household.id}/accounts/${accountId}`;
+        const headers = {
+          Origin: base,
+          Cookie: cookie,
+          "Content-Type": "application/json",
+        };
+        let account = await (
+          await fetch(base + accountPath, { headers })
+        ).json();
+        for (let i = 0; i < 49; i++) {
+          const response = await fetch(base + accountPath + "/adjustments", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              amountMinor: "1",
+              movementDate: "2026-03-01",
+              version: account.version,
+            }),
+          });
+          assert.equal(response.status, 201, await response.clone().text());
+          account = await response.json();
+        }
+        const historyUrl = `**${accountPath}/movements?*`;
+        let failInitial = true,
+          failMore = true;
+        const cursors = [];
+        await page.route(historyUrl, async (route) => {
+          const cursor = new URL(route.request().url()).searchParams.get(
+            "cursor",
+          );
+          cursors.push(cursor);
+          if ((!cursor && failInitial) || (cursor && failMore)) {
+            if (cursor) failMore = false;
+            else failInitial = false;
+            await route.fulfill({
+              status: 503,
+              json: {
+                error: {
+                  code: "DATABASE_UNAVAILABLE",
+                  message: "Temporary audit failure",
+                },
+              },
+            });
+          } else await route.continue();
+        });
+        const rowButton = page.getByRole("button", {
+          name: "View Renamed cash",
+          exact: true,
+        });
+        await rowButton.click();
+        await page
+          .getByRole("button", { name: "Retry history", exact: true })
+          .click();
+        await page.locator(".movement").nth(49).waitFor();
+        assert.equal(await page.locator(".movement").count(), 50);
+        const firstRows = await page.locator(".movement").allTextContents();
+        await page
+          .getByRole("button", { name: "Load more history", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Retry history", exact: true })
+          .waitFor();
+        assert.deepEqual(
+          await page.locator(".movement").allTextContents(),
+          firstRows,
+        );
+        await page
+          .getByRole("button", { name: "Retry history", exact: true })
+          .click();
+        await page.locator(".movement").nth(51).waitFor();
+        assert.equal(await page.locator(".movement").count(), 52);
+        assert.deepEqual(cursors.slice(0, 2), [null, null]);
+        assert.ok(cursors[2]);
+        assert.equal(cursors[2], cursors[3]);
+        assert.equal(
+          await page
+            .getByRole("button", { name: "Load more history", exact: true })
+            .count(),
+          0,
+        );
+        await page.unroute(historyUrl);
+        await page
+          .getByRole("button", { name: "Close details", exact: true })
+          .click();
+        await focusOn(rowButton);
+      },
+    );
+    if (size === "desktop") {
+      await check(
+        "EN/RU/SR × 1440/320/390/430: long names, balances, filters, details and axe",
+        async () => {
+          const largeRow = page
+            .locator(".accountrow")
+            .filter({ hasText: "Large balance" });
+          // Exercise a full 100-character name through the actual editor.
+          await largeRow.locator("button").click();
+          await page
+            .getByRole("button", { name: "Edit account", exact: true })
+            .click();
+          const longName = "Long account ".repeat(8).slice(0, 100);
+          await dialog.getByLabel("Name", { exact: true }).fill(longName);
+          await dialog
+            .getByRole("button", { name: "Save changes", exact: true })
+            .click();
+          await dialog.waitFor({ state: "hidden" });
+          await page
+            .getByRole("button", { name: "Close details", exact: true })
+            .click();
+          for (const language of ["en", "ru", "sr"]) {
+            await page.locator("#app-language").selectOption(language);
+            for (const width of [1440, 320, 390, 430]) {
+              await page.setViewportSize({ width, height: 844 });
+              const row = page
+                .locator(".accountrow")
+                .filter({ hasText: longName });
+              const locale = { en: "en-US", ru: "ru-RU", sr: "sr-Latn-RS" }[
+                language
+              ];
+              const whole = new Intl.NumberFormat(locale, {
+                maximumFractionDigits: 0,
+              }).format(90071992547409n);
+              const separator = new Intl.NumberFormat(locale)
+                .formatToParts(1.1)
+                .find((part) => part.type === "decimal").value;
+              assert.deepEqual(await row.locator("strong").allTextContents(), [
+                `${whole}${separator}91 RSD`,
+                `0${separator}00 RSD`,
+                `${whole}${separator}91 RSD`,
+              ]);
+              assert.ok((await row.textContent()).includes("RSD"));
+              await row.locator("button").click();
+              await page.locator(".movement").waitFor();
+              assert.equal(
+                await page.locator("#detail-heading").textContent(),
+                longName,
+              );
+              assert.ok(
+                await page.evaluate(
+                  () => document.documentElement.scrollWidth <= innerWidth,
+                ),
+              );
+              await axe(page);
+              const overflow = await page.evaluate(
+                () => document.documentElement.scrollWidth - innerWidth,
+              );
+              measurements.push({ language, width, overflow });
+              await page.screenshot({
+                path: join(artifacts, `${language}-${width}-details.png`),
+                fullPage: true,
+              });
+              await page.locator(".detail-head button").click();
+              await focusOn(row.locator("button"));
+              await page.locator(".filter select").selectOption("archived");
+              await page.locator(".empty").waitFor();
+              assert.equal(await page.locator(".accountrow").count(), 0);
+              await page.locator(".filter select").selectOption("all");
+              await row.waitFor();
+            }
+          }
+        },
+      );
+    }
     await context.close();
   }
   assert.deepEqual(errors, []);
   await writeFile(
     join(artifacts, "report.json"),
-    JSON.stringify({ checks, errors }, null, 2),
+    JSON.stringify(
+      {
+        commit,
+        browser: browser.version(),
+        checkedAt: new Date().toISOString(),
+        checks,
+        measurements,
+        errors,
+      },
+      null,
+      2,
+    ),
   );
   console.log(
     `Accounts browser verification passed (${checks.length} groups; desktop/mobile, axe, real Worker/D1).`,
