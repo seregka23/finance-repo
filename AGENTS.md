@@ -125,22 +125,26 @@ dependencies. Finish and inspect each handoff before starting the next agent.
 
 ## Task decomposition
 
-For a task in one area, assign it to the responsible specialist as a single
-unit when practical. Break work spanning multiple areas into well-defined
-assignments that each specialist can complete and validate.
+Before implementation, publish a concise task breakdown in commentary. For
+each task, include its ID, expected result, specialist owner, dependencies, and
+status. A simple list is sufficient. Keep the breakdown current as work proceeds.
+For a small task in one area, use one assignment. Split multi-stage work into
+coherent, verifiable outcomes and include only the specialist roles it needs.
 
-Each assignment should include:
+Each subagent assignment must be self-contained and include:
 
-- The goal and expected behavior.
-- Relevant context and requirements.
-- Files or directories the agent owns for the task.
-- Relevant input and output contracts.
-- Dependencies on other subtasks.
-- Acceptance criteria and appropriate validation.
-- Constraints, including files the agent must not modify.
+- Task ID, goal, expected behavior, and acceptance criteria.
+- File ownership, allowed edit boundaries, and relevant constraints.
+- Entry paths from the issue or targeted discovery, relevant bounded graph
+  results when available, and the concrete question the specialist must resolve.
+- Dependencies and the necessary input/output contracts or prior task results.
+- Applicable instruction and skill references, required checks, and the reporting
+  requirements in this document.
 
-Prefer tasks with clear boundaries and verifiable outcomes. Keep related
-changes together when splitting them would create unnecessary coordination.
+For a fresh specialist, prefer `fork_turns="none"` when supported and provide
+the assignment and required instruction references explicitly. Follow applicable
+model-launch constraints. Agents share the workspace, so ownership boundaries
+remain necessary regardless of the conversation context passed at launch.
 
 Identify dependencies before starting implementation:
 
@@ -154,15 +158,17 @@ Identify dependencies before starting implementation:
 
 ## Coordination
 
-For features spanning multiple parts of the application:
+1. Delegate the ready task to its owner in dependency order under the sequential
+   scheduling policy above, then wait for its result.
+2. Inspect the returned task status, outcome, focused diff, and check results
+   against its acceptance criteria. Return defects or incomplete work to the
+   owner before accepting the task as complete.
+3. Send the next dependent specialist the contracts and results it needs, along
+   with its self-contained assignment. Update the task breakdown's statuses.
+4. Verify the integrated result and account for every task's final status.
 
-1. Identify backend, frontend, and database responsibilities.
-2. Agree on API and data contracts.
-3. Assign ownership of files and shared resources.
-4. Delegate specialist work sequentially in dependency order, waiting for and
-   inspecting each result before launching the next specialist.
-5. Wait for the required results and assign integration fixes to the responsible
-   specialists.
+Read implementation details to resolve a concrete integration question and
+record the reason under "Context expansion" when the read expands scope.
 
 If an agent reports a blocker or contract mismatch, resolve it before
 continuing dependent work.
@@ -184,7 +190,8 @@ to proceed or would materially change the result.
 ## Final response
 
 Summarize the outcome, meaningful changes, validation performed, and any
-remaining limitations or risks. Keep the response concise and practical.
+remaining limitations or risks. Include the final status of each task in the
+breakdown. Keep the response concise and practical.
 
 ### Mandatory agent, model, reasoning, skill, time, and token report
 
