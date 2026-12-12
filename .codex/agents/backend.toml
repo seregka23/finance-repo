@@ -59,6 +59,13 @@ Return a concise summary of:
 3. Tests and checks performed.
 4. Outstanding issues or dependencies.
 
+Follow the self-contained assignment and task handoff contract in the root
+AGENTS.md. Return the task ID, completed or blocked status, outcome, changed
+files, input/output contract changes, checks and their actual results, and
+unresolved dependencies with your report below. Include the existing context
+and execution evidence. Return work outside your assigned boundaries to the
+orchestrator for assignment to its owner.
+
 Follow "Selecting files for context" in the root AGENTS.md. Use provided entry
 paths and fresh graph results before broad reading; when needed, run
 `npm run context:files -- <file> dependencies 1 20` from the repository root.
