@@ -12,6 +12,7 @@ import { AccountsService } from './accounts.service';
 import type { Account, Movement, MovementPage } from './account.model';
 import { Api, ApiError } from '../../core/api';
 import { Workspace } from '../../core/workspace';
+import { Localization } from '../../core/i18n/localization';
 
 beforeEach(() => localStorage.setItem('family-finance-language', 'en'));
 afterEach(() => localStorage.removeItem('family-finance-language'));
@@ -356,6 +357,38 @@ describe('account household boundaries', () => {
     element.querySelector<HTMLButtonElement>('.pagehead button')!.click();
     await fixture.whenStable();
     expect(overlay.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe('2026-01-02');
+  });
+
+  it.each([
+    ['en', '+1012.34', '+1,012.34 EUR', 'Nov 24, 2026. Confirm'],
+    ['ru', '+1012.34', '+1\u00a0012,34 EUR', '24 нояб. 2026 г. Подтвердите'],
+    ['sr', '+1012.34', '+1.012,34 EUR', '24. 11. 2026. Potvrdite'],
+    ['en', '-1012.34', '−1,012.34 EUR', 'Nov 24, 2026. Confirm'],
+    ['ru', '-1012,34', '−1\u00a0012,34 EUR', '24 нояб. 2026 г. Подтвердите'],
+    ['sr', '1012,34', '+1.012,34 EUR', '24. 11. 2026. Potvrdite'],
+  ] as const)('localizes the %s balance review for %s', async (language, input, amount, date) => {
+    const euro: Account = { ...account('euro', 'Euro savings'), currency: 'EUR' };
+    const { fixture, element, service } = await setup(async () => ({ accounts: [euro] }));
+    service.get.mockResolvedValue(euro);
+    service.movements.mockResolvedValue({ movements: [], nextCursor: null });
+    await (await TestbedHarnessEnvironment.loader(fixture).getHarness(
+      MatButtonHarness.with({ text: euro.name }),
+    )).click();
+    TestBed.inject(Localization).set(language);
+    const field = element.querySelector<HTMLInputElement>('[formcontrolname="amount"]')!;
+    const dateField = element.querySelector<HTMLInputElement>('[formcontrolname="date"]')!;
+    field.value = input;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    dateField.value = '2026-11-24';
+    dateField.dispatchEvent(new Event('input', { bubbles: true }));
+    await fixture.whenStable();
+    field.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await fixture.whenStable();
+    const review = field.form!.querySelector('[role="status"]')!.textContent!;
+    expect(review).toContain(amount);
+    expect(review).toContain(date);
+    expect(review).not.toContain('..');
+    expect(service.adjust).not.toHaveBeenCalled();
   });
 
   it('starts a new adjustment when opening a different account or creating one', async () => {
