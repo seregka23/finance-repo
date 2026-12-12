@@ -164,6 +164,12 @@ export class Accounts {
   private readonly adjustmentMinor = computed(() =>
     decimalToMinor(this.adjustmentValue().amount, true, this.i18n.locale()),
   );
+  protected readonly adjustmentAmount = computed(() => {
+    const minor = this.adjustmentMinor();
+    const account = this.selected();
+    if (minor === null || !account) return '';
+    return `${minor.startsWith('-') ? '' : '+'}${this.format(minor, account.currency)}`;
+  });
   protected readonly adjustmentErrors = computed(() => {
     if (!this.adjustmentSubmitted()) return {};
     const minor = this.adjustmentMinor();

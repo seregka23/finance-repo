@@ -446,8 +446,8 @@ export const sr: Record<Message, string> = {
   'Restore {name}': 'Vrati {name}',
   'Signed change ({currency})': 'Promena sa predznakom ({currency})',
   'e.g. +10.00 or -10.00': 'npr. +10.00 ili -10.00',
-  'Review: change {name} by {amount} {currency} on {date}. Confirm to record it.':
-    'Proverite: promena računa {name} za {amount} {currency} na datum {date}. Potvrdite da biste je zabeležili.',
+  'Review: change {name} by {amount} on {date}. Confirm to record it.':
+    'Proverite: promena računa {name} za {amount} na datum {date} Potvrdite da biste je zabeležili.',
   inactive: 'neaktivan',
   cash: 'gotovina',
   bank: 'banka',

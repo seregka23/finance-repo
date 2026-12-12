@@ -442,8 +442,8 @@ export const ru = {
   'Restore {name}': 'Восстановить {name}',
   'Signed change ({currency})': 'Изменение со знаком ({currency})',
   'e.g. +10.00 or -10.00': 'например, +10.00 или -10.00',
-  'Review: change {name} by {amount} {currency} on {date}. Confirm to record it.':
-    'Проверьте: изменение счёта {name} на {amount} {currency} от {date}. Подтвердите запись.',
+  'Review: change {name} by {amount} on {date}. Confirm to record it.':
+    'Проверьте: изменение счёта {name} на {amount} от {date} Подтвердите запись.',
   inactive: 'неактивен',
   cash: 'наличные',
   bank: 'банк',

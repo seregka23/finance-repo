@@ -214,11 +214,10 @@
                   <p role="status">
                     {{
                       i18n.t(
-                        'Review: change {name} by {amount} {currency} on {date}. Confirm to record it.',
+                        'Review: change {name} by {amount} on {date}. Confirm to record it.',
                         {
                           name: row.name,
-                          amount: adjustment.controls.amount.value,
-                          currency: row.currency,
+                          amount: adjustmentAmount(),
                           date: dateOnly(adjustment.controls.date.value),
                         }
                       )
