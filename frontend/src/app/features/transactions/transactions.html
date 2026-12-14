@@ -60,7 +60,7 @@
   <div id="recurring-transaction-panel" [hidden]="!recurringOpen()">
     @if (recurringOpen()) {
       @if (api.selectedId(); as householdId) {
-        <app-recurring-transactions [householdId]="householdId" />
+        <app-recurring-transactions [householdId]="householdId" [sourceRule]="sourceRule()" (transactionOpened)="openGenerated($event)" />
       }
     }
   </div>
@@ -241,6 +241,9 @@
         <p>
           <strong>{{ label(row) }}</strong> · {{ i18n.t(row.type) }} · {{ i18n.t(row.status) }}
         </p>
+        @if (row.recurringRule; as rule) {
+          <p>{{ i18n.t('Recurring transaction') }}: <button matButton type="button" (click)="openRecurring(rule.id)">{{ rule.title }}</button></p>
+        }
         <p>{{ row.transactionDate }} · {{ amount(row) }}</p>
         <p>
           {{ i18n.t('Account') }}: {{ account(row.accountId || row.fromAccountId)?.name }}

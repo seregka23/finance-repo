@@ -12,6 +12,9 @@ import { RecurringTransactions } from './recurring-transactions';
 it('validates a foreign-currency plan, sends the localized amount and rate, and displays safe errors', async () => {
   const request = vi.fn().mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({
     id: 'rule',
+    type: 'expense',
+    version: 1,
+    disabledAt: null,
     title: 'Интернет',
     accountId: 'euro',
     accountName: 'Euro',
@@ -38,7 +41,7 @@ it('validates a foreign-currency plan, sends the localized amount and rate, and 
       {
         provide: CategoriesService,
         useValue: {
-          listEligible: async () => ({ categories: [{ id: 'utilities', name: 'Utilities' }] }),
+          listEligible: async (_id: string, type: string) => ({ categories: type === 'expense' ? [{ id: 'utilities', name: 'Utilities', type: 'expense' }] : [] }),
         },
       },
       { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
@@ -57,8 +60,9 @@ it('validates a foreign-currency plan, sends the localized amount and rate, and 
     control.value = value;
     control.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  setValue(selects[0], 'euro');
-  setValue(selects[1], 'utilities');
+  const selectByLabel = (label: string) => Array.from(selects).find(control => control.closest('mat-form-field')?.querySelector('mat-label')?.textContent?.trim() === label)!;
+  setValue(selectByLabel('Счёт'), 'euro');
+  setValue(selectByLabel('Категория'), 'utilities');
   await fixture.whenStable();
   const fields = overlay.querySelectorAll('input');
   expect(fields).toHaveLength(4);
@@ -76,6 +80,7 @@ it('validates a foreign-currency plan, sends the localized amount and rate, and 
   save.click();
   await fixture.whenStable();
   expect(request).toHaveBeenNthCalledWith(2, '/households/home/recurring-transactions', 'POST', {
+    type: 'expense',
     title: 'Интернет',
     accountId: 'euro',
     categoryId: 'utilities',

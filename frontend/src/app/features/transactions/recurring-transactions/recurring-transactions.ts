@@ -1,13 +1,15 @@
 import {
   afterNextRender,
   Component,
+  effect,
+  output,
   computed,
   DestroyRef,
   ElementRef,
   inject,
   Injector,
   input,
-  OnInit,
+  untracked,
   signal,
   TemplateRef,
   viewChild,
@@ -39,6 +41,9 @@ import { AccountsService } from '../../accounts/accounts.service';
 import { CategoriesService, Category } from '../../categories/categories.service';
 
 interface RecurringTransaction {
+  type: 'expense' | 'income';
+  version: number;
+  disabledAt: string | null;
   id: string;
   title: string;
   accountId: string;
@@ -57,7 +62,7 @@ type Choices =
   | { status: 'loading' | 'error' }
   | { status: 'ready'; accounts: Account[]; categories: Category[] };
 
-const fields = { title: '', accountId: '', categoryId: '', amount: '', day: '', rate: '' };
+const fields = { type: 'expense', title: '', accountId: '', categoryId: '', amount: '', day: '', rate: '' };
 const lastErrors: Record<string, string> = {
   CREATOR_INACTIVE: 'The person who set up this recurring transaction no longer has access.',
   ACCOUNT_NOT_ELIGIBLE: 'The account is no longer available for expenses.',
@@ -83,8 +88,17 @@ function monthlyDay(value: string): number {
   templateUrl: './recurring-transactions.html',
   styleUrl: './recurring-transactions.css',
 })
-export class RecurringTransactions implements OnInit {
+export class RecurringTransactions {
   readonly householdId = input.required<string>();
+  readonly sourceRule = input<{id: string} | null>(null);
+  readonly transactionOpened = output<string>();
+  protected readonly editing = signal<RecurringTransaction | null>(null);
+  protected readonly historyRule = signal<RecurringTransaction | null>(null);
+  protected readonly history = signal<{id: string; transactionDate: string; type: string; amountMinor: string; currency: string; status: string}[]>([]);
+  protected readonly historyLoading = signal(false);
+  protected readonly historyError = signal('');
+  protected readonly conflict = signal(false);
+  private historyGeneration = 0;
   protected readonly i18n = inject(Localization);
   private readonly api = inject(Api);
   private readonly accountsService = inject(AccountsService);
@@ -92,6 +106,8 @@ export class RecurringTransactions implements OnInit {
   private readonly dialogs = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
+  private readonly historyHeading = viewChild<ElementRef<HTMLElement>>('historyHeading');
+  protected readonly hasCategories = computed(() => { const choices = this.choices(); return choices.status === 'ready' && choices.categories.length > 0; });
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   private readonly editor = viewChild.required<TemplateRef<unknown>>('editor');
   private readonly confirmation = viewChild.required<TemplateRef<unknown>>('confirmation');
@@ -106,7 +122,7 @@ export class RecurringTransactions implements OnInit {
   });
   protected readonly categories = computed(() => {
     const choices = this.choices();
-    return choices.status === 'ready' ? choices.categories : [];
+    return choices.status === 'ready' ? choices.categories.filter(category => category.type === this.draft().type) : [];
   });
   protected readonly canCreate = computed(
     () =>
@@ -114,7 +130,7 @@ export class RecurringTransactions implements OnInit {
       !this.loadError() &&
       !this.busy() &&
       !!this.accounts().length &&
-      !!this.categories().length,
+      this.hasCategories(),
   );
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -131,6 +147,7 @@ export class RecurringTransactions implements OnInit {
     this.draft,
     (path) => {
       for (const field of [
+        path.type,
         path.title,
         path.accountId,
         path.categoryId,
@@ -181,12 +198,29 @@ export class RecurringTransactions implements OnInit {
   );
 
   constructor() {
+    effect(() => {
+      this.householdId();
+      untracked(() => {
+        this.historyGeneration++;
+        this.dialogRef?.close();
+        this.items.set([]);
+        this.historyRule.set(null);
+        this.history.set([]);
+        this.historyLoading.set(false);
+        this.historyError.set('');
+        this.editing.set(null);
+        this.error.set('');
+        this.status.set('');
+        this.busy.set(false);
+        void this.load();
+        void this.loadChoices();
+      });
+    });
+    effect(() => {
+      const source = this.sourceRule();
+      if (source) void this.showHistory(source.id);
+    });
     this.destroyRef.onDestroy(() => this.dialogRef?.close());
-  }
-
-  ngOnInit(): void {
-    void this.load();
-    void this.loadChoices();
   }
 
   private active(householdId: string): boolean {
@@ -201,15 +235,16 @@ export class RecurringTransactions implements OnInit {
     const id = this.householdId();
     this.choices.set({ status: 'loading' });
     try {
-      const [{ accounts }, { categories }] = await Promise.all([
+      const [{ accounts }, { categories }, income] = await Promise.all([
         this.accountsService.list(id),
         this.categoriesService.listEligible(id, 'expense'),
+        this.categoriesService.listEligible(id, 'income'),
       ]);
       if (this.active(id)) {
         this.choices.set({
           status: 'ready',
           accounts: accounts.filter((account) => account.status === 'active'),
-          categories,
+          categories: [...categories, ...income.categories],
         });
       }
     } catch (error) {
@@ -251,8 +286,65 @@ export class RecurringTransactions implements OnInit {
 
   protected create(event: Event): void {
     if (this.dialogRef || !this.canCreate()) return;
-    this.ruleForm().reset(fields);
+    this.editing.set(null);
+    const choices = this.choices();
+    this.ruleForm().reset({...fields, type: choices.status === 'ready' && !choices.categories.some(c => c.type === 'expense') ? 'income' : 'expense'});
     this.open(event);
+  }
+
+  protected changeType(): void {
+    if (!this.categories().some(c => c.id === this.draft().categoryId))
+      this.ruleForm.categoryId().value.set('');
+  }
+
+  protected edit(event: Event, row: RecurringTransaction): void {
+    if (this.dialogRef || row.disabledAt) return;
+    this.editing.set(row);
+    this.ruleForm().reset({type: row.type, title: row.title, accountId: row.accountId,
+      categoryId: row.categoryId, amount: `${BigInt(row.amountMinor) / 100n}${new Intl.NumberFormat(this.i18n.locale()).formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.'}${row.amountMinor.padStart(3, '0').slice(-2)}`,
+      day: String(row.dayOfMonth), rate: row.exchangeRate ?? ''});
+    this.open(event);
+  }
+
+  protected async reloadEditor(): Promise<void> {
+    const row = this.editing();
+    const id = this.householdId();
+    if (!row) return;
+    try {
+      const fresh = await this.api.request<RecurringTransaction>(`${this.base(id)}/${encodeURIComponent(row.id)}`);
+      if (!this.active(id)) return;
+      this.editing.set(fresh);
+      this.conflict.set(false);
+      this.error.set('');
+    } catch (error) {
+      const message = await this.api.handleError(error);
+      if (this.active(id)) this.error.set(message);
+    }
+  }
+
+  protected async showHistory(ruleId: string): Promise<void> {
+    const id = this.householdId();
+    const generation = ++this.historyGeneration;
+    this.historyRule.set(null);
+    this.history.set([]);
+    this.historyLoading.set(true);
+    this.historyError.set('');
+    try {
+      const [rule, result] = await Promise.all([
+        this.api.request<RecurringTransaction>(`${this.base(id)}/${encodeURIComponent(ruleId)}`),
+        this.api.request<{transactions: {id: string; transactionDate: string; type: string; amountMinor: string; currency: string; status: string}[]}>(`${this.base(id)}/${encodeURIComponent(ruleId)}/transactions`),
+      ]);
+      if (this.active(id) && generation === this.historyGeneration) {
+        this.historyRule.set(rule);
+        this.history.set(result.transactions);
+        afterNextRender(() => this.historyHeading()?.nativeElement.focus(), {injector: this.injector});
+      }
+    } catch (error) {
+      const message = await this.api.handleError(error);
+      if (this.active(id) && generation === this.historyGeneration) this.historyError.set(message);
+    } finally {
+      if (this.active(id) && generation === this.historyGeneration) this.historyLoading.set(false);
+    }
   }
 
   protected confirmStop(event: Event, row: RecurringTransaction): void {
@@ -264,6 +356,7 @@ export class RecurringTransactions implements OnInit {
     if (!this.active(id)) return;
     const opener = event.currentTarget as HTMLButtonElement;
     this.error.set('');
+    this.conflict.set(false);
     this.stopping.set(row);
     const ref = this.dialogs.open(row ? this.confirmation() : this.editor(), {
       role: row ? 'alertdialog' : 'dialog',
@@ -302,14 +395,17 @@ export class RecurringTransactions implements OnInit {
   }
 
   private async save(): Promise<void> {
-    const { title, accountId, categoryId, amount, day, rate } = this.draft();
+    const { type, title, accountId, categoryId, amount, day, rate } = this.draft();
     const amountMinor = this.amountMinor(amount);
     const dayOfMonth = monthlyDay(day);
     const exchangeRate = this.needsRate() ? this.fixedRate(rate) : null;
     if (this.stopping() || !amountMinor || !dayOfMonth || (this.needsRate() && !exchangeRate))
       return;
     await this.mutate(async (id) => {
-      const rule = await this.api.request<RecurringTransaction>(this.base(id), 'POST', {
+      const editing = this.editing();
+      const rule = await this.api.request<RecurringTransaction>(editing ? `${this.base(id)}/${encodeURIComponent(editing.id)}` : this.base(id), editing ? 'PATCH' : 'POST', {
+        type,
+        ...(editing ? {version: editing.version} : {}),
         title: title.trim(),
         accountId,
         categoryId,
@@ -317,8 +413,11 @@ export class RecurringTransactions implements OnInit {
         dayOfMonth,
         ...(exchangeRate ? { exchangeRate } : {}),
       });
-      if (this.active(id)) this.items.update((items) => [...items, rule]);
-    }, 'Recurring transaction added.');
+      if (this.active(id)) {
+        this.items.update((items) => this.editing() ? items.map(item => item.id === rule.id ? rule : item) : [...items, rule]);
+        if (this.historyRule()?.id === rule.id) this.historyRule.set(rule);
+      }
+    }, this.editing() ? 'Recurring transaction updated.' : 'Recurring transaction added.');
   }
 
   protected async stop(): Promise<void> {
@@ -326,7 +425,10 @@ export class RecurringTransactions implements OnInit {
     if (!row) return;
     await this.mutate(async (id) => {
       await this.api.request(`${this.base(id)}/${encodeURIComponent(row.id)}`, 'DELETE');
-      if (this.active(id)) this.items.update((items) => items.filter((item) => item.id !== row.id));
+      if (this.active(id)) {
+        this.items.update((items) => items.filter((item) => item.id !== row.id));
+        if (this.historyRule()?.id === row.id) void this.showHistory(row.id);
+      }
     }, 'Recurring transaction stopped.');
   }
 
@@ -347,7 +449,10 @@ export class RecurringTransactions implements OnInit {
     } catch (error) {
       if (!this.active(id)) return;
       const message = await this.api.handleError(error);
-      if (this.active(id)) this.error.set(message);
+      if (this.active(id)) {
+        this.error.set(error instanceof ApiError && error.status === 409 ? 'This rule changed. Reload its version, then retry saving your changes.' : message);
+        this.conflict.set(error instanceof ApiError && error.status === 409);
+      }
     } finally {
       if (this.active(id)) this.busy.set(false);
     }

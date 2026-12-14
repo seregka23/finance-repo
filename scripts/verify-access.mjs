@@ -1698,8 +1698,37 @@ async function verify() {
       const { items } = await api(rules, stranger);
       const updated = items.find(({ id }) => id === rule.id);
       assert.ok(updated.nextDate > rule.nextDate);
+      assert.equal(transaction.recurringRule.id, rule.id);
+      assert.equal((await api(`${path}/transactions/${transaction.id}`, stranger)).recurringRule.id, rule.id);
+      const incomeCategory = await api(`${path}/categories`, stranger, {
+        method: "POST", status: 201, body: {name:"Recurring salary",type:"income"},
+      });
+      const change = {
+        type:"income", title:"Edited recurring salary", accountId:account.id,
+        categoryId:incomeCategory.id, amountMinor:"10000",dayOfMonth:8,version:updated.version,
+      };
+      const edited = await api(`${rules}/${rule.id}`,stranger,{method:"PATCH",body:change});
+      assert.equal(edited.type,"income");
+      assert.ok(edited.version > updated.version);
+      assert.equal(edited.nextDate,updated.nextDate);
+      await api(`${rules}/${rule.id}`,stranger,{method:"PATCH",body:change,status:409});
+      await api(`${rules}/${rule.id}`,owner,{method:"PATCH",body:change,status:404});
+      await run(rule.nextDate);
+      assert.equal((await posted()).length,1);
+      await Promise.all([run(edited.nextDate),run(edited.nextDate)]);
+      const history = await api(`${rules}/${rule.id}/transactions`,stranger);
+      assert.equal(history.transactions.length,2);
+      const received = history.transactions.find(({type})=>type==="income");
+      assert.equal(received.amountMinor,"10000");
+      assert.equal(received.merchant,"Edited recurring salary");
+      assert.equal(history.transactions.find(({id})=>id===transaction.id).type,"expense");
+      await api(`${rules}/${rule.id}/transactions`,owner,{status:404});
+      assert.equal((await api(`${path}/accounts/${account.id}`,stranger)).balanceMinor,"101500");
+      const afterIncome = await api(`${rules}/${rule.id}`,stranger);
       await api(`${rules}/${rule.id}`, stranger, { method: "DELETE", status: 204 });
-      await run(updated.nextDate);
+      await run(afterIncome.nextDate);
+      assert.equal((await api(`${rules}/${rule.id}/transactions`,stranger)).transactions.length,2);
+      assert.ok((await api(`${path}/transactions/${transaction.id}`,stranger)).recurringRule.disabledAt);
       assert.deepEqual((await posted()).map(({ id }) => id), [transaction.id]);
       const tooExpensive = await api(rules, stranger, {
         method: "POST",
@@ -1718,7 +1747,7 @@ async function verify() {
       );
       assert.equal(pending.lastError, "INSUFFICIENT_FUNDS");
       assert.equal(pending.nextDate, tooExpensive.nextDate);
-      assert.equal((await api(`${path}/accounts/${account.id}`, stranger)).balanceMinor, "91500");
+      assert.equal((await api(`${path}/accounts/${account.id}`, stranger)).balanceMinor, "101500");
       await api(`${rules}/${tooExpensive.id}`, stranger, { method: "DELETE", status: 204 });
     },
   );

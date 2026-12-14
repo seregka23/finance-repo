@@ -188,19 +188,60 @@ async function run() {
       const title = recurring.getByText("Browser video subscription", { exact: true });
       await title.waitFor();
       await axe(recurringPage, "320px recurring transactions list");
+      await screenshot(recurringPage, "recurring-list-320");
+      const ruleRow = recurring.locator('li.rule').filter({hasText: 'Browser video subscription'});
+      await ruleRow.getByRole('button', {name: 'Edit', exact: true}).click();
+      await editor.getByLabel(/^Name/).fill('Browser income subscription');
+      await editor.getByLabel(/^Amount/).fill('110.00');
+      await editor.getByLabel(/^Type/).selectOption('income');
+      assert.equal(await editor.getByLabel(/^Category/).inputValue(), '');
+      assert.equal(await editor.getByLabel(/^Category/).locator('option').filter({hasText: 'Subscriptions'}).count(), 0);
+      await editor.getByLabel(/^Category/).selectOption({label: 'Recurring salary'});
+      await editor.getByRole('button', {name: 'Save', exact: true}).click();
+      await editor.waitFor({state: 'hidden'});
+      const editedTitle = recurring.getByRole('heading', {name: 'Browser income subscription', exact: true});
+      await editedTitle.waitFor();
+      const editedRow = recurring.locator('li.rule').filter({hasText: 'Browser income subscription'});
+      assert.match(await editedRow.innerText(), /income/);
+      assert.match(await editedRow.innerText(), /110/);
+      await editedRow.getByRole('button', {name: 'Edit', exact: true}).click();
+      assert.equal(await editor.getByLabel(/^Amount/).inputValue(), '110.00');
+      assert.equal(await editor.getByLabel(/^Type/).inputValue(), 'income');
+      await editor.getByRole('button', {name:'Cancel',exact:true}).click();
+      await editedRow.getByRole('button', {name:'History',exact:true}).click();
+      await recurring.getByRole('heading', {name:'Browser income subscription · History'}).waitFor();
+      await recurring.getByText('No generated transactions yet.', {exact:true}).waitFor();
+
       await recurring
         .getByRole("button", {
-          name: "Stop recurring transaction: Browser video subscription",
+          name: "Stop recurring transaction: Browser income subscription",
           exact: true,
         })
         .click();
       const confirm = recurringPage.getByRole("alertdialog");
       await confirm.getByRole("button", { name: "Stop", exact: true }).click();
       await confirm.waitFor({ state: "hidden" });
-      await title.waitFor({ state: "hidden" });
+      await editedRow.waitFor({ state: "hidden" });
       await recurringPage.unroute("**/api/v1/households/*/members");
       await recurringPage.reload();
-      await recurringPage.getByText("YouTube subscription", { exact: true }).waitFor();
+      await recurringPage.getByText("YouTube subscription", { exact: true }).first().click();
+      const source = recurringPage.locator('.detail').getByRole('button', {name:'Edited recurring salary',exact:true});
+      await source.waitFor();
+      await source.click();
+      await recurringPage.getByRole('heading', {name:'Edited recurring salary · History'}).waitFor();
+      assert.match(await recurringPage.locator('section[aria-labelledby="rule-history-heading"]').innerText(), /Stopped/);
+      const historySection = recurringPage.locator('section[aria-labelledby="rule-history-heading"]');
+      await historySection.getByRole('button').filter({hasText:'expense'}).first().click();
+      await recurringPage.getByRole('heading', {name:'Transaction details',exact:true}).waitFor();
+      await recurringPage.route('**/categories/options?usage=expense', route => route.fulfill({json:{usage:'expense',categories:[]}}));
+      await recurringPage.reload();
+      await recurringPage.getByRole('button', {name:'Recurring transactions',exact:true}).click();
+      await recurring.getByRole('button', {name:'Add recurring transaction',exact:true}).click();
+      await editor.waitFor();
+      assert.equal(await editor.getByLabel(/^Type/).inputValue(), 'income');
+      await editor.getByLabel(/^Category/).selectOption({label:'Recurring salary'});
+      await editor.getByRole('button', {name:'Cancel',exact:true}).click();
+
     } finally {
       await recurringContext.close();
     }
@@ -1407,7 +1448,9 @@ async function run() {
         await field("Type").selectOption(type);
       }
       async function save(merchant) {
-        await dialog.getByText("Optional details", { exact: true }).click();
+        if (!(await field("Merchant").isVisible())) {
+          await dialog.getByText("Optional details", { exact: true }).click();
+        }
         await field("Merchant").fill(merchant);
         const pending = page.waitForResponse(
           (response) =>
@@ -1456,6 +1499,7 @@ async function run() {
       await field("Account").selectOption(eur.id);
       await field("Amount").fill("5.00");
       await field("Category").selectOption(income.id);
+      await dialog.getByText("Optional details", { exact: true }).click();
       await field("Exchange rate").fill("120");
       await field("Rate source").fill("Manual");
       const postedIncome = await save("Browser income");

@@ -10,7 +10,7 @@
   <p class="sub">
     {{
       i18n.t(
-        'The app records these expenses automatically each month. Stopping a recurring transaction keeps the expenses already recorded.'
+        'The app records these transactions automatically each month. Stopping a recurring transaction keeps the transactions already recorded.'
       )
     }}
   </p>
@@ -19,11 +19,11 @@
   }
   @switch (choices().status) {
     @case ('loading') {
-      <p role="status">{{ i18n.t('Loading accounts and expense categories…') }}</p>
+      <p role="status">{{ i18n.t('Loading accounts and categories…') }}</p>
     }
     @case ('error') {
       <div class="alert" role="alert">
-        {{ i18n.t('Could not load accounts and expense categories.') }}
+        {{ i18n.t('Could not load accounts and categories.') }}
         <button matButton type="button" (click)="loadChoices()">{{ i18n.t('Retry') }}</button>
       </div>
     }
@@ -34,9 +34,9 @@
           <a routerLink="/accounts">{{ i18n.t('Go to accounts') }}</a>
         </p>
       }
-      @if (!categories().length) {
+      @if (!hasCategories()) {
         <p>
-          {{ i18n.t('Add or restore an expense category to schedule a recurring transaction.') }}
+          {{ i18n.t('Add or restore a category to schedule a recurring transaction.') }}
           <a routerLink="/categories">{{ i18n.t('Manage categories') }}</a>
         </p>
       }
@@ -58,7 +58,7 @@
           <li class="rule">
             <div>
               <h3>{{ row.title }}</h3>
-              <p class="sub">{{ row.accountName }} · {{ row.categoryName }}</p>
+              <p class="sub">{{ i18n.t(row.type) }} · {{ row.accountName }} · {{ row.categoryName }}</p>
               <p>
                 {{ i18n.t('Monthly on day {day}', { day: row.dayOfMonth }) }} ·
                 {{ i18n.t('Next: {date}', { date: date(row.nextDate) }) }}
@@ -70,6 +70,8 @@
               }
             </div>
             <div class="rule-actions">
+              <button matButton type="button" (click)="showHistory(row.id)">{{ i18n.t('History') }}</button>
+              <button matButton type="button" [disabled]="busy() || choices().status !== 'ready'" (click)="edit($event, row)">{{ i18n.t('Edit') }}</button>
               <strong>{{ money(row.amountMinor, row.currency) }}</strong>
               <button
                 matButton="outlined"
@@ -88,10 +90,25 @@
       </ul>
     }
   }
+  @if (historyLoading()) { <p role="status">{{ i18n.t('Loading…') }}</p> }
+  @if (historyError()) { <p role="alert">{{ i18n.t(historyError()) }}</p> }
+  @if (historyRule(); as rule) {
+    <section aria-labelledby="rule-history-heading">
+      <h3 #historyHeading id="rule-history-heading" tabindex="-1">{{ rule.title }} · {{ i18n.t('History') }}</h3>
+      <p>{{ i18n.t(rule.type) }} · {{ i18n.t(rule.disabledAt ? 'Stopped' : 'Active') }}</p>
+      @if (!rule.disabledAt) { <button matButton type="button" [disabled]="choices().status !== 'ready'" (click)="edit($event, rule)">{{ i18n.t('Edit recurring transaction') }}</button> }
+      @if (!history().length) { <p>{{ i18n.t('No generated transactions yet.') }}</p> }
+      <ul class="rule-list">
+      @for (transaction of history(); track transaction.id) {
+        <li class="rule"><button matButton type="button" (click)="transactionOpened.emit(transaction.id)">{{ date(transaction.transactionDate) }} · {{ i18n.t(transaction.type) }} · {{ money(transaction.amountMinor, transaction.currency) }} · {{ i18n.t(transaction.status) }}</button></li>
+      }
+      </ul>
+    </section>
+  }
 </section>
 
 <ng-template #editor>
-  <h2 mat-dialog-title>{{ i18n.t('Add recurring transaction') }}</h2>
+  <h2 mat-dialog-title>{{ i18n.t(editing() ? 'Edit recurring transaction' : 'Add recurring transaction') }}</h2>
   <mat-dialog-content>
     <form
       id="recurring-transaction-form"
@@ -102,6 +119,14 @@
       @if (error()) {
         <p class="alert" role="alert">{{ i18n.t(error()) }}</p>
       }
+      @if (conflict()) { <button matButton type="button" (click)="reloadEditor()">{{ i18n.t('Reload version and retry') }}</button> }
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>{{ i18n.t('Type') }}</mat-label>
+        <select matNativeControl [formField]="ruleForm.type" (change)="changeType()">
+          <option value="expense">{{ i18n.t('expense') }}</option>
+          <option value="income">{{ i18n.t('income') }}</option>
+        </select>
+      </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ i18n.t('Name') }}</mat-label>
         <input matInput id="recurring-transaction-name" [formField]="ruleForm.title" />
@@ -125,7 +150,7 @@
             <option [value]="category.id">{{ category.name }}</option>
           }
         </select>
-        <mat-error>{{ i18n.t('Choose an active expense category.') }}</mat-error>
+        <mat-error>{{ i18n.t('Choose an active category.') }}</mat-error>
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ i18n.t('Amount') }}</mat-label>
@@ -173,7 +198,7 @@
   <h2 mat-dialog-title>{{ i18n.t('Stop this recurring transaction?') }}</h2>
   <mat-dialog-content [attr.aria-busy]="busy()">
     <p class="rule-name">{{ stopping()?.title }}</p>
-    <p>{{ i18n.t('Previously recorded expenses stay in the journal.') }}</p>
+    <p>{{ i18n.t('Previously recorded transactions stay in the journal.') }}</p>
     @if (error()) {
       <p class="alert" role="alert">{{ i18n.t(error()) }}</p>
     }

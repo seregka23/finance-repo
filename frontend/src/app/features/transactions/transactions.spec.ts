@@ -532,11 +532,13 @@ it('does not download an export that resolves after a household switch', async (
 
 it('loads recurring choices independently of the journal and retries failed choices', async () => {
   const account = { id: 'cash', name: 'Cash', currency: 'RSD', status: 'active' };
-  const listEligible = vi
-    .fn()
-    .mockRejectedValueOnce(new Error('Choices request failed'))
-    .mockResolvedValueOnce({ categories: [] })
-    .mockResolvedValueOnce({ categories: [{ id: 'utilities', name: 'Utilities' }] });
+  let choicesAttempt = 0;
+  const listEligible = vi.fn(async (_id: string, usage: string) => {
+    if (usage === 'income') return {categories: []};
+    choicesAttempt++;
+    if (choicesAttempt === 1) throw new Error('Choices request failed');
+    return {categories: choicesAttempt === 2 ? [] : [{id: 'utilities', name: 'Utilities', type: 'expense'}]};
+  });
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -578,7 +580,7 @@ it('loads recurring choices independently of the journal and retries failed choi
   await toggle.click();
   expect(listEligible).toHaveBeenCalledWith('h', 'expense');
   expect(await (await add()).isDisabled()).toBe(true);
-  expect(region().textContent).toContain('Could not load accounts and expense categories.');
+  expect(region().textContent).toContain('Could not load accounts and categories.');
   expect(region().querySelector('a[href="/categories"]')).toBeNull();
 
   region().querySelector<HTMLButtonElement>('.alert button')!.click();

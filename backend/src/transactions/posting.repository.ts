@@ -204,6 +204,13 @@ function translate(e: unknown): never {
   throw unavailable();
 }
 const includes = {
+  recurringOccurrence: {
+    select: {
+      recurringTransaction: {
+        select: { id: true, title: true, disabledAt: true },
+      },
+    },
+  },
   postingDetails: true,
   refundDetails: true,
   transferDetails: {
@@ -225,6 +232,9 @@ function mapRow(t: ReadRow): AnyTransactionRecord {
     version,
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
+    ...(t.recurringOccurrence
+      ? { recurringRule: t.recurringOccurrence.recurringTransaction }
+      : {}),
   };
   if (t.type === 'transfer' && t.transferDetails) {
     const d = t.transferDetails,

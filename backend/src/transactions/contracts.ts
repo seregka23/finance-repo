@@ -19,6 +19,7 @@ export interface PostingInput {
 }
 
 export interface TransactionRecord extends PostingInput {
+  recurringRule?: { id: string; title: string; disabledAt: string | null };
   id: string;
   householdId: string;
   authorMemberId: string;

@@ -14,6 +14,8 @@ import { RECURRING_RATE_SOURCE } from './recurring-transactions.service.js';
 const BATCH_SIZE = 10;
 const dueFields = {
   id: true,
+  type: true,
+  version: true,
   householdId: true,
   nextDate: true,
   dayOfMonth: true,
@@ -70,9 +72,9 @@ export class RecurringSchedulerService {
       this.db
         .prepare(
           `UPDATE recurring_transactions
-           SET next_date=?, last_attempt_at=?, last_error=NULL
+           SET next_date=?, last_attempt_at=?, last_error=NULL,version=version+1
          WHERE id=? AND household_id=? AND next_date=? AND disabled_at IS NULL
-           AND last_attempt_at < ?
+           AND last_attempt_at < ? AND version=?
            AND EXISTS (
              SELECT 1 FROM transactions t
              WHERE t.id=? AND t.household_id=recurring_transactions.household_id
@@ -87,6 +89,7 @@ export class RecurringSchedulerService {
           rule.householdId,
           rule.nextDate,
           attemptedAt,
+          Number(rule.version),
           transactionId,
         ),
       // Refuse to commit the posting if another invocation advanced or disabled
@@ -94,6 +97,19 @@ export class RecurringSchedulerService {
       this.db.prepare(
         `INSERT INTO posting_write_checks(changed) SELECT changes() WHERE ${gate}`,
       ),
+      this.db
+        .prepare(
+          `INSERT INTO recurring_transaction_occurrences
+        (recurring_transaction_id,scheduled_date,household_id,transaction_id,created_at)
+        SELECT ?,?,?,?,? WHERE ${gate}`,
+        )
+        .bind(
+          rule.id,
+          rule.nextDate,
+          rule.householdId,
+          transactionId,
+          new Date(attemptedAt * 1000).toISOString(),
+        ),
     ];
   }
 
@@ -106,6 +122,7 @@ export class RecurringSchedulerService {
       await this.prisma.recurringTransaction.updateMany({
         where: {
           id: rule.id,
+          version: rule.version,
           householdId: rule.householdId,
           nextDate: rule.nextDate,
           disabledAt: null,
@@ -165,7 +182,7 @@ export class RecurringSchedulerService {
           { subject: member.identitySubject, email: member.email ?? '' },
           rule.householdId,
           {
-            type: 'expense',
+            type: rule.type === 'income' ? 'income' : 'expense',
             accountId: rule.accountId,
             categoryId: rule.categoryId,
             amountMinor: rule.amountMinor.toString(),

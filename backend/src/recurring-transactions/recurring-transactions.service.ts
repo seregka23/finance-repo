@@ -10,13 +10,19 @@ import {
   invalid,
   notFound as householdNotFound,
 } from '../households/households.errors.js';
-import { firstMonthlyDate } from './recurring-calendar.js';
-import type { CreateRecurringTransactionDto } from './recurring-transactions.dto.js';
+import { firstMonthlyDate, nextMonthlyDate } from './recurring-calendar.js';
+import type {
+  CreateRecurringTransactionDto,
+  UpdateRecurringTransactionDto,
+} from './recurring-transactions.dto.js';
 
 export const RECURRING_RATE_SOURCE = 'recurring-rule';
 
 const fields = {
   id: true,
+  disabledAt: true,
+  type: true,
+  version: true,
   title: true,
   accountId: true,
   categoryId: true,
@@ -30,6 +36,9 @@ const fields = {
 
 export interface RecurringTransaction {
   id: string;
+  disabledAt: string | null;
+  type: string;
+  version: number;
   title: string;
   accountId: string;
   accountName: string;
@@ -45,20 +54,23 @@ export interface RecurringTransaction {
 
 function serializeRule({
   amountMinor,
+  version,
   account,
   category,
   ...rule
 }: Omit<
   RecurringTransaction,
-  'amountMinor' | 'accountName' | 'categoryName'
+  'amountMinor' | 'version' | 'accountName' | 'categoryName'
 > & {
   amountMinor: bigint;
+  version: bigint;
   account: { name: string };
   category: { name: string };
 }): RecurringTransaction {
   return {
     ...rule,
     amountMinor: amountMinor.toString(),
+    version: Number(version),
     accountName: account.name,
     categoryName: category.name,
   };
@@ -137,11 +149,12 @@ export class RecurringTransactionsService {
     return { items: items.map(serializeRule) };
   }
 
-  async create(
+  private async input(
     identity: Identity,
     householdId: string,
     body: CreateRecurringTransactionDto,
   ) {
+    const type = body.type ?? 'expense';
     const title = text(body.title);
     const accountId = text(body.accountId);
     const categoryId = text(body.categoryId);
@@ -157,7 +170,7 @@ export class RecurringTransactionsService {
           id: categoryId,
           householdId,
           status: 'active',
-          type: 'expense',
+          type,
         },
         select: { name: true },
       }),
@@ -173,6 +186,168 @@ export class RecurringTransactionsService {
       amountMinor,
       body.exchangeRate,
     );
+    return {
+      values: {
+        title,
+        type,
+        accountId,
+        categoryId,
+        amountMinor,
+        currency: account.currency,
+        exchangeRate,
+      },
+      account,
+      category,
+      memberId,
+      timeZone,
+    };
+  }
+
+  async get(identity: Identity, householdId: string, id: string) {
+    const row = await this.prisma.recurringTransaction.findFirst({
+      where: { id, householdId, household: activeHousehold(identity) },
+      select: {
+        ...fields,
+        disabledAt: true,
+        account: { select: { name: true } },
+        category: { select: { name: true } },
+      },
+    });
+    if (!row)
+      throw apiError(
+        404,
+        'RECURRING_TRANSACTION_NOT_FOUND',
+        'Recurring transaction not found',
+      );
+    return serializeRule(row);
+  }
+
+  async update(
+    identity: Identity,
+    householdId: string,
+    id: string,
+    body: UpdateRecurringTransactionDto,
+  ) {
+    const { values, timeZone } = await this.input(identity, householdId, body);
+    const existing = await this.prisma.recurringTransaction.findFirst({
+      where: {
+        id,
+        householdId,
+        disabledAt: null,
+        household: activeHousehold(identity),
+      },
+      select: {
+        nextDate: true,
+        dayOfMonth: true,
+        occurrences: {
+          orderBy: { scheduledDate: 'desc' },
+          take: 1,
+          select: { scheduledDate: true },
+        },
+      },
+    });
+    if (!existing)
+      throw apiError(
+        404,
+        'RECURRING_TRANSACTION_NOT_FOUND',
+        'Recurring transaction not found',
+      );
+    let nextDate = existing.nextDate;
+    if (body.dayOfMonth !== existing.dayOfMonth) {
+      nextDate = firstMonthlyDate(
+        householdDateForInstant(new Date().toISOString(), timeZone),
+        body.dayOfMonth,
+      );
+    }
+    const lastDate = existing.occurrences[0]?.scheduledDate;
+    if (lastDate && nextDate.slice(0, 7) <= lastDate.slice(0, 7))
+      nextDate = nextMonthlyDate(lastDate, body.dayOfMonth);
+    const [row] = await this.prisma.recurringTransaction.updateManyAndReturn({
+      where: {
+        id,
+        householdId,
+        disabledAt: null,
+        version: BigInt(body.version),
+        household: activeHousehold(identity),
+      },
+      data: {
+        ...values,
+        dayOfMonth: body.dayOfMonth,
+        nextDate,
+        version: { increment: 1 },
+        lastError: null,
+        lastAttemptAt: 0,
+      },
+      select: {
+        ...fields,
+        account: { select: { name: true } },
+        category: { select: { name: true } },
+      },
+    });
+    if (!row)
+      throw apiError(
+        409,
+        'VERSION_CONFLICT',
+        'Recurring transaction changed; reload before editing',
+      );
+    return serializeRule(row);
+  }
+
+  async history(identity: Identity, householdId: string, id: string) {
+    const rule = await this.get(identity, householdId, id);
+    const rows = await this.prisma.recurringTransactionOccurrence.findMany({
+      where: {
+        householdId,
+        recurringTransactionId: id,
+        recurringTransaction: { household: activeHousehold(identity) },
+      },
+      orderBy: { scheduledDate: 'desc' },
+      take: 100,
+      select: {
+        scheduledDate: true,
+        transaction: {
+          select: {
+            id: true,
+            transactionDate: true,
+            type: true,
+            merchant: true,
+            status: true,
+            postingDetails: { select: { amountMinor: true, currency: true } },
+          },
+        },
+      },
+    });
+    await this.access.get(identity, householdId);
+    return {
+      rule: {
+        id: rule.id,
+        title: rule.title,
+        type: rule.type,
+        disabledAt: rule.disabledAt,
+      },
+      transactions: rows.map(({ scheduledDate, transaction }) => ({
+        id: transaction.id,
+        scheduledDate,
+        transactionDate: transaction.transactionDate,
+        type: transaction.type,
+        merchant: transaction.merchant,
+        status: transaction.status,
+        amountMinor: transaction.postingDetails!.amountMinor.toString(),
+        currency: transaction.postingDetails!.currency,
+      })),
+    };
+  }
+
+  async create(
+    identity: Identity,
+    householdId: string,
+    body: CreateRecurringTransactionDto,
+  ) {
+    const { values, account, category, memberId, timeZone } = await this.input(
+      identity,
+      householdId,
+      body,
+    );
     const now = new Date().toISOString();
     const today = householdDateForInstant(now, timeZone);
     try {
@@ -181,12 +356,7 @@ export class RecurringTransactionsService {
           id: crypto.randomUUID(),
           householdId,
           createdByMemberId: memberId,
-          accountId,
-          categoryId,
-          title,
-          amountMinor,
-          currency: account.currency,
-          exchangeRate,
+          ...values,
           dayOfMonth: body.dayOfMonth,
           nextDate: firstMonthlyDate(today, body.dayOfMonth),
           createdAt: now,
@@ -210,7 +380,10 @@ export class RecurringTransactionsService {
           disabledAt: null,
           household: activeHousehold(identity),
         },
-        data: { disabledAt: new Date().toISOString() },
+        data: {
+          disabledAt: new Date().toISOString(),
+          version: { increment: 1 },
+        },
       })
       .catch(() => {
         throw unavailable();

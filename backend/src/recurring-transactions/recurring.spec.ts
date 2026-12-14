@@ -4,6 +4,8 @@ import type { Database } from '../database/database.types.js';
 import type { PrismaService } from '../database/prisma.service.js';
 import type { PostingRepository } from '../transactions/posting.repository.js';
 import { firstMonthlyDate, nextMonthlyDate } from './recurring-calendar.js';
+import { RecurringTransactionsService } from './recurring-transactions.service.js';
+import type { HouseholdAccessService } from '../households/household-access.service.js';
 import { RecurringSchedulerService } from './recurring-scheduler.service.js';
 
 describe('monthly recurrence calendar', () => {
@@ -21,6 +23,8 @@ describe('monthly recurrence calendar', () => {
 
 const rule = {
   id: 'rule-id',
+  type: 'expense',
+  version: 1n,
   householdId: 'household-id',
   accountId: 'account-id',
   categoryId: 'category-id',
@@ -99,5 +103,62 @@ describe('recurring scheduler', () => {
       expect.any(String),
       expect.any(Function),
     ]);
+  });
+});
+
+it('posts income rules with an income posting and guards failure state by version', async () => {
+  const income = { ...rule, type: 'income', version: 5n };
+  const { service, post, updateMany } = scheduler(income);
+  post.mockRejectedValueOnce(
+    apiError(409, 'CATEGORY_NOT_ELIGIBLE', 'invalid category'),
+  );
+  await service.run(Date.parse('2026-12-08T12:00:00Z'));
+  expect(post.mock.calls[0][2].type).toBe('income');
+  expect(updateMany.mock.calls[0][0].where.version).toBe(5n);
+});
+
+it('an edit after an occurrence keeps the next month and uses an atomic version predicate', async () => {
+  const updateManyAndReturn = vi.fn().mockResolvedValue([]);
+  const prisma = {
+    account: {
+      findFirst: vi.fn().mockResolvedValue({ name: 'Cash', currency: 'RSD' }),
+    },
+    category: { findFirst: vi.fn().mockResolvedValue({ name: 'Salary' }) },
+    recurringTransaction: {
+      findFirst: vi
+        .fn()
+        .mockResolvedValue({
+          nextDate: '2026-12-08',
+          dayOfMonth: 8,
+          occurrences: [{ scheduledDate: '2026-12-08' }],
+        }),
+      updateManyAndReturn,
+    },
+  };
+  const service = new RecurringTransactionsService(
+    prisma as unknown as PrismaService,
+    {
+      get: vi.fn().mockResolvedValue({ memberId: 'member', timeZone: 'UTC' }),
+    } as unknown as HouseholdAccessService,
+  );
+  await expect(
+    service.update(
+      { subject: 'member', email: '' },
+      rule.householdId,
+      rule.id,
+      {
+        title: 'Salary',
+        type: 'income',
+        accountId: rule.accountId,
+        categoryId: rule.categoryId,
+        amountMinor: '10000',
+        dayOfMonth: 8,
+        version: 3,
+      },
+    ),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(updateManyAndReturn.mock.calls[0][0]).toMatchObject({
+    where: { version: 3n, householdId: rule.householdId, disabledAt: null },
+    data: { type: 'income', nextDate: '2027-01-08', version: { increment: 1 } },
   });
 });

@@ -35,6 +35,7 @@ import { RecurringTransactions } from './recurring-transactions/recurring-transa
 
 type Kind = 'expense' | 'income' | 'transfer' | 'refund' | 'fee';
 interface Row {
+  recurringRule?: {id: string; title: string; disabledAt: string | null};
   id: string;
   type: Kind;
   transactionDate: string;
@@ -140,6 +141,9 @@ export class Transactions {
   protected readonly review = signal<Row | null>(null);
   protected readonly active = computed(() => this.accounts().filter((a) => a.status === 'active'));
   protected readonly recurringOpen = signal(false);
+  protected readonly sourceRule = signal<{id: string} | null>(null);
+  protected openRecurring(id: string): void { this.sourceRule.set({id}); this.recurringOpen.set(true); }
+  protected openGenerated(id: string): void { void this.open({id} as Row); }
   protected readonly filters = this.fb.nonNullable.group({
     search: '',
     dateFrom: '',
@@ -282,6 +286,7 @@ export class Transactions {
       this.appliedFilters.set({});
       this.filtersOpen.set(false);
       this.recurringOpen.set(false);
+      this.sourceRule.set(null);
       this.fieldIssue.set(null);
       this.form.reset();
       this.filters.reset();
