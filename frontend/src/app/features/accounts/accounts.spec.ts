@@ -482,7 +482,7 @@ describe('account household boundaries', () => {
     expect(descriptions(date)).toContain(dateError);
     expect(element.querySelector('.alert')).toBeNull();
 
-    update(amount, '-1.25');
+    update(amount, '−1.25');
     await fixture.whenStable();
     expect(amount.getAttribute('aria-invalid')).toBe('false');
     expect(descriptions(amount)).not.toContain(amountError);

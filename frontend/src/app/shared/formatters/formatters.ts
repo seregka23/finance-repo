@@ -10,10 +10,10 @@ export function decimalToMinor(value: string, signed = false, locale = 'en-US'):
   if (/^(ru|sr)(-|$)/i.test(locale)) value = value.replace(',', '.');
   const match = value
     .trim()
-    .match(signed ? /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/ : /^(\+?)(\d+)(?:\.(\d{1,2}))?$/);
+    .match(signed ? /^([+−-]?)(\d+)(?:\.(\d{1,2}))?$/ : /^(\+?)(\d+)(?:\.(\d{1,2}))?$/);
   if (!match) return null;
   const digits = (match[2] + (match[3] ?? '').padEnd(2, '0')).replace(/^0+(?=\d)/, '');
-  return match[1] === '-' && digits !== '0' ? '-' + digits : digits;
+  return (match[1] === '-' || match[1] === '−') && digits !== '0' ? '-' + digits : digits;
 }
 export function formatMinor(value: string, currency: string, locale = 'en-US'): string {
   const negative = value.startsWith('-');
