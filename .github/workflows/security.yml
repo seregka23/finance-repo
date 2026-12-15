@@ -55,6 +55,10 @@ jobs:
         working-directory: ${{ matrix.directory }}
   eslint-security:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [backend, frontend]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -64,4 +68,4 @@ jobs:
           node-version: '24'
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: .github/security
-      - run: .github/security/node_modules/.bin/eslint --config .github/security/eslint.config.js 'backend/src/**/*.ts'
+      - run: .github/security/node_modules/.bin/eslint --config .github/security/eslint.config.js '${{ matrix.app }}/src/**/*.ts'
