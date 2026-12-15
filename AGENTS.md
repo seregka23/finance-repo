@@ -69,20 +69,27 @@ profiles in dependency order, normally:
 
 Use an ad hoc specialist for uncovered areas. Publish and update a compact
 plan with ID, outcome, owner, dependencies and status. One assignment suffices
-for a small single-area change. Run one specialist at a time unless the user
-explicitly authorizes parallelism for this task. Wait through capacity limits.
-Give each file one owner and agree on contracts before dependent work.
+for a simple task. Break larger work, including work within one specialty, into
+logical subtasks, each with one verifiable outcome and acceptance criteria.
+Group related small edits. Run one specialist at a
+time unless the user explicitly authorizes parallelism for this task. Wait
+through capacity limits. Give each file one owner and agree on contracts before
+dependent work. Reuse a specialist for related steps while its context remains
+relevant.
 
-Prefer fresh context (`fork_turns="none"` when supported). Pass only the ID,
-question, acceptance criteria, owned paths, constraints, relevant graph results,
-dependencies and contracts, instruction and skill paths, checks and reporting
-requirements. Include this workflow for ad hoc agents too.
+For new or unrelated work, or when context is stale, prefer fresh context
+(`fork_turns="none"` when supported). Pass only the ID, question, acceptance
+criteria, owned paths, constraints, relevant graph results, dependencies and
+contracts, instruction and skill paths, checks and reporting requirements.
+Supply only the minimal context needed for each step. Include this workflow for
+ad hoc agents too.
 
 Each specialist returns outcome, checks, limitations, exact skill/reference
 paths and guidance applied (or why none). Inspect each handoff, focused diff,
-skill use and checks against acceptance criteria before proceeding. Resolve
-blockers and return defects to the owner. Verify combined contracts and run
-checks proportional to the change.
+skill use and checks against acceptance criteria before dependent work. Resolve
+blockers and return only the affected subtask to its owner for correction. Then
+recheck it and affected dependencies. Verify combined contracts and run checks
+proportional to the change.
 
 ## Replies
 
