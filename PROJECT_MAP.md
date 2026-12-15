@@ -10,7 +10,8 @@ Paths are relative to the repository root.
   and examples in `docs/ui/` and `docs/design/`, evidence in `docs/verification/`.
 - `scripts/` — context graph, focused verification scripts and historical trials.
 - `.github/workflows/` — Prisma CI. Root Wrangler configs cover deployment and migrations.
-- `.codex/agents/` — specialist profiles. `.agents/skills/` — local skills.
+- `.codex/agents/` — specialist profiles, including `documentation` for routine docs
+  and `critical_reviewer` for high-risk review. `.agents/skills/` — local skills.
 
 ## Backend
 

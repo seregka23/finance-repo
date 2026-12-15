@@ -52,19 +52,17 @@ The lead delegates **every repository edit**, including docs, config, tests,
 one-line changes and integration fixes. Never edit directly. Terra
 (`gpt-6.1-terra`) owns all code writes: backend, frontend and database code,
 tests, scripts and fixes. Luna (`gpt-6-luna`) handles read-only routine
-testing and review, including checks, reproductions and diff triage. Routine
-documentation and PROJECT_MAP.md upkeep can go to a separate ad hoc Luna docs
-role. Do not silently fall back to Luna for code changes. Use the relevant
+testing and review, including checks, reproductions and diff triage. Routine documentation and PROJECT_MAP.md upkeep go to `documentation`. Do not silently fall back to Luna for code changes. Use the relevant
 profiles in dependency order, normally:
 
 1. `database` — schema, migrations, queries and integrity.
 2. `backend` — API and business logic, separate from database work.
 3. `frontend` — Angular UI and client behavior.
 4. `tester` — Luna read-only independent validation when warranted.
-5. `reviewer` — Luna read-only review when warranted. For high risk financial
-   calculations, auth, data isolation or migrations affecting existing data,
-   use an independent read-only Terra reviewer (specify the model when
-   launching a fresh reviewer). Preserve risk-based checks.
+5. `reviewer` — Luna read-only routine review when warranted.
+6. `critical_reviewer` — independent read-only Terra review for high risk
+   financial calculations, auth, data isolation, security or migrations
+   affecting existing data. Preserve risk-based checks.
 
 Use an ad hoc specialist for uncovered areas. Publish and update a compact
 plan with ID, outcome, owner, dependencies and status. One assignment suffices
