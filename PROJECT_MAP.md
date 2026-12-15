@@ -9,9 +9,9 @@ Paths are relative to the repository root.
 - `docs/` — contracts in `docs/api/` and `docs/database/`, rules in `docs/finance/`, UI specs
   and examples in `docs/ui/` and `docs/design/`, evidence in `docs/verification/`.
 - `scripts/` — context graph, focused verification scripts and historical trials.
-- `.github/workflows/` — Prisma CI. Root Wrangler configs cover deployment and migrations.
+- `.github/workflows/` — Prisma CI and security checks. `.github/security/` — isolated security lint configuration. `.github/dependabot.yml` — dependency updates. Root Wrangler configs cover deployment and migrations.
 - `.codex/agents/` — specialist profiles, including `documentation` for routine docs
-  and `critical_reviewer` for high-risk review. `.agents/skills/` — local skills.
+  `critical_reviewer` for high-risk review and `security_reviewer` for defensive security review. `.agents/skills/` — local skills.
 
 ## Backend
 

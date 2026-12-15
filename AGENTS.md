@@ -60,7 +60,8 @@ profiles in dependency order, normally:
 3. `frontend` — Angular UI and client behavior.
 4. `tester` — Luna read-only independent validation when warranted.
 5. `reviewer` — Luna read-only routine review when warranted.
-6. `critical_reviewer` — independent read-only Terra review for high risk
+6. `security_reviewer` — independent read-only Terra security review when assigned; coordinate coverage with `critical_reviewer` to avoid duplication.
+7. `critical_reviewer` — independent read-only Terra review for high risk
    financial calculations, auth, data isolation, security or migrations
    affecting existing data. Preserve risk-based checks.
 
