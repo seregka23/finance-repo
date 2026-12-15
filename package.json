@@ -36,12 +36,9 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
-    "miniflare": "5.20261116.0-beta",
+    "miniflare": "5.20261208.1",
     "playwright-core": "1.65.1",
     "ts-morph": "28.0.0",
-    "wrangler": "4.163.0"
-  },
-  "overrides": {
-    "ws": "^8.22.3"
+    "wrangler": "4.173.1"
   }
 }
