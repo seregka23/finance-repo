@@ -40,5 +40,8 @@
     "playwright-core": "1.65.1",
     "ts-morph": "28.0.0",
     "wrangler": "4.163.0"
+  },
+  "overrides": {
+    "ws": "^8.22.3"
   }
 }
