@@ -10,10 +10,17 @@ updates:
       interval: weekly
   - package-ecosystem: npm
     directory: /frontend
+    groups:
+      angular:
+        patterns:
+          - "@angular/*"
     schedule:
       interval: weekly
   - package-ecosystem: npm
     directory: /.github/security
+    ignore:
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
     schedule:
       interval: weekly
   - package-ecosystem: github-actions
