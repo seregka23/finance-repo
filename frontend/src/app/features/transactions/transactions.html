@@ -8,6 +8,15 @@
       <a matButton="outlined" routerLink="/transactions/import">{{
         i18n.t('Import transaction')
       }}</a>
+      <button
+        matButton="outlined"
+        type="button"
+        [attr.aria-expanded]="recurringOpen()"
+        aria-controls="recurring-transaction-panel"
+        (click)="recurringOpen.set(!recurringOpen())"
+      >
+        {{ i18n.t('Recurring transactions') }}
+      </button>
       @if (active().length) {
         <button
           #addButton
@@ -48,6 +57,13 @@
       <a matButton="outlined" routerLink="/accounts">{{ i18n.t('Go to accounts') }}</a>
     </section>
   }
+  <div id="recurring-transaction-panel" [hidden]="!recurringOpen()">
+    @if (recurringOpen()) {
+      @if (api.selectedId(); as householdId) {
+        <app-recurring-transactions [householdId]="householdId" [sourceRule]="sourceRule()" (transactionOpened)="openGenerated($event)" />
+      }
+    }
+  </div>
   <section class="panel" [attr.aria-label]="i18n.t('Transactions')">
     <form [formGroup]="filters" (ngSubmit)="load()" class="filters">
       <mat-form-field class="journal-search" appearance="outline" subscriptSizing="dynamic">
@@ -225,6 +241,9 @@
         <p>
           <strong>{{ label(row) }}</strong> · {{ i18n.t(row.type) }} · {{ i18n.t(row.status) }}
         </p>
+        @if (row.recurringRule; as rule) {
+          <p>{{ i18n.t('Recurring transaction') }}: <button matButton type="button" (click)="openRecurring(rule.id)">{{ rule.title }}</button></p>
+        }
         <p>{{ row.transactionDate }} · {{ amount(row) }}</p>
         <p>
           {{ i18n.t('Account') }}: {{ account(row.accountId || row.fromAccountId)?.name }}

@@ -31,9 +31,11 @@ import { Reserve, ReservesService } from '../reserves/reserves.service';
 import { NgTemplateOutlet } from '@angular/common';
 import { type FieldIssue } from '../../shared/ui/field-validation';
 import { decimalToMinor, formatMinor } from '../../shared/formatters/formatters';
+import { RecurringTransactions } from './recurring-transactions/recurring-transactions';
 
 type Kind = 'expense' | 'income' | 'transfer' | 'refund' | 'fee';
 interface Row {
+  recurringRule?: {id: string; title: string; disabledAt: string | null};
   id: string;
   type: Kind;
   transactionDate: string;
@@ -78,6 +80,7 @@ interface Page {
     MatDialogModule,
     MatFormFieldModule,
     MatInput,
+    RecurringTransactions,
   ],
   templateUrl: './transactions.html',
   styleUrl: './transactions.css',
@@ -137,6 +140,10 @@ export class Transactions {
   protected readonly editing = signal(false);
   protected readonly review = signal<Row | null>(null);
   protected readonly active = computed(() => this.accounts().filter((a) => a.status === 'active'));
+  protected readonly recurringOpen = signal(false);
+  protected readonly sourceRule = signal<{id: string} | null>(null);
+  protected openRecurring(id: string): void { this.sourceRule.set({id}); this.recurringOpen.set(true); }
+  protected openGenerated(id: string): void { void this.open({id} as Row); }
   protected readonly filters = this.fb.nonNullable.group({
     search: '',
     dateFrom: '',
@@ -278,6 +285,8 @@ export class Transactions {
       this.key = '';
       this.appliedFilters.set({});
       this.filtersOpen.set(false);
+      this.recurringOpen.set(false);
+      this.sourceRule.set(null);
       this.fieldIssue.set(null);
       this.form.reset();
       this.filters.reset();

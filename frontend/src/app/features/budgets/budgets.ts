@@ -22,6 +22,9 @@ import { Localization } from '../../core/i18n/localization';
 import { Workspace } from '../../core/workspace';
 import { CategoriesService, Category } from '../categories/categories.service';
 import { decimalToMinor, formatMinor } from '../../shared/formatters/formatters';
+import { PlannedExpenses } from './planned-expenses/planned-expenses';
+
+const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export interface Plan {
   id: string;
@@ -60,6 +63,7 @@ export function progress(basisPoints: string): number {
     MatFormFieldModule,
     MatInput,
     MatProgressBar,
+    PlannedExpenses,
   ],
   templateUrl: './budgets.html',
   styleUrl: './budgets.css',
@@ -79,6 +83,7 @@ export class Budgets {
   protected rows = signal<Plan[]>([]);
   protected categories = signal<Category[]>([]);
   protected month = signal('');
+  protected plannedMonth = computed(() => (monthPattern.test(this.month()) ? this.month() : ''));
   protected loading = signal(false);
   protected categoryLoading = signal(false);
   protected categoryError = signal(false);
@@ -181,7 +186,7 @@ export class Budgets {
     this.request++;
     this.rows.set([]);
     this.loadError.set('');
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) {
+    if (!monthPattern.test(m)) {
       this.loading.set(false);
       return;
     }
