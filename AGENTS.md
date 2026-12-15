@@ -6,16 +6,13 @@ dependencies and formatting churn. Ask only when a missing decision matters.
 
 ## Where to start
 
-Read the applicable local AGENTS.md before working in an app. Load both only
-for cross-app work. Paths here are relative to the repository root.
+Before app work, read the relevant [backend](backend/AGENTS.md) or
+[frontend](frontend/AGENTS.md) instructions. Load both only for cross-app work.
+For navigation, read only the relevant section of [PROJECT_MAP.md](PROJECT_MAP.md) as needed.
 
-- `backend/` — NestJS API, Cloudflare Worker and D1. See [backend map](backend/AGENTS.md).
-- `frontend/` — Angular client. See [frontend map](frontend/AGENTS.md).
-- `docs/` — contracts in `api/` and `database/`, rules in `finance/`, UI specs
-  and examples in `ui/` and `design/`, evidence in `verification/`.
-- `scripts/` — context graph, focused verification scripts and historical trials.
-- `.github/workflows/` — Prisma CI. Root Wrangler configs cover deployment and migrations.
-- `.codex/agents/` — specialist profiles. `.agents/skills/` — local skills.
+When adding, renaming, moving, removing or repurposing a component, module
+or folder, update PROJECT_MAP.md in the same change. Revise the existing
+folder description when sufficient. Never maintain hierarchy in AGENTS.md.
 
 ## Context for all agents
 

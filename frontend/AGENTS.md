@@ -2,25 +2,7 @@
 
 Follow [root instructions](../AGENTS.md) for Angular skills and references.
 
-## Map
-
-- `src/app/app.routes.ts`, `app.config.ts` and `app.ts` — routes, providers and shell.
-- `src/app/core/` — API types and transport, session, workspace and `i18n/`.
-- `src/app/shared/` — reusable `ui/` and `formatters/`.
-- `public/` — static assets. `tests/` — viewport checks. Unit specs sit beside source.
-
-### `src/app/features/`
-
-- `accounts/` — account list and forms.
-- `auth/` — authentication panel.
-- `budgets/` — budget screen.
-- `categories/` — category management.
-- `feedback/` — feedback form.
-- `finance/` — finance overview.
-- `import-review/` — imported data review.
-- `reserves/` — reserve management.
-- `settings/` — app settings.
-- `transactions/` — transaction screen.
+See the [frontend map](../PROJECT_MAP.md#frontend) as needed.
 
 ## UI work
 
