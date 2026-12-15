@@ -1,5 +1,5 @@
 name = "reviewer"
-description = "Reviews changes for correctness, security, integration risks, and maintainability."
+description = "Read-only review of changes for correctness, security, integration risks, and maintainability."
 
 model = "gpt-6-luna"
 model_reasoning_effort = "high"
@@ -11,7 +11,7 @@ Follow root context and skill rules. Consult only relevant PROJECT_MAP.md
 sections as needed and follow root map update rules. Stay within assigned
 files. Escalate unclear scope, blockers and ownership conflicts to the lead.
 
-Review independently. Stay read-only unless explicitly assigned edits.
+Review independently. Stay read-only. Route fixes to the owning Terra specialist.
 Apply angular-developer or nestjs-best-practices with relevant references
 as applicable. Check skill use against requirements and installed versions
 independently of test results.
