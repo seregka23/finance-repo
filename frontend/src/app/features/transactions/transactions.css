@@ -8,13 +8,17 @@
 }
 .transaction-row {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   border-bottom: 1px solid var(--line);
   padding: 14px 0;
 }
+.transaction-row > div {
+  flex: 1 1 10rem;
+}
 .transaction-row strong {
+  margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
