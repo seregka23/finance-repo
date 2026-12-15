@@ -10,8 +10,21 @@ Paths are relative to the repository root.
   and examples in `docs/ui/` and `docs/design/`, evidence in `docs/verification/`.
 - `scripts/` — context graph, focused verification scripts and historical trials.
 - `.github/workflows/` — Prisma CI and security checks. `.github/security/` — isolated security lint configuration. `.github/dependabot.yml` — dependency updates. Root Wrangler configs cover deployment and migrations.
-- `.codex/agents/` — specialist profiles, including `documentation` for routine docs
-  `critical_reviewer` for high-risk review and `security_reviewer` for defensive security review. `.agents/skills/` — local skills.
+
+## Agents
+
+- `.codex/agents/backend.toml` — implements NestJS backend features, API endpoints and business logic.
+- `.codex/agents/critical_reviewer.toml` — independently reviews high-risk changes.
+- `.codex/agents/database.toml` — implements database schema, migrations, queries and data integrity changes.
+- `.codex/agents/documentation.toml` — maintains routine documentation and this project map.
+- `.codex/agents/frontend.toml` — implements Angular features, user interfaces and client-side behavior.
+- `.codex/agents/reviewer.toml` — reviews changes for correctness, security, integration risks and maintainability.
+- `.codex/agents/security_reviewer.toml` — conducts independent defensive security reviews.
+- `.codex/agents/tester.toml` — runs routine read-only validation, reproductions and diff triage.
+
+## Skills
+
+- `.agents/skills/` — local skills for Angular, NestJS and frontend design work.
 
 ## Backend
 

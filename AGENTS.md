@@ -12,7 +12,9 @@ For navigation, read only the relevant section of [PROJECT_MAP.md](PROJECT_MAP.m
 
 When adding, renaming, moving, removing or repurposing a component, module
 or folder, update PROJECT_MAP.md in the same change. Revise the existing
-folder description when sufficient. Never maintain hierarchy in AGENTS.md.
+folder description when sufficient. When an agent profile is added, removed,
+renamed, moved or its responsibilities change, update the Agents section of
+PROJECT_MAP.md in the same change. Never maintain hierarchy in AGENTS.md.
 
 ## Context for all agents
 
