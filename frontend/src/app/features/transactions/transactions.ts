@@ -367,6 +367,11 @@ export class Transactions {
     this.filters.reset();
     this.filtersOpen.set(false);
     search.focus();
+    // Reset invalidates pending exports even when only draft filters were edited.
+    if (!Object.keys(this.appliedFilters()).length) {
+      this.appliedFilters.set({});
+      this.exportError.set('');
+    }
     void this.load();
   }
   protected async load(more = false, apply = !more) {
@@ -385,6 +390,7 @@ export class Transactions {
       const current = this.appliedFilters();
       if (JSON.stringify(next) !== JSON.stringify(current)) {
         this.appliedFilters.set(next);
+        this.exportError.set('');
         this.rows.set([]);
       }
     }
@@ -417,8 +423,8 @@ export class Transactions {
     const id = this.api.selectedId();
     if (!id || this.exporting()) return;
     const g = this.generation,
+      filters = this.appliedFilters(),
       params = this.filterParams();
-    this.exportError.set('');
     this.exporting.set(true);
     try {
       const blob = await this.api.requestBlob(
@@ -426,9 +432,12 @@ export class Transactions {
       );
       if (!this.current(id, g)) return;
       if (blob.type.split(';')[0].trim().toLowerCase() !== 'text/csv') {
-        this.exportError.set('The export response was not a CSV file. Please try again.');
+        if (filters === this.appliedFilters()) {
+          this.exportError.set('The export response was not a CSV file. Please try again.');
+        }
         return;
       }
+      this.exportError.set('');
       const url = URL.createObjectURL(blob);
       try {
         const link = document.createElement('a');
@@ -446,7 +455,7 @@ export class Transactions {
         e instanceof ApiError && e.status === 413 && e.code === 'EXPORT_TOO_LARGE'
           ? 'Export is too large. Narrow the filters and try again.'
           : await this.api.handleError(e);
-      if (this.current(id, g)) this.exportError.set(message);
+      if (this.current(id, g) && filters === this.appliedFilters()) this.exportError.set(message);
     } finally {
       if (this.current(id, g)) this.exporting.set(false);
     }

@@ -436,7 +436,7 @@ it('posts a native-currency transaction and retains an existing exchange rate on
   });
 });
 
-it('exports applied filters without pagination and shows an actionable size error', async () => {
+async function setupExport() {
   const { ApiError } = await import('../../core/api');
   const requestBlob = vi.fn().mockRejectedValue(new ApiError('EXPORT_TOO_LARGE', 'large', 413));
   const request = vi.fn().mockResolvedValue({ transactions: [], nextCursor: null });
@@ -470,7 +470,13 @@ it('exports applied filters without pagination and shows an actionable size erro
     load(): Promise<void>;
     exportCsv(): Promise<void>;
     exportError(): string;
+    resetFilters(search: HTMLInputElement): void;
   };
+  return { c, requestBlob };
+}
+
+it('exports applied filters without pagination and shows an actionable size error', async () => {
+  const { c, requestBlob } = await setupExport();
   c.filters.patchValue({ search: ' 100%_ ' });
   await c.load();
   c.filters.patchValue({ search: 'draft' });
@@ -478,8 +484,68 @@ it('exports applied filters without pagination and shows an actionable size erro
   expect(requestBlob).toHaveBeenCalledWith('/households/h/transactions/export?search=100%25_');
   expect(c.exportError()).toContain('Narrow the filters');
   requestBlob.mockResolvedValueOnce(new Blob(['<html>'], { type: 'text/html' }));
-  await c.exportCsv();
+  const retry = c.exportCsv();
+  expect(c.exportError()).toContain('Narrow the filters');
+  await retry;
   expect(c.exportError()).toContain('not a CSV file');
+});
+
+it('clears the error after a successful export retry', async () => {
+  const { c, requestBlob } = await setupExport();
+  await c.exportCsv();
+  requestBlob.mockResolvedValueOnce(new Blob(['data'], { type: 'text/csv' }));
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = () => 'blob:transactions';
+      static override revokeObjectURL = vi.fn();
+    },
+  );
+  try {
+    await c.exportCsv();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(click).toHaveBeenCalledOnce();
+    expect(c.exportError()).toBe('');
+  } finally {
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('clears export errors on changed applied filters or reset, including draft-only resets', async () => {
+  const { c } = await setupExport();
+  await c.exportCsv();
+  c.filters.patchValue({ search: 'Shop' });
+  expect(c.exportError()).toContain('Narrow the filters');
+  await c.load();
+  expect(c.exportError()).toBe('');
+  await c.exportCsv();
+  c.filters.patchValue({ search: ' Shop ' });
+  await c.load();
+  expect(c.exportError()).toContain('Narrow the filters');
+  const search = document.createElement('input');
+  c.resetFilters(search);
+  expect(c.exportError()).toBe('');
+  await c.exportCsv();
+  c.filters.patchValue({ search: 'draft' });
+  c.resetFilters(search);
+  expect(c.exportError()).toBe('');
+});
+
+it('ignores late export failures after a filter change or reset', async () => {
+  const { c, requestBlob } = await setupExport();
+  const pending = c.exportCsv();
+  c.filters.patchValue({ search: 'Shop' });
+  await c.load();
+  await pending;
+  expect(c.exportError()).toBe('');
+
+  requestBlob.mockResolvedValueOnce(new Blob(['<html>'], { type: 'text/html' }));
+  const invalid = c.exportCsv();
+  c.resetFilters(document.createElement('input'));
+  await invalid;
+  expect(c.exportError()).toBe('');
 });
 
 it('does not download an export that resolves after a household switch', async () => {
