@@ -497,6 +497,39 @@ async function setupExport() {
   return { c, requestBlob, request, fixture };
 }
 
+it('formats transaction signs by type and preserves transfer legs', async () => {
+  const { fixture } = await setupExport();
+  const amount = fixture.componentInstance['amount'].bind(fixture.componentInstance);
+  const row = {
+    id: 't',
+    transactionDate: '2026-01-01',
+    status: 'posted' as const,
+    version: 1,
+    authorMemberId: 'm',
+    merchant: null,
+    note: null,
+  };
+  expect(amount({ ...row, type: 'expense', amountMinor: '9876543210', currency: 'RSD' })).toBe(
+    '−98,765,432.10 RSD',
+  );
+  expect(amount({ ...row, type: 'income', amountMinor: '120345', currency: 'EUR' })).toBe(
+    '+1,203.45 EUR',
+  );
+  expect(amount({ ...row, type: 'fee', amountMinor: '100', currency: 'EUR' })).toBe('−1.00 EUR');
+  expect(amount({ ...row, type: 'refund', amountMinor: '100', currency: 'EUR' })).toBe('+1.00 EUR');
+  expect(amount({ ...row, type: 'expense' })).toBe('—');
+  expect(
+    amount({
+      ...row,
+      type: 'transfer',
+      debitAmountMinor: '100',
+      debitCurrency: 'EUR',
+      creditAmountMinor: '200',
+      creditCurrency: 'RSD',
+    }),
+  ).toBe('1.00 EUR → 2.00 RSD');
+});
+
 it('keeps export focused during a failed request and allows retry', async () => {
   const { ApiError } = await import('../../core/api');
   const { fixture, requestBlob } = await setupExport();
