@@ -516,6 +516,7 @@ export const ru = {
   'The service is temporarily unavailable. Please try again later.':
     'Сервис временно недоступен. Попробуйте позже.',
   'Household activity': 'Операции семьи',
+  'From date must be on or before To date.': 'Начальная дата должна быть не позже конечной.',
   'From date': 'С даты',
   'To date': 'По дату',
   'All types': 'Все типы',

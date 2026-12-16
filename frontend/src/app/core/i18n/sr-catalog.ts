@@ -520,6 +520,8 @@ export const sr: Record<Message, string> = {
   'The service is temporarily unavailable. Please try again later.':
     'Usluga trenutno nije dostupna. Pokušajte ponovo kasnije.',
   'Household activity': 'Aktivnosti domaćinstva',
+  'From date must be on or before To date.':
+    'Datum početka mora biti pre ili jednak datumu završetka.',
   'From date': 'Od datuma',
   'To date': 'Do datuma',
   'All types': 'Sve vrste',

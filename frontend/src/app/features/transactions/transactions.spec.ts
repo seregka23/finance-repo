@@ -66,6 +66,28 @@ it('keeps pagination on applied filters and suppresses duplicate rows', async ()
   expect(component.rows().map((r) => r.id)).toEqual(['one', 'two']);
 });
 
+it('rejects a reversed date range without changing applied export filters', async () => {
+  const { c, requestBlob, request, fixture } = await setupExport();
+  c.filters.patchValue({ search: 'valid' });
+  await c.load();
+  c.filters.patchValue({ dateFrom: '2026-12-31', dateTo: '2026-12-01' });
+  request.mockClear();
+  await c.load();
+  fixture.detectChanges();
+  await fixture.whenStable();
+  expect(request).not.toHaveBeenCalled();
+  const from = fixture.nativeElement.querySelector(
+    '[formControlName=dateFrom]',
+  ) as HTMLInputElement;
+  expect(from.getAttribute('aria-describedby')).toContain('date-range-error');
+  expect(fixture.nativeElement.querySelector('#date-range-error').textContent).toContain(
+    'From date',
+  );
+  expect(document.activeElement).toBe(from);
+  await c.exportCsv();
+  expect(requestBlob).toHaveBeenCalledWith('/households/h/transactions/export?search=valid');
+});
+
 it('keeps a new draft when an earlier detail request completes late', async () => {
   let resolveDetail!: (value: unknown) => void;
   const detail = new Promise((resolve) => {
@@ -472,7 +494,7 @@ async function setupExport() {
     exportError(): string;
     resetFilters(search: HTMLInputElement): void;
   };
-  return { c, requestBlob };
+  return { c, requestBlob, request, fixture };
 }
 
 it('exports applied filters without pagination and shows an actionable size error', async () => {

@@ -96,6 +96,7 @@ export class Transactions {
   private readonly creationDialog = viewChild.required<TemplateRef<unknown>>('creationDialog');
   private readonly pageHeading = viewChild.required<ElementRef<HTMLElement>>('pageHeading');
   private readonly addButton = viewChild('addButton', { read: ElementRef<HTMLButtonElement> });
+  private readonly filterDateFrom = viewChild<ElementRef<HTMLInputElement>>('filterDateFrom');
   private dialogRef: MatDialogRef<unknown> | null = null;
   private readonly injector = inject(Injector);
   private discardOpener: HTMLElement | null = null;
@@ -189,6 +190,7 @@ export class Transactions {
     initialValue: this.filters.getRawValue(),
   });
   protected readonly filtersOpen = signal(false);
+  protected readonly dateRangeError = signal(false);
   protected readonly hasFilterValues = computed(() =>
     Object.values(this.filterValues()).some((value) => value?.trim()),
   );
@@ -278,6 +280,7 @@ export class Transactions {
       this.key = '';
       this.appliedFilters.set({});
       this.filtersOpen.set(false);
+      this.dateRangeError.set(false);
       this.fieldIssue.set(null);
       this.form.reset();
       this.filters.reset();
@@ -365,6 +368,7 @@ export class Transactions {
   }
   protected resetFilters(search: HTMLInputElement) {
     this.filters.reset();
+    this.dateRangeError.set(false);
     this.filtersOpen.set(false);
     search.focus();
     // Reset invalidates pending exports even when only draft filters were edited.
@@ -377,6 +381,18 @@ export class Transactions {
   protected async load(more = false, apply = !more) {
     const id = this.api.selectedId();
     if (!id || (more && (!this.cursor() || this.loading()))) return;
+    if (apply) {
+      const { dateFrom, dateTo } = this.filters.getRawValue();
+      if (dateFrom && dateTo && dateFrom > dateTo) {
+        this.dateRangeError.set(true);
+        this.filtersOpen.set(true);
+        afterNextRender(() => this.filterDateFrom()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
+        return;
+      }
+      this.dateRangeError.set(false);
+    }
     const g = this.generation,
       n = ++this.listGeneration;
     this.listLoading.set(true);
