@@ -573,6 +573,7 @@ export class Transactions {
     const ref = this.dialogs.open(this.creationDialog(), {
       width: '540px',
       maxWidth: 'calc(100vw - 32px)',
+      maxHeight: 'calc(100dvh - 32px)',
       ariaModal: true,
       autoFocus: 'first-heading',
       disableClose: true,
@@ -580,6 +581,23 @@ export class Transactions {
       closeOnNavigation: false,
     });
     this.dialogRef = ref;
+    const viewport = window.visualViewport;
+    const fitViewport = () => {
+      if (viewport && viewport.height < window.innerHeight) {
+        ref.updateSize('540px', `${Math.max(0, viewport.height - 32)}px`);
+        ref.updatePosition({ top: `${viewport.offsetTop + 16}px` });
+      } else {
+        ref.updateSize('540px', '');
+        ref.updatePosition();
+      }
+    };
+    viewport?.addEventListener('resize', fitViewport);
+    viewport?.addEventListener('scroll', fitViewport);
+    fitViewport();
+    ref.afterClosed().subscribe(() => {
+      viewport?.removeEventListener('resize', fitViewport);
+      viewport?.removeEventListener('scroll', fitViewport);
+    });
     merge(
       ref.backdropClick(),
       ref.keydownEvents().pipe(filter((key) => key.key === 'Escape' && !key.defaultPrevented)),

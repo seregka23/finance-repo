@@ -348,53 +348,55 @@
 }
 
 <ng-template #creationDialog>
-  @if (discardPrompt()) {
-    <h2 mat-dialog-title id="discard-transaction-heading">
-      {{ i18n.t('Discard this transaction draft?') }}
-    </h2>
-  } @else {
-    <h2 mat-dialog-title id="create-transaction-heading" tabindex="-1">
-      {{ i18n.t('Add transaction') }}
-    </h2>
-  }
-  <mat-dialog-content class="transaction-dialog-content" [attr.aria-busy]="busy()">
-    <div [hidden]="discardPrompt()">
-      @if (error() && editing() && !selected()) {
-        <div class="alert" role="alert">{{ i18n.t(error()) }}</div>
-      }
-      @if (editing() && !selected()) {
-        <ng-container *ngTemplateOutlet="transactionForm" />
-      }
-    </div>
+  <div class="transaction-dialog">
     @if (discardPrompt()) {
-      <p class="sub">{{ i18n.t('Your unsaved changes will be lost.') }}</p>
+      <h2 mat-dialog-title id="discard-transaction-heading">
+        {{ i18n.t('Discard this transaction draft?') }}
+      </h2>
+    } @else {
+      <h2 mat-dialog-title id="create-transaction-heading" tabindex="-1">
+        {{ i18n.t('Add transaction') }}
+      </h2>
     }
-  </mat-dialog-content>
-  <mat-dialog-actions class="transaction-form-actions">
-    <div class="transaction-dialog-buttons" [hidden]="discardPrompt()">
-      <button matButton type="button" [disabled]="busy()" (click)="cancelCreate()">
-        {{ i18n.t('Cancel') }}
-      </button>
-      <button matButton="filled" type="submit" form="transaction-create-form" [disabled]="busy()">
-        {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
-      </button>
-    </div>
-    @if (discardPrompt()) {
-      <div class="transaction-dialog-buttons">
-        <button
-          matButton="filled"
-          id="keep-transaction-draft"
-          type="button"
-          (click)="keepEditing()"
-        >
-          {{ i18n.t('Keep editing') }}
+    <mat-dialog-content class="transaction-dialog-content" [attr.aria-busy]="busy()">
+      <div [hidden]="discardPrompt()">
+        @if (error() && editing() && !selected()) {
+          <div class="alert" role="alert">{{ i18n.t(error()) }}</div>
+        }
+        @if (editing() && !selected()) {
+          <ng-container *ngTemplateOutlet="transactionForm" />
+        }
+      </div>
+      @if (discardPrompt()) {
+        <p class="sub">{{ i18n.t('Your unsaved changes will be lost.') }}</p>
+      }
+    </mat-dialog-content>
+    <mat-dialog-actions class="transaction-form-actions">
+      <div class="transaction-dialog-buttons" [hidden]="discardPrompt()">
+        <button matButton type="button" [disabled]="busy()" (click)="cancelCreate()">
+          {{ i18n.t('Cancel') }}
         </button>
-        <button matButton="outlined" type="button" (click)="cancelCreate(undefined, true)">
-          {{ i18n.t('Discard draft') }}
+        <button matButton="filled" type="submit" form="transaction-create-form" [disabled]="busy()">
+          {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
         </button>
       </div>
-    }
-  </mat-dialog-actions>
+      @if (discardPrompt()) {
+        <div class="transaction-dialog-buttons">
+          <button
+            matButton="filled"
+            id="keep-transaction-draft"
+            type="button"
+            (click)="keepEditing()"
+          >
+            {{ i18n.t('Keep editing') }}
+          </button>
+          <button matButton="outlined" type="button" (click)="cancelCreate(undefined, true)">
+            {{ i18n.t('Discard draft') }}
+          </button>
+        </div>
+      }
+    </mat-dialog-actions>
+  </div>
 </ng-template>
 <ng-template #transactionForm>
   <form
