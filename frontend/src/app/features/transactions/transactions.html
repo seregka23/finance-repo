@@ -187,7 +187,8 @@
           matButton="outlined"
           type="button"
           aria-describedby="transaction-filter-status"
-          [disabled]="exporting() || loading()"
+          [disabled]="loading()"
+          [attr.aria-disabled]="exporting() || null"
           (click)="exportCsv()"
         >
           {{ i18n.t(exporting() ? 'Exporting…' : 'Export CSV') }}
