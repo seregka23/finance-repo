@@ -497,6 +497,40 @@ async function setupExport() {
   return { c, requestBlob, request, fixture };
 }
 
+it('keeps export focused during a failed request and allows retry', async () => {
+  const { ApiError } = await import('../../core/api');
+  const { fixture, requestBlob } = await setupExport();
+  let reject!: (error: Error) => void;
+  requestBlob.mockImplementationOnce(
+    () =>
+      new Promise<Blob>((_, fail) => {
+        reject = fail;
+      }),
+  );
+  fixture.detectChanges();
+  const button = Array.from(
+    fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+  ).find((element) => element.textContent?.includes('Export CSV'))!;
+  button.focus();
+  button.click();
+  fixture.detectChanges();
+  expect(document.activeElement).toBe(button);
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  button.click();
+  expect(requestBlob).toHaveBeenCalledOnce();
+  reject(new ApiError('EXPORT_TOO_LARGE', 'large', 413));
+  await fixture.whenStable();
+  fixture.detectChanges();
+  expect(document.activeElement).toBe(button);
+  expect(button.getAttribute('aria-disabled')).toBeNull();
+  expect(fixture.nativeElement.querySelector('[role=alert]')?.textContent).toContain(
+    'Narrow the filters',
+  );
+  button.click();
+  expect(requestBlob).toHaveBeenCalledTimes(2);
+});
+
 it('exports applied filters without pagination and shows an actionable size error', async () => {
   const { c, requestBlob } = await setupExport();
   c.filters.patchValue({ search: ' 100%_ ' });
