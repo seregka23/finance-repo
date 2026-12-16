@@ -651,3 +651,58 @@ it('does not download an export that resolves after a household switch', async (
   expect(c.exporting()).toBe(false);
   expect(fixture.nativeElement.querySelector('a[download]')).toBeNull();
 });
+
+it('shows the complete selected category and keeps its id when selection changes', async () => {
+  const names = [`${'a'.repeat(72)}1`, `${'a'.repeat(72)}2`];
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [{ id: 'h', timeZone: 'UTC' }] }),
+          request: async () => ({ transactions: [], nextCursor: null }),
+          handleError: async () => 'error',
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: {
+          list: async () => ({ accounts: [{ id: 'a', status: 'active', currency: 'RSD' }] }),
+          members: async () => ({ members: [] }),
+        },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+      {
+        provide: CategoriesService,
+        useValue: {
+          list: async () => ({
+            categories: names.map((name, i) => ({
+              id: `c${i}`,
+              name,
+              status: 'active',
+              type: 'expense',
+            })),
+          }),
+        },
+      },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  const component = fixture.componentInstance as unknown as { create(): void; form: FormGroup };
+  component.create();
+  await fixture.whenStable();
+  const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+  const select = overlay.querySelector<HTMLSelectElement>('#transaction-categoryId')!;
+  for (let i = 0; i < names.length; i++) {
+    select.value = `c${i}`;
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(component.form.value.categoryId).toBe(`c${i}`);
+    expect(overlay.querySelector('.selected-category')?.textContent?.trim()).toBe(names[i]);
+  }
+});

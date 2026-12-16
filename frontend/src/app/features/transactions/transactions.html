@@ -724,6 +724,9 @@
               }
             </select>
           </mat-form-field>
+          @if (formValue().categoryId) {
+            <div class="selected-category" aria-live="polite">{{ category(formValue().categoryId) }}</div>
+          }
           <ng-container *ngTemplateOutlet="fieldError; context: { $implicit: 'categoryId' }" />
         </div>
       }
