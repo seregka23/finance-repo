@@ -8,7 +8,7 @@ Paths are relative to the repository root.
 - `frontend/` — Angular client.
 - `docs/` — contracts in `docs/api/` and `docs/database/`, rules in `docs/finance/`, UI specs
   and examples in `docs/ui/` and `docs/design/`, evidence in `docs/verification/`.
-- `scripts/` — context graph, focused verification scripts and historical trials. `verify:auth` covers browser auth flows. `verify:access` runs migration-backed Worker auth and household checks.
+- `scripts/` — context graph, focused verification scripts and historical trials.
 - `.github/workflows/` — Prisma CI and security checks. `.github/security/` — isolated security lint configuration. `.github/dependabot.yml` — dependency updates. Root Wrangler configs cover deployment and migrations.
 
 ## Agents
