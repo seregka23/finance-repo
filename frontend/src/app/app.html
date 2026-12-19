@@ -137,10 +137,12 @@
               {{ i18n.t('Try again') }}
             </button>
           </section>
-        } @else if (config()?.configured && !api.session()) {
+        } @else if (config()?.configured && (!api.session() || authLink())) {
           @defer (when config()?.configured) {
             <app-auth-panel
               [invite]="invite()"
+              [authLink]="authLink()"
+              (linkDone)="authLink.set(null)"
               (ready)="focusResult()"
               (authenticated)="focusAfterAction($event)"
             />

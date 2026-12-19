@@ -14,16 +14,16 @@ primary **Sign in** and secondary **Create account** actions. Navigation and
 Profile appear only with a session. Choosing either form focuses Email address;
 the text action below the form switches modes and clears the previous auth error.
 
-Both forms have explicit Email address and Password labels, native required/email
-validation and autocomplete hints. Email accepts up to 254 characters. Registration
+All modes have explicit Email address and Password labels, native required/email
+validation and autocomplete hints. Registration and recovery use email links that expire in 15 minutes. Users submit the confirmation form after opening a link; opening it alone does not change account state. Email accepts up to 254 characters. Registration
 adds Confirm password and the visible “Use 12 to 128 characters” hint. The password
 field references that hint through `aria-describedby`, keeping its accessible
 name simply “Password”. Registration fields require 12–128 characters; sign-in
 allows existing passwords up to 128 characters. Confirmation mismatch shows
 “Passwords do not match. Please check and try again.” before submission.
 
-Submission disables the primary action and mode switch, with “Signing in…” or
-“Creating account…” text. Authentication failures appear inside the form with
+While a request is pending, the primary action shows “Please wait…” and is
+disabled. Authentication failures appear inside the form with
 `role="alert"`. Successful authentication clears the form and loads the session.
 Workspace loading has `role="status"`; broader load errors offer Retry and Reload
 page. A configuration failure presents a temporary-unavailability message and
@@ -58,7 +58,7 @@ storage. Signed-in visitors see their account email with Accept invitation and
 Dismiss actions. Acceptance displays “Accepting…”, then clears the invitation
 and refreshes the selected household; dismissal also clears it. Failures retain
 the invitation and show an alert. The secret link and matching account email
-remain required. Email verification and password-recovery flows are not exposed.
+remain required. Email-link verification and password recovery are exposed. Registration and verification links can use the pending HttpOnly browser cookie or ask for the original password. Recovery replaces the password and revokes existing sessions without signing the user in.
 
 ## Evidence and boundaries
 

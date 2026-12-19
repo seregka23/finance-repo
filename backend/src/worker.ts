@@ -68,6 +68,16 @@ function initialize(): Promise<INestApplication> {
             : null,
       },
       feedbackToken(env),
+      {
+        apiKey:
+          'RESEND_API_KEY' in env && typeof env.RESEND_API_KEY === 'string'
+            ? env.RESEND_API_KEY
+            : null,
+        from:
+          'AUTH_EMAIL_FROM' in env && typeof env.AUTH_EMAIL_FROM === 'string'
+            ? env.AUTH_EMAIL_FROM
+            : null,
+      },
     ),
     {
       logger: nestLogger,

@@ -9,9 +9,8 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
-import type { CredentialsDto } from './auth.dto.js';
 import { lifetime } from './auth.crypto.js';
-import { cookieToken, origin } from './auth.http.js';
+import { cookieToken, origin, pendingCookie } from './auth.http.js';
 
 @Controller('api/v1/auth')
 export class AuthController {
@@ -19,45 +18,84 @@ export class AuthController {
   @Get('config') config() {
     return { configured: true, signInUrl: null, signOutUrl: null };
   }
-  private async signIn(
-    body: unknown,
+  private cookie(
     req: Request,
     res: Response,
-    register: boolean,
+    name: string,
+    value: string,
+    age: number,
   ) {
-    const result = await this.auth.authenticate(
-      body,
-      req.get('x-internal-client-ip') ?? '',
-      register,
-    );
     res.setHeader(
       'Set-Cookie',
-      `finance_session=${result.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${lifetime}${origin(req).protocol === 'https:' ? '; Secure' : ''}`,
+      `${name}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${origin(req).protocol === 'https:' ? '; Secure' : ''}`,
     );
+  }
+  @Post('register') @HttpCode(202) async register(
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const browser = await this.auth.register(
+      body,
+      req.get('x-internal-client-ip') ?? '',
+      origin(req).origin,
+    );
+    if (browser) this.cookie(req, res, 'finance_pending', browser, 900);
+    return { pending: true };
+  }
+  @Post('login') @HttpCode(200) async login(
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.auth.login(
+      body,
+      req.get('x-internal-client-ip') ?? '',
+      origin(req).origin,
+    );
+    if ('pending' in result) {
+      if (result.browser)
+        this.cookie(req, res, 'finance_pending', result.browser, 900);
+      res.status(202);
+      return { pending: true };
+    }
+    this.cookie(req, res, 'finance_session', result.token, lifetime);
     return { user: { email: result.email } };
   }
-  @Post('register') register(
-    @Body() body: CredentialsDto,
+  @Post('request-recovery') @HttpCode(204) async requestRecovery(
+    @Body() body: unknown,
     @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.signIn(body, req, res, true);
+    await this.auth.requestRecovery(
+      body,
+      req.get('x-internal-client-ip') ?? '',
+      origin(req).origin,
+    );
   }
-  @Post('login') @HttpCode(200) login(
-    @Body() body: CredentialsDto,
+  @Post('confirm') @HttpCode(200) async confirm(
+    @Body() body: unknown,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.signIn(body, req, res, false);
+    const result = await this.auth.confirm(
+      body,
+      req.get('x-internal-client-ip') ?? '',
+      pendingCookie(req),
+    );
+    this.cookie(req, res, 'finance_session', result.token, lifetime);
+    return { user: { email: result.email } };
+  }
+  @Post('recover') @HttpCode(204) async recover(
+    @Body() body: unknown,
+    @Req() req: Request,
+  ) {
+    await this.auth.recover(body, req.get('x-internal-client-ip') ?? '');
   }
   @Post('logout') @HttpCode(204) async logout(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     await this.auth.logout(cookieToken(req));
-    res.setHeader(
-      'Set-Cookie',
-      `finance_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${origin(req).protocol === 'https:' ? '; Secure' : ''}`,
-    );
+    this.cookie(req, res, 'finance_session', '', 0);
   }
 }

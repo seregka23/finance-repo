@@ -197,6 +197,23 @@ export const sr: Record<Message, string> = {
   'A shared place for your household finances.': 'Zajedničko mesto za finansije vašeg domaćinstva.',
   'You have an invitation. Sign in with the invited email address to review it.':
     'Imate poziv. Prijavite se pozvanom adresom e-pošte da biste ga pregledali.',
+  'Reset password': 'Poništite lozinku',
+  'Resetting password…': 'Poništavanje lozinke…',
+  'Forgot password?': 'Zaboravili ste lozinku?',
+  'Confirm email': 'Potvrdite adresu',
+  'Confirm that you want to use this email link.':
+    'Potvrdite da želite da koristite vezu iz poruke.',
+  'If this email can be used, a link has been sent. Use the latest link within 15 minutes. Submit again to resend; reenter your password if requested.':
+    'Ako se ova adresa može koristiti, veza je poslata. Iskoristite poslednju vezu u roku od 15 minuta. Pošaljite obrazac ponovo i po potrebi unesite lozinku.',
+  'Original password': 'Prvobitna lozinka',
+  'Enter the original password to confirm on this device.':
+    'Unesite prvobitnu lozinku za potvrdu na ovom uređaju.',
+  'This link is invalid or expired. Please start again to receive a new link.':
+    'Veza nije važeća ili je istekla. Počnite ponovo da dobijete novu vezu.',
+  'Password reset. Please sign in again.': 'Lozinka je promenjena. Prijavite se ponovo.',
+  'Please wait…': 'Sačekajte…',
+  'Send recovery link': 'Pošaljite vezu za oporavak',
+  'Start again': 'Počnite ponovo',
   'Sign in': 'Prijavite se',
   'Create account': 'Napravite nalog',
   'Email address': 'Adresa e-pošte',
