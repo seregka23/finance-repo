@@ -3,15 +3,47 @@
 The site is public. Visitors can create an account with email and password,
 sign in, or return to an existing session. Cloudflare hosts Angular, the NestJS
 Worker and D1; Cloudflare Access is no longer the application login provider.
-There is no team-domain, audience, OAuth client or application secret to set up.
+There is no team-domain, audience or OAuth client to set up.
 
 ## Deploying the change
 
-Apply the additive `0005_native_auth.sql` migration to the intended D1 target
-before deploying this version. It creates `auth_users`, `auth_sessions` and
-`auth_throttles`; it does not alter financial data or household memberships.
+Configure and verify Resend before rollout. Set Worker secrets `RESEND_API_KEY`
+and `AUTH_EMAIL_FROM` (a sender on a verified Resend domain), then confirm
+successful delivery in isolated staging first. There is no verification bypass.
+Never commit these secrets.
+
+Before rollout, privately inventory existing auth user IDs, email formats and
+password algorithm labels. Compare each address with the exact validator used by
+this release, after lowercasing the address:
+
+```regex
+^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$
+```
+
+Check algorithm labels against `scrypt-16384-8-5-v1` and
+`pbkdf2-sha256-600000-v1`, then confirm the intended Worker runtime supports
+the stored algorithm. Keep this inventory private and do not include addresses,
+hashes or other account data in logs or shared reports. Resolve every address
+or algorithm exception before rollout, or defer rollout until a reviewed path
+exists. Do not normalize stored identities or change credentials as an
+unreviewed preflight fix.
+
+For delivery testing, first use isolated staging with migration `0015` applied
+and staging-specific Resend secrets. Verify code delivery and the full
+registration, verification and recovery flows there. Then configure the intended
+Worker secrets and confirm their values and verified sender readiness before
+applying the migration or deploying to that target. Do not deploy the new code
+to the test target merely to test delivery.
+
+Apply pending migrations, including additive `0015_email_verification.sql`, to
+the intended D1 target before deploying. Migration `0015` adds verification
+state and one-time email challenges and revokes every user session when a
+password hash changes. Existing accounts without `email_verified_at` are
+unverified and cannot access household APIs until verified. Financial records
+and old identity subjects are not rewritten or automatically claimed.
 Use the [migration guide](database/migrations.md) and verify the selected target.
-For the existing default Worker, whose database is `family-finance-test`:
+For the existing default Worker, whose database is `family-finance-test`, rollout
+requires the configured secrets to be available on that Worker:
 
 ```sh
 npx wrangler d1 migrations apply DB --remote --env ""
@@ -19,9 +51,17 @@ npm run deploy
 ```
 
 These commands change the remote database/deployment; tests never run them.
-For local development, use `npm run db:migrate:local` and
-`npm run dev:cloudflare`. The existing plain Node starter does not provide D1
-authentication; use the local Worker for the full application.
+After `0015`, rolling back to an older Worker can reopen household access for
+unverified accounts because that code may not enforce verification. Migration
+history and schema are not reversed by rolling back Worker code. Keep compatible
+auth code and delivery available, and prefer a reviewed forward fix. Do not drop
+challenges, reset migration history, or clear verification state as rollback.
+For local development, put test-only `RESEND_API_KEY` and `AUTH_EMAIL_FROM`
+values in the local Worker secret configuration (`.dev.vars`, ignored by git),
+then use `npm run db:migrate:local` and `npm run dev:cloudflare`. Use a Resend
+verified test sender where real delivery is needed; never use production secrets
+in local config. The plain Node starter does not provide D1 authentication; use
+the local Worker for the full application.
 
 If Cloudflare Access was enabled in the dashboard, remove its protection from
 this site's public hostname/Worker so visitors can reach registration. Existing
@@ -42,17 +82,23 @@ All application routes are under `/api/v1`. Auth/session responses use
 | Method/path | Request | Success |
 | --- | --- | --- |
 | GET `/auth/config` | None | 200 `{configured:true,signInUrl:null,signOutUrl:null}` |
-| POST `/auth/register` | `{email,password}` | 201 `{user:{email}}`, new session cookie |
-| POST `/auth/login` | `{email,password}` | 200 `{user:{email}}`, new session cookie |
+| POST `/auth/request-code` | `{email}` | 204 and emails a 32-character hexadecimal code valid for 10 minutes |
+| POST `/auth/register` | `{email,password,code}` | 201 `{user:{email}}`, verified account and new session cookie |
+| POST `/auth/login` | `{email,password}` (and `code` for an unverified legacy account) | 200 `{user:{email}}`, new session cookie |
+| POST `/auth/recover` | `{email,password,code}` | 200 `{user:{email}}`, password replaced and new session cookie |
 | POST `/auth/logout` | Cookie, no required body | 204, session revoked and cookie expired |
 | GET `/session` | Session cookie | 200 `{user:{email},households:[...]}` |
 
-Email is normalized to lowercase and is limited to 254 characters. Passwords
-must contain 12–128 characters; confirmation is checked in Angular and is never
-sent to the server. Unknown fields and malformed credentials are rejected with
+Email is normalized to lowercase and limited to 254 characters. Supported
+addresses use a conventional ASCII local part and a dot-separated hostname.
+Internationalized addresses and domains without a dot are unsupported. Passwords
+must contain 12–128 characters. Angular checks confirmation but does not send it
+to the server. Unknown fields and malformed credentials are rejected with
 400 `INVALID_INPUT`. Failed login and duplicate registration share 401
 `INVALID_CREDENTIALS` with no database details. Missing, invalid, expired or
-revoked sessions return 401 `UNAUTHENTICATED`.
+revoked or unverified sessions return 401 `UNAUTHENTICATED`. After correct
+password entry, an unverified legacy account without a valid code receives
+403 `EMAIL_VERIFICATION_REQUIRED` from login.
 
 Every state-changing request, including login, registration and logout, must
 have an `Origin` exactly equal to its original Worker request URL's origin.
@@ -71,13 +117,13 @@ with approximately 16 MiB of working memory. Rows record
 `scrypt-16384-8-5-v1`; plaintext passwords are never persisted.
 
 The previous `pbkdf2-sha256-600000-v1` format remains readable on runtimes that
-support it. Deployed Cloudflare rejects PBKDF2 above 100,000 iterations even
-though local Workerd allows it; switching to Node PBKDF2 does not bypass the
+support it. An unverified legacy account must provide its existing password and
+a valid email code to finish verification. Deployed Cloudflare rejects PBKDF2
+above 100,000 iterations even though local Workerd allows it; switching to Node PBKDF2 does not bypass the
 limit. A legacy hash is never reinterpreted as scrypt or silently downgraded.
 If such a legacy account exists on a restricted runtime, login returns
-503 `AUTH_UNAVAILABLE` and needs a separately authorized password-reset or
-credential-migration flow. The affected live database had zero users when this
-failure was investigated; do not assume that for other environments.
+503 `AUTH_UNAVAILABLE`. A lost legacy password has no self-service reset path.
+The affected live database had zero users when this failure was investigated; do not assume that for other environments.
 
 Hashing failures return `AUTH_UNAVAILABLE`, distinct from D1 failures returning
 `DATABASE_UNAVAILABLE`. Logs contain only a diagnostic stage and error class,
@@ -89,7 +135,9 @@ Tokens and passwords are not stored in browser local/session storage or URLs.
 Only pending household invitation tokens are retained in session storage.
 
 Each login creates a new session. Logout deletes the current session server-side;
-other sessions remain valid until their own logout/expiry. No session signing
+other sessions remain valid until their own logout/expiry. Password recovery changes
+the hash and the migration trigger deletes all existing sessions; recovery then
+issues one new session to the recovering browser. No session signing
 secret or external identity-provider fetch is needed. Expired rows are cleaned
 up in bounded batches during subsequent authentication attempts.
 
@@ -116,14 +164,28 @@ households exist, migrate ownership only after verifying both identities and
 reviewing a targeted data migration. No such automatic or remote migration is
 part of this change.
 
-Immediate registration reveals whether an email is already registered through
-its success/failure status, despite generic error text. Throttling limits this
-lookup; uniform email-based signup would require a future mail workflow.
+Code requests return the same empty 204 response for valid addresses. The UI
+uses a neutral “if this email can be used” notice. A resend replaces the prior
+code. Codes are one-use, expire in 10 minutes, and are stored only as SHA-256
+digests. Resend or configuration failures fail closed with
+`AUTH_UNAVAILABLE`; there is no bypass. Recovery applies only to existing
+verified accounts with a valid code. An invitation still requires
+its secret link and the matching account email.
 
-Email ownership verification and self-service password recovery are not yet
-implemented; this version does not claim to send mail. An invitation still
-requires possession of its secret link and the matching account email. Do not
-use an unverified email alone to recover accounts or grant historical access.
+Legacy accounts that cannot log in because their email is lost or unreachable,
+or their recorded password algorithm is unsupported, remain blocked. Lost legacy
+passwords cannot use self-service recovery. Do not infer identity, auto-claim old
+Access subjects, reinterpret or downgrade hashes, or bypass verification.
+
+Escalate these cases for manual review. Establish identity with independent
+proof that does not rely on control of the account email alone. Separately
+review the person's historical household entitlement and document the evidence
+and decision. Have an authorized operator review and audit a targeted remediation
+plan before any account data or credentials are changed. Revoke existing sessions
+as part of any approved credential remediation. Require the person to verify a
+safe address accepted by the current validator before granting account access.
+Deny recovery and access if identity or household entitlement cannot be
+established. No such changes are authorized by this documentation.
 
 ## Validation
 

@@ -193,6 +193,18 @@ export const ru = {
   'A shared place for your household finances.': 'Общее пространство для финансов вашей семьи.',
   'You have an invitation. Sign in with the invited email address to review it.':
     'У вас есть приглашение. Войдите с адресом электронной почты, на который оно отправлено.',
+  'Reset password': 'Сбросить пароль',
+  'Resetting password…': 'Сброс пароля…',
+  'Forgot password?': 'Забыли пароль?',
+  'Send code': 'Отправить код',
+  'Resend code': 'Отправить код повторно',
+  'Sending code…': 'Отправка кода…',
+  'Email code': 'Код из письма',
+  'Paste the 32-character code from your email.': 'Вставьте код из 32 символов из письма.',
+  'If this email can be used, a code has been sent. Use the latest code within 10 minutes.':
+    'Если этот адрес можно использовать, код отправлен. Используйте последний код в течение 10 минут.',
+  'Invalid email, password, or code. Please try again.':
+    'Неверный адрес, пароль или код. Попробуйте снова.',
   'Sign in': 'Войти',
   'Create account': 'Создать учётную запись',
   'Email address': 'Электронная почта',

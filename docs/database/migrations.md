@@ -7,6 +7,15 @@ finance tables and their constraints/indexes without changing the existing
 infrastructure table, migration `0001`, or stored records. It seeds no household
 or financial data and imports nothing from Notion or Supabase.
 
+Authentication migration `0015_email_verification.sql` adds nullable verification
+state and short-lived email challenges, plus a trigger that deletes all sessions
+after a password hash change. Before applying it or deploying dependent code,
+configure and verify `RESEND_API_KEY` and `AUTH_EMAIL_FROM` for the intended
+Worker environment; the sender must use a verified Resend domain. Verification
+has no bypass. Inaccessible legacy accounts or unsupported hash algorithms need
+manually reviewed recovery with independent proof of identity. See
+[authentication rollout](../authentication.md).
+
 Use native Wrangler migrations so D1 records which files have been applied.
 Do not run an applied SQL file manually, edit it in place after release, erase
 migration history, or use automatic schema synchronization.

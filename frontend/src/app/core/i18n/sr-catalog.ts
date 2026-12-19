@@ -197,6 +197,18 @@ export const sr: Record<Message, string> = {
   'A shared place for your household finances.': 'Zajedničko mesto za finansije vašeg domaćinstva.',
   'You have an invitation. Sign in with the invited email address to review it.':
     'Imate poziv. Prijavite se pozvanom adresom e-pošte da biste ga pregledali.',
+  'Reset password': 'Poništite lozinku',
+  'Resetting password…': 'Poništavanje lozinke…',
+  'Forgot password?': 'Zaboravili ste lozinku?',
+  'Send code': 'Pošaljite kod',
+  'Resend code': 'Pošaljite kod ponovo',
+  'Sending code…': 'Slanje koda…',
+  'Email code': 'Kod iz poruke',
+  'Paste the 32-character code from your email.': 'Nalepite kod od 32 znaka iz poruke.',
+  'If this email can be used, a code has been sent. Use the latest code within 10 minutes.':
+    'Ako se ova adresa može koristiti, kod je poslat. Iskoristite poslednji kod u roku od 10 minuta.',
+  'Invalid email, password, or code. Please try again.':
+    'Pogrešna adresa, lozinka ili kod. Pokušajte ponovo.',
   'Sign in': 'Prijavite se',
   'Create account': 'Napravite nalog',
   'Email address': 'Adresa e-pošte',

@@ -19,7 +19,15 @@
       </button>
     </div>
   } @else {
-    <h2>{{ authMode() === 'login' ? i18n.t('Sign in') : i18n.t('Create account') }}</h2>
+    <h2>
+      {{
+        authMode() === 'login'
+          ? i18n.t('Sign in')
+          : authMode() === 'register'
+            ? i18n.t('Create account')
+            : i18n.t('Reset password')
+      }}
+    </h2>
     <form ngNativeValidate (submit)="authenticate($event)">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ i18n.t('Email address') }}</mat-label>
@@ -32,6 +40,8 @@
           autocomplete="email"
           required
           maxlength="254"
+          [readonly]="authPending() || codePending()"
+          (input)="emailChanged()"
         />
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -43,16 +53,16 @@
           name="password"
           type="password"
           [attr.autocomplete]="authMode() === 'login' ? 'current-password' : 'new-password'"
-          [attr.minlength]="authMode() === 'register' ? 12 : null"
+          [attr.minlength]="authMode() !== 'login' ? 12 : null"
           maxlength="128"
           required
           (input)="checkPasswordMatch()"
         />
-        @if (authMode() === 'register') {
+        @if (authMode() !== 'login') {
           <mat-hint id="auth-password-hint">{{ i18n.t('Use 12 to 128 characters.') }}</mat-hint>
         }
       </mat-form-field>
-      @if (authMode() === 'register') {
+      @if (authMode() !== 'login') {
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>{{ i18n.t('Confirm password') }}</mat-label>
           <input
@@ -76,28 +86,89 @@
           }
         </mat-form-field>
       }
+      @if (authMode() !== 'login' || verificationRequired()) {
+        <button
+          id="auth-request-code"
+          matButton="outlined"
+          type="button"
+          [disabled]="authPending() || codePending()"
+          (click)="requestCode()"
+        >
+          {{
+            codePending()
+              ? i18n.t('Sending code…')
+              : codeSent()
+                ? i18n.t('Resend code')
+                : i18n.t('Send code')
+          }}
+        </button>
+        @if (codeSent()) {
+          <p class="notice" role="status">
+            {{
+              i18n.t(
+                'If this email can be used, a code has been sent. Use the latest code within 10 minutes.'
+              )
+            }}
+          </p>
+        }
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Email code') }}</mat-label>
+          <input
+            #codeField
+            matInput
+            id="auth-code"
+            name="code"
+            type="text"
+            autocomplete="one-time-code"
+            pattern="[0-9a-f]{32}"
+            minlength="32"
+            maxlength="32"
+            required
+            aria-describedby="auth-code-hint"
+          />
+          <mat-hint id="auth-code-hint">{{
+            i18n.t('Paste the 32-character code from your email.')
+          }}</mat-hint>
+        </mat-form-field>
+      }
       @if (authError()) {
         <div #submitError id="auth-submit-error" class="alert" role="alert" tabindex="-1">
           {{ i18n.t(authError()) }}
         </div>
       }
-      <button matButton="filled" type="submit" [disabled]="authPending()">
+      <button matButton="filled" type="submit" [disabled]="authPending() || codePending()">
         {{
           authPending()
             ? authMode() === 'login'
               ? i18n.t('Signing in…')
-              : i18n.t('Creating account…')
+              : authMode() === 'register'
+                ? i18n.t('Creating account…')
+                : i18n.t('Resetting password…')
             : authMode() === 'login'
               ? i18n.t('Sign in')
-              : i18n.t('Create account')
+              : authMode() === 'register'
+                ? i18n.t('Create account')
+                : i18n.t('Reset password')
         }}
       </button>
     </form>
+    @if (authMode() === 'login') {
+      <button
+        id="auth-forgot-password"
+        type="button"
+        matButton
+        class="auth-switch"
+        [disabled]="authPending() || codePending()"
+        (click)="chooseAuth('recover')"
+      >
+        {{ i18n.t('Forgot password?') }}
+      </button>
+    }
     <button
       type="button"
       matButton
       class="auth-switch"
-      [disabled]="authPending()"
+      [disabled]="authPending() || codePending()"
       (click)="chooseAuth(authMode() === 'login' ? 'register' : 'login')"
     >
       {{

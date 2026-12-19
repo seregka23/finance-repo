@@ -14,8 +14,9 @@ primary **Sign in** and secondary **Create account** actions. Navigation and
 Profile appear only with a session. Choosing either form focuses Email address;
 the text action below the form switches modes and clears the previous auth error.
 
-Both forms have explicit Email address and Password labels, native required/email
-validation and autocomplete hints. Email accepts up to 254 characters. Registration
+All modes have explicit Email address and Password labels, native required/email
+validation and autocomplete hints. Registration and recovery include code request
+and code entry; the code is 32 hexadecimal characters and expires in 10 minutes. Email accepts up to 254 characters. Registration
 adds Confirm password and the visible “Use 12 to 128 characters” hint. The password
 field references that hint through `aria-describedby`, keeping its accessible
 name simply “Password”. Registration fields require 12–128 characters; sign-in
@@ -58,7 +59,7 @@ storage. Signed-in visitors see their account email with Accept invitation and
 Dismiss actions. Acceptance displays “Accepting…”, then clears the invitation
 and refreshes the selected household; dismissal also clears it. Failures retain
 the invitation and show an alert. The secret link and matching account email
-remain required. Email verification and password-recovery flows are not exposed.
+remain required. Email-code verification and password recovery are exposed. Recovery replaces the password and returns a new session; all earlier sessions are revoked when the password changes.
 
 ## Evidence and boundaries
 

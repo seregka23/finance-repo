@@ -26,6 +26,8 @@ export class ApiAuthGuard implements CanActivate {
       [
         '/api/v1/auth/config',
         '/api/v1/auth/register',
+        '/api/v1/auth/request-code',
+        '/api/v1/auth/recover',
         '/api/v1/auth/login',
         '/api/v1/auth/logout',
       ].includes(path)

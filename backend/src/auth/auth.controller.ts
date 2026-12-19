@@ -24,11 +24,13 @@ export class AuthController {
     req: Request,
     res: Response,
     register: boolean,
+    recover = false,
   ) {
     const result = await this.auth.authenticate(
       body,
       req.get('x-internal-client-ip') ?? '',
       register,
+      recover,
     );
     res.setHeader(
       'Set-Cookie',
@@ -49,6 +51,19 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     return this.signIn(body, req, res, false);
+  }
+  @Post('request-code') @HttpCode(204) async requestCode(
+    @Body() body: unknown,
+    @Req() req: Request,
+  ) {
+    await this.auth.requestCode(body, req.get('x-internal-client-ip') ?? '');
+  }
+  @Post('recover') @HttpCode(200) recover(
+    @Body() body: CredentialsDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.signIn(body, req, res, false, true);
   }
   @Post('logout') @HttpCode(204) async logout(
     @Req() req: Request,

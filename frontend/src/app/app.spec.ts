@@ -96,6 +96,7 @@ describe('household session', () => {
     await fixture.whenStable();
     expect(confirmation.getAttribute('aria-invalid')).toBe('true');
     set('#auth-confirmation', 'longpassword123');
+    set('#auth-code', 'a'.repeat(32));
     await fixture.whenStable();
     expect(confirmation.getAttribute('aria-invalid')).toBe('false');
     expect(confirmation.hasAttribute('aria-describedby')).toBe(false);
@@ -108,7 +109,7 @@ describe('household session', () => {
       '/api/v1/auth/register',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ email: 'a@example.com', password: 'longpassword123' }),
+        body: JSON.stringify({ email: 'a@example.com', password: 'longpassword123', code: 'a'.repeat(32) }),
       }),
     );
     expect(TestBed.inject(Api).session()?.user.email).toBe('a@example.com');

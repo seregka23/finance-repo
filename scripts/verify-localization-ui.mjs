@@ -187,6 +187,7 @@ async function smokeAuth(page, base) {
           await axe(page, t("Sign in"));
           await page.keyboard.press("Tab");
           await tabToAuthButton(page, t("Sign in"));
+          await tabToAuthButton(page, t("Forgot password?"));
           await tabToAuthButton(page, t("Need an account? Create account"));
           await page.keyboard.press("Enter");
           await page
@@ -197,6 +198,9 @@ async function smokeAuth(page, base) {
           await axe(page, t("Create account"));
           await page.keyboard.press("Tab");
           await page.keyboard.press("Tab");
+          await tabToAuthButton(page, t("Send code"));
+          await page.keyboard.press("Tab");
+          await expectFocus(page, page.locator("#auth-code"), t("Email code"));
           await tabToAuthButton(page, t("Create account"));
           await tabToAuthButton(page, t("Already have an account? Sign in"));
         },
@@ -453,6 +457,7 @@ try {
       await page.locator(".auth-choices button").nth(1).click();
       await page.locator("#auth-email").fill("localization@example.invalid");
       await page.locator("#auth-password").fill("First-fixture-password-2026!");
+      await page.locator("#auth-code").fill("a".repeat(32));
       await page
         .locator("#auth-confirmation")
         .fill("Second-fixture-password-2026!");

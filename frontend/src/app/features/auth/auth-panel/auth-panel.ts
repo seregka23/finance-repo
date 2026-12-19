@@ -38,14 +38,18 @@ export class AuthPanel implements AfterViewInit {
   private readonly emailField = viewChild<ElementRef<HTMLInputElement>>('emailField');
   private readonly passwordField = viewChild('passwordField', { read: MatInput });
   private readonly confirmationField = viewChild<ElementRef<HTMLInputElement>>('confirmationField');
+  private readonly codeField = viewChild<ElementRef<HTMLInputElement>>('codeField');
   private readonly submitError = viewChild<ElementRef<HTMLElement>>('submitError');
   private pendingFocus: ActionFocus | null = null;
   readonly ready = output<void>();
   readonly authenticated = output<ActionFocus>();
   readonly invite = input('');
   protected readonly sessionNotice = this.api.sessionNotice;
-  protected readonly authMode = signal<'login' | 'register' | null>(null);
+  protected readonly authMode = signal<'login' | 'register' | 'recover' | null>(null);
   protected readonly authPending = signal(false);
+  protected readonly codePending = signal(false);
+  protected readonly codeSent = signal(false);
+  protected readonly verificationRequired = signal(false);
   protected readonly authError = signal('');
   protected readonly confirmation = new FormControl('', { nonNullable: true });
   protected readonly passwordMismatch = signal(false);
@@ -60,10 +64,12 @@ export class AuthPanel implements AfterViewInit {
     this.ready.emit();
   }
 
-  protected chooseAuth(mode: 'login' | 'register'): void {
+  protected chooseAuth(mode: 'login' | 'register' | 'recover'): void {
     const password = this.passwordField();
     if (password) password.value = '';
     this.authMode.set(mode);
+    this.verificationRequired.set(false);
+    this.codeSent.set(false);
     this.authError.set('');
     this.passwordMismatch.set(false);
     this.confirmation.reset();
@@ -77,9 +83,32 @@ export class AuthPanel implements AfterViewInit {
       this.passwordMismatch.set(false);
     }
   }
+  protected emailChanged(): void {
+    this.codeSent.set(false);
+    const code = this.codeField()?.nativeElement;
+    if (code) code.value = '';
+    this.verificationRequired.set(false);
+    this.authError.set('');
+  }
+  protected async requestCode(): Promise<void> {
+    const email = this.emailField()?.nativeElement;
+    if (!email || !email.reportValidity() || this.codePending()) return;
+    this.codePending.set(true);
+    this.authError.set('');
+    try {
+      await this.api.request('/auth/request-code', 'POST', { email: email.value.trim() });
+      this.codeSent.set(true);
+      const code = this.codeField()?.nativeElement;
+      if (code) code.value = '';
+    } catch (e) {
+      this.authError.set(await this.api.handleError(e));
+    } finally {
+      this.codePending.set(false);
+    }
+  }
   protected async authenticate(event: Event): Promise<void> {
     event.preventDefault();
-    if (this.authPending()) return;
+    if (this.authPending() || this.codePending()) return;
     const form = event.target as HTMLFormElement;
     const data = new FormData(form);
     const email = String(data.get('email') ?? '').trim();
@@ -90,7 +119,7 @@ export class AuthPanel implements AfterViewInit {
     const focus = captureActionFocus(this.document, this.renderer, form);
     this.pendingFocus = focus;
     this.authError.set('');
-    const mismatch = mode === 'register' && password !== String(data.get('confirmation') ?? '');
+    const mismatch = mode !== 'login' && password !== String(data.get('confirmation') ?? '');
     this.passwordMismatch.set(mismatch);
     if (mismatch) {
       this.focusTarget(this.confirmationField, focus);
@@ -98,7 +127,14 @@ export class AuthPanel implements AfterViewInit {
     }
     this.authPending.set(true);
     try {
-      await this.api.request(`/auth/${mode}`, 'POST', { email, password });
+      const code = String(data.get('code') ?? '');
+      await this.api.request(
+        `/auth/${mode}`,
+        'POST',
+        mode !== 'login' || this.verificationRequired()
+          ? { email, password, code }
+          : { email, password },
+      );
       form.reset();
       this.confirmation.reset();
       await this.api.refreshSession();
@@ -106,7 +142,17 @@ export class AuthPanel implements AfterViewInit {
       this.pendingFocus = null;
       if (focus?.retained) this.authenticated.emit(focus);
     } catch (e) {
-      const message = await this.api.handleError(e);
+      if (e instanceof ApiError && e.code === 'EMAIL_VERIFICATION_REQUIRED' && mode === 'login') {
+        this.verificationRequired.set(true);
+        this.focusTarget(this.codeField, focus);
+        return;
+      }
+      const message =
+        e instanceof ApiError &&
+        e.code === 'INVALID_CREDENTIALS' &&
+        (mode !== 'login' || this.verificationRequired())
+          ? 'Invalid email, password, or code. Please try again.'
+          : await this.api.handleError(e);
       const error = message === this.sessionNotice() ? '' : message;
       this.authError.set(error);
       const invalidCredentials = e instanceof ApiError && e.code === 'INVALID_CREDENTIALS';

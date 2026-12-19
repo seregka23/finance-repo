@@ -1,7 +1,11 @@
 import { DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ApiErrorFilter } from './auth/api-error.filter.js';
-import { AuthService } from './auth/auth.service.js';
+import {
+  AUTH_EMAIL_CONFIG,
+  AuthService,
+  type AuthEmailConfig,
+} from './auth/auth.service.js';
 import { ApiAuthGuard } from './auth/api-auth.guard.js';
 import { AuthController } from './auth/auth.controller.js';
 import { HouseholdAccessService } from './households/household-access.service.js';
@@ -61,6 +65,7 @@ export class WorkerModule {
     extractionKey: string | null = null,
     decisionConfig: CategoryDecisionConfig = {},
     feedbackToken: string | null = null,
+    authEmailConfig: AuthEmailConfig = { apiKey: null, from: null },
   ): DynamicModule {
     return {
       module: WorkerModule,
@@ -82,6 +87,7 @@ export class WorkerModule {
       providers: [
         { provide: DATABASE, useValue: database },
         PrismaService,
+        { provide: AUTH_EMAIL_CONFIG, useValue: authEmailConfig },
         AuthService,
         HouseholdAccessService,
         HouseholdsService,

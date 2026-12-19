@@ -113,6 +113,11 @@ try {
       `${size}: register, persist session, logout, reject wrong password, sign in`,
       async () => {
         await page.getByLabel("Email address").fill(email);
+        await page.locator("#auth-request-code").click();
+        await page.getByRole("status").filter({ hasText: "a code has been sent" }).waitFor();
+        const code = await (await page.request.get(base + "/_verification/mailbox?email=" + encodeURIComponent(email))).json();
+        assert.match(code, /^[a-f0-9]{32}$/);
+        await page.locator("#auth-code").fill(code);
         await page.getByLabel("Password", { exact: true }).fill(password);
         await page.getByLabel("Confirm password").fill(password + "mismatch");
         await page
