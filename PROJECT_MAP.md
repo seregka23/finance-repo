@@ -30,14 +30,14 @@ Paths are relative to the repository root.
 
 - `backend/src/main.ts` and `backend/src/worker.ts` — server and Worker entry points.
 - `backend/src/app.module.ts` and `backend/src/worker.module.ts` — module wiring.
-- `backend/migrations/` — D1 SQL changes, including `0015_email_verification.sql`. `backend/prisma/` — Prisma schema.
+- `backend/migrations/` — D1 SQL changes. `backend/prisma/` — Prisma schema.
 - `backend/cloudflare/` — optional package shim. `backend/test/` — end-to-end tests.
   Unit specs sit beside source files.
 
 ### Domains
 
 - `backend/src/accounts/` — account API and storage.
-- `backend/src/auth/` — email-code registration and verification, sign-in, password recovery, sessions and API guards. Migration `0015` supports verification challenges and password-change session revocation.
+- `backend/src/auth/` — email-code registration and verification, sign-in, password recovery, sessions and API guards.
 - `backend/src/categories/` — transaction categories.
 - `backend/src/database/` — database bindings and Prisma service.
 - `backend/src/decisions/` — category selection rules.
