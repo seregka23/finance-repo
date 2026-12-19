@@ -113,11 +113,6 @@ try {
       `${size}: register, persist session, logout, reject wrong password, sign in`,
       async () => {
         await page.getByLabel("Email address").fill(email);
-        await page.locator("#auth-request-code").click();
-        await page.getByRole("status").filter({ hasText: "a code has been sent" }).waitFor();
-        const code = await (await page.request.get(base + "/_verification/mailbox?email=" + encodeURIComponent(email))).json();
-        assert.match(code, /^[a-f0-9]{32}$/);
-        await page.locator("#auth-code").fill(code);
         await page.getByLabel("Password", { exact: true }).fill(password);
         await page.getByLabel("Confirm password").fill(password + "mismatch");
         await page
@@ -132,6 +127,16 @@ try {
         await page
           .getByRole("button", { name: "Create account", exact: true })
           .click();
+        await page.getByRole("status").filter({ hasText: "a link has been sent" }).waitFor();
+        const link = await (await page.request.get(base + "/_verification/mailbox?email=" + encodeURIComponent(email))).json();
+        assert.match(new URL(link).hash, /^#auth=register&token=[a-f0-9]{64}$/);
+        assert.ok(!(await context.cookies()).some((c) => c.name === "finance_session"));
+        await page.goto(link);
+        await page.getByRole("button", { name: "Confirm email", exact: true }).waitFor();
+        assert.equal(new URL(page.url()).hash, "");
+        assert.ok(!(await context.cookies()).some((c) => c.name === "finance_session"));
+        await axe(page);
+        await page.getByRole("button", { name: "Confirm email", exact: true }).click();
         await page
           .getByRole("navigation", { name: "Main navigation" })
           .waitFor();
@@ -175,7 +180,23 @@ try {
         await page
           .getByText("Invalid email or password.", { exact: true })
           .waitFor();
-        await page.getByLabel("Password", { exact: true }).fill(password);
+        await page.locator("#auth-forgot-password").click();
+        await page.getByLabel("Email address").fill(email);
+        await page.getByRole("button", { name: "Send recovery link", exact: true }).click();
+        await page.getByRole("status").filter({ hasText: "a link has been sent" }).waitFor();
+        const recovery = await (await page.request.get(base + "/_verification/mailbox?email=" + encodeURIComponent(email))).json();
+        assert.match(new URL(recovery).hash, /^#auth=recover&token=[a-f0-9]{64}$/);
+        await page.goto(recovery);
+        await page.getByRole("button", { name: "Reset password", exact: true }).waitFor();
+        assert.equal(new URL(page.url()).hash, "");
+        await axe(page);
+        const newPassword = "Reset-browser-password-2026!";
+        await page.getByLabel("Password", { exact: true }).fill(newPassword);
+        await page.getByLabel("Confirm password").fill(newPassword);
+        await page.getByRole("button", { name: "Reset password", exact: true }).click();
+        await page.getByText("Password reset. Please sign in again.").waitFor();
+        await page.getByLabel("Email address").fill(email);
+        await page.getByLabel("Password", { exact: true }).fill(newPassword);
         await page
           .getByRole("button", { name: "Sign in", exact: true })
           .click();

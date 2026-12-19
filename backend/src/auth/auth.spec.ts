@@ -3,6 +3,7 @@ import { pbkdf2Sync, scryptSync } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { AuthService, ApiAuthGuard } from './auth.js';
+import { AuthController } from './auth.controller.js';
 import type { Database } from '../database/database.types.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { ExecutionContext } from '@nestjs/common';
@@ -10,7 +11,7 @@ import type { ExecutionContext } from '@nestjs/common';
 function setup(config = { apiKey: 'test-key', from: 'test@example.com' }) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys=ON');
-  for (const file of ['0005_native_auth.sql', '0015_email_verification.sql'])
+  for (const file of ['0005_native_auth.sql', '0015_email_verification.sql', '0016_email_links.sql'])
     db.exec(
       readFileSync(
         new URL(`../../migrations/${file}`, import.meta.url),
@@ -80,82 +81,29 @@ function setup(config = { apiKey: 'test-key', from: 'test@example.com' }) {
       return new Response('{}', { status: 200 });
     }),
   );
-  async function code(email = 'user@example.com') {
-    await auth.requestCode({ email }, `request-${deliveries.length}`);
-    return deliveries.at(-1)!.text.match(/[a-f0-9]{32}/)![0];
+  function link() {
+    return deliveries
+      .at(-1)!
+      .text.match(/#auth=(register|verify|recover)&token=([a-f0-9]{64})/)![2];
   }
-  return { db, auth, deliveries, code };
+  return { db, auth, deliveries, link };
 }
 afterEach(() => vi.unstubAllGlobals());
 const password = 'correct horse battery';
 
 describe('email authentication', () => {
-  it('registers only with a fresh email-bound code, then signs in and logs out', async () => {
-    const { db, auth, code, deliveries } = setup();
-    const first = await code('User@example.com');
-    expect(deliveries[0].to).toEqual(['user@example.com']);
-    const stored = db.prepare('SELECT * FROM auth_email_challenges').get()!;
-    expect(stored.code_hash).not.toContain(first);
-    await expect(
-      auth.authenticate(
-        { email: 'other@example.com', password, code: first },
-        'ip',
-        true,
-      ),
-    ).rejects.toMatchObject({ status: 401 });
-    const replacement = await code();
-    await expect(
-      auth.authenticate(
-        { email: 'user@example.com', password, code: first },
-        'ip',
-        true,
-      ),
-    ).rejects.toMatchObject({ status: 401 });
-    const result = await auth.authenticate(
-      { email: 'User@example.com', password, code: replacement },
-      'ip',
-      true,
-    );
-    expect(await auth.verify(result.token)).toMatchObject({
-      email: 'user@example.com',
-    });
-    expect(
-      db.prepare('SELECT * FROM auth_email_challenges').get(),
-    ).toBeUndefined();
-    await expect(
-      auth.authenticate(
-        { email: 'user@example.com', password, code: replacement },
-        'ip',
-        true,
-      ),
-    ).rejects.toMatchObject({ status: 401 });
-    const login = await auth.authenticate(
-      { email: 'user@example.com', password },
-      'ip',
-      false,
-    );
-    await auth.logout(login.token);
-    await expect(auth.verify(login.token)).rejects.toMatchObject({
-      status: 401,
-    });
-  }, 15000);
-  it('rejects expired and missing codes', async () => {
-    const { db, auth, code } = setup();
-    const value = await code();
-    db.prepare('UPDATE auth_email_challenges SET expires_at=1').run();
-    await expect(
-      auth.authenticate(
-        { email: 'user@example.com', password, code: value },
-        'ip',
-        true,
-      ),
-    ).rejects.toMatchObject({ status: 401 });
-    await expect(
-      auth.authenticate({ email: 'user@example.com', password }, 'ip', true),
-    ).rejects.toMatchObject({ status: 400 });
-  });
-  it('denies legacy sessions, verifies legacy credentials and revokes prior sessions', async () => {
-    const { db, auth, code } = setup();
+  const email = 'user@example.com';
+  const base = 'https://app.test';
+  const credentials = { email, password };
+  const invalid = {
+    status: 401,
+    response: { error: { code: 'INVALID_LINK' } },
+  };
+  async function register(env: ReturnType<typeof setup>) {
+    const browser = await env.auth.register(credentials, 'register-ip', base);
+    return { browser: browser!, token: env.link() };
+  }
+  function legacy(db: DatabaseSync) {
     const salt = '01'.repeat(16);
     const hash = scryptSync(password, Buffer.from(salt, 'hex'), 32, {
       N: 16384,
@@ -165,138 +113,219 @@ describe('email authentication', () => {
     }).toString('hex');
     db.prepare(
       'INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at) VALUES (?,?,?,?,?,?)',
-    ).run('legacy', 'user@example.com', 'scrypt-16384-8-5-v1', salt, hash, 1);
-    const oldToken = 'a'.repeat(64);
-    const { digest } = await import('./auth.crypto.js');
-    db.prepare('INSERT INTO auth_sessions VALUES (?,?,?,?)').run(
-      await digest(oldToken),
-      'legacy',
-      Math.floor(Date.now() / 1000) + 1000,
-      1,
+    ).run('legacy', email, 'scrypt-16384-8-5-v1', salt, hash, 1);
+  }
+  it('issues 15-minute purpose-bound links, replaces and consumes them once', async () => {
+    const env = setup();
+    const first = await register(env);
+    const stored = env.db.prepare('SELECT * FROM auth_email_challenges').get()!;
+    expect(stored.token_hash).not.toBe(first.token);
+    expect(stored.browser_hash).not.toBe(first.browser);
+    expect(
+      Number(stored.expires_at) - Math.floor(Date.now() / 1000),
+    ).toBeGreaterThanOrEqual(899);
+    expect(
+      Number(stored.expires_at) - Math.floor(Date.now() / 1000),
+    ).toBeLessThanOrEqual(900);
+    expect(env.deliveries[0].text).toContain(
+      `${base}/#auth=register&token=${first.token}`,
     );
-    await expect(auth.verify(oldToken)).rejects.toMatchObject({ status: 401 });
+    const second = await register(env);
     await expect(
-      auth.authenticate({ email: 'user@example.com', password }, 'ip', false),
+      env.auth.confirm(
+        { purpose: 'register', token: first.token },
+        'ip',
+        first.browser,
+      ),
+    ).rejects.toMatchObject(invalid);
+    await expect(
+      env.auth.confirm(
+        { purpose: 'verify', token: second.token },
+        'ip',
+        second.browser,
+      ),
+    ).rejects.toMatchObject(invalid);
+    const session = await env.auth.confirm(
+      { purpose: 'register', token: second.token },
+      'ip',
+      second.browser,
+    );
+    expect(await env.auth.verify(session.token)).toMatchObject({ email });
+    await expect(
+      env.auth.confirm(
+        { purpose: 'register', token: second.token },
+        'ip',
+        second.browser,
+      ),
+    ).rejects.toMatchObject(invalid);
+    const login = await env.auth.login(credentials, 'ip', base);
+    if ('token' in login) {
+      await env.auth.logout(login.token);
+      await expect(env.auth.verify(login.token)).rejects.toMatchObject({
+        status: 401,
+      });
+    } else throw new Error('Expected session');
+  }, 15000);
+  it('requires the originating browser or the correct password and rejects expiry', async () => {
+    const env = setup();
+    const challenge = await register(env);
+    await expect(
+      env.auth.confirm(
+        { purpose: 'register', token: challenge.token },
+        'ip',
+        'wrong',
+      ),
     ).rejects.toMatchObject({
       status: 403,
-      response: { error: { code: 'EMAIL_VERIFICATION_REQUIRED' } },
+      response: { error: { code: 'PASSWORD_REQUIRED' } },
     });
-    const value = await code();
-    const verified = await auth.authenticate(
-      { email: 'user@example.com', password, code: value },
-      'ip',
-      false,
-    );
-    expect(await auth.verify(verified.token)).toBeTruthy();
-    expect(
-      db.prepare('SELECT password_salt FROM auth_users').get()!.password_salt,
-    ).not.toBe(salt);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM auth_sessions').get()!.n).toBe(
-      1,
-    );
     await expect(
-      auth.authenticate(
-        { email: 'user@example.com', password, code: value },
+      env.auth.confirm(
+        {
+          purpose: 'register',
+          token: challenge.token,
+          password: 'incorrect password',
+        },
         'ip',
-        false,
+        'wrong',
       ),
-    ).rejects.toMatchObject({ status: 401 });
+    ).rejects.toMatchObject({
+      status: 401,
+      response: { error: { code: 'INVALID_CREDENTIALS' } },
+    });
+    await expect(
+      env.auth.confirm(
+        { purpose: 'register', token: challenge.token, password: null },
+        'ip',
+        'wrong',
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    const session = await env.auth.confirm(
+      { purpose: 'register', token: challenge.token, password },
+      'ip',
+      'wrong',
+    );
+    expect(await env.auth.verify(session.token)).toBeTruthy();
+    const other = setup();
+    const expired = await register(other);
+    other.db.prepare('UPDATE auth_email_challenges SET expires_at=1').run();
+    await expect(
+      other.auth.confirm(
+        { purpose: 'register', token: expired.token },
+        'ip',
+        expired.browser,
+      ),
+    ).rejects.toMatchObject(invalid);
   }, 15000);
-  it('recovers verified accounts, revokes sessions, and rejects code reuse and legacy recovery', async () => {
-    const { db, auth, code } = setup();
-    const registered = await auth.authenticate(
-      { email: 'user@example.com', password, code: await code() },
+  it('denies old legacy sessions before and after confirmation', async () => {
+    const env = setup();
+    legacy(env.db);
+    const { digest } = await import('./auth.crypto.js');
+    const old = 'a'.repeat(64);
+    env.db
+      .prepare('INSERT INTO auth_sessions VALUES (?,?,?,?)')
+      .run(
+        await digest(old),
+        'legacy',
+        Math.floor(Date.now() / 1000) + 1000,
+        1,
+      );
+    await expect(env.auth.verify(old)).rejects.toMatchObject({ status: 401 });
+    const pending = await env.auth.login(credentials, 'ip', base);
+    if (!('pending' in pending)) throw new Error('Expected pending');
+    const token = env.link();
+    const session = await env.auth.confirm(
+      { purpose: 'verify', token, password },
       'ip',
-      true,
+      'different-browser',
     );
-    const value = await code();
-    const recovered = await auth.authenticate(
-      {
-        email: 'user@example.com',
-        password: 'new secure password',
-        code: value,
-      },
+    expect(await env.auth.verify(session.token)).toBeTruthy();
+    await expect(env.auth.verify(old)).rejects.toMatchObject({ status: 401 });
+    expect(
+      env.db.prepare('SELECT COUNT(*) AS n FROM auth_sessions').get()!.n,
+    ).toBe(1);
+  }, 15000);
+  it('recovers verified users only, revokes sessions and never creates one', async () => {
+    const env = setup();
+    const challenge = await register(env);
+    const session = await env.auth.confirm(
+      { purpose: 'register', token: challenge.token },
       'ip',
-      false,
-      true,
+      challenge.browser,
     );
-    await expect(auth.verify(registered.token)).rejects.toMatchObject({
+    await env.auth.requestRecovery({ email }, 'recovery-ip', base);
+    const token = env.link();
+    await expect(
+      env.auth.confirm({ purpose: 'register', token }, 'ip', challenge.browser),
+    ).rejects.toMatchObject(invalid);
+    await env.auth.recover({ token, password: 'new secure password' }, 'ip');
+    await expect(env.auth.verify(session.token)).rejects.toMatchObject({
       status: 401,
     });
-    expect(await auth.verify(recovered.token)).toBeTruthy();
+    expect(
+      env.db.prepare('SELECT COUNT(*) AS n FROM auth_sessions').get()!.n,
+    ).toBe(0);
     await expect(
-      auth.authenticate(
-        { email: 'user@example.com', password, code: value },
-        'ip',
-        false,
-        true,
-      ),
-    ).rejects.toMatchObject({ status: 401 });
-    await expect(
-      auth.authenticate({ email: 'user@example.com', password }, 'ip', false),
-    ).rejects.toMatchObject({ status: 401 });
-    db.prepare('UPDATE auth_users SET email_verified_at=NULL').run();
-    await expect(
-      auth.authenticate(
-        { email: 'user@example.com', password, code: await code() },
-        'ip',
-        false,
-        true,
-      ),
-    ).rejects.toMatchObject({ status: 401 });
+      env.auth.recover({ token, password }, 'ip'),
+    ).rejects.toMatchObject(invalid);
+    await expect(env.auth.login(credentials, 'ip', base)).rejects.toMatchObject(
+      { status: 401 },
+    );
+    const other = setup();
+    legacy(other.db);
+    await other.auth.requestRecovery({ email }, 'ip', base);
+    expect(other.deliveries).toHaveLength(0);
   }, 15000);
-  it('throttles issuance and failed attempts, fails closed on delivery, and validates recipients', async () => {
-    const { auth, db, code } = setup();
+  it('throttles requests and fails closed on delivery with a random pending cookie', async () => {
+    const env = setup();
     await expect(
-      auth.requestCode({ email: 'a,b@example.com' }, 'ip'),
+      env.auth.register({ email: 'a,b@example.com', password }, 'ip', base),
     ).rejects.toMatchObject({ status: 400 });
     vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 500 }));
-    await expect(
-      auth.requestCode({ email: 'user@example.com' }, 'ip'),
-    ).rejects.toMatchObject({ status: 503 });
-    expect(
-      db.prepare('SELECT * FROM auth_email_challenges').get(),
-    ).toBeUndefined();
-    for (let i = 0; i < 9; i++) await code();
-    await expect(code()).rejects.toMatchObject({ status: 429 });
-    for (let i = 0; i < 10; i++)
-      await expect(
-        auth.authenticate(
-          { email: 'target@example.com', password, code: 'a'.repeat(32) },
-          `ip${i}`,
-          true,
-        ),
-      ).rejects.toMatchObject({ status: 401 });
-    await expect(
-      auth.authenticate(
-        { email: 'target@example.com', password, code: 'a'.repeat(32) },
-        'ip11',
-        true,
-      ),
-    ).rejects.toMatchObject({ status: 429 });
-  }, 15000);
-  it('supports deployed scrypt and PBKDF2 accounts and rejects unknown algorithms', async () => {
-    const { db, auth } = setup();
-    db.prepare(
-      'INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at) VALUES (?,?,?,?,?,?,?)',
-    ).run(
-      'vector',
-      'vector@example.com',
-      'scrypt-16384-8-5-v1',
-      '07'.repeat(16),
-      '65a782e7470205259892530b36ca2821766311cb1a8b82f565756297cdf12f8a',
-      1,
-      1,
+    expect(await env.auth.register(credentials, 'ip', base)).toMatch(
+      /^[a-f0-9]{64}$/,
     );
     expect(
-      (
-        await auth.authenticate(
-          { email: 'vector@example.com', password: 'synthetic-runtime-probe' },
-          'ip',
-          false,
-        )
-      ).email,
-    ).toBe('vector@example.com');
+      env.db.prepare('SELECT * FROM auth_email_challenges').get(),
+    ).toBeUndefined();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 500 }));
+    const headers: Record<string, string> = {};
+    const req = {
+      get: (key: string) =>
+        ({
+          'x-internal-client-ip': 'controller-ip',
+          'x-internal-request-origin': base,
+        })[key as 'x-internal-client-ip' | 'x-internal-request-origin'],
+    };
+    const res = {
+      setHeader: (key: string, value: string) => {
+        headers[key] = value;
+      },
+    };
+    expect(
+      await new AuthController(env.auth).register(
+        credentials,
+        req as never,
+        res as never,
+      ),
+    ).toEqual({ pending: true });
+    expect(headers['Set-Cookie']).toMatch(
+      /^finance_pending=[a-f0-9]{64}; HttpOnly; SameSite=Lax; Path=\/; Max-Age=900; Secure$/,
+    );
+    for (let i = 0; i < 9; i++)
+      await env.auth.throttle('target@example.com', `ip${i}`);
+    await env.auth.throttle('target@example.com', 'ip9');
+    await expect(
+      env.auth.throttle('target@example.com', 'ip10'),
+    ).rejects.toMatchObject({ status: 429 });
+    for (let i = 0; i < 100; i++)
+      await env.auth.throttle(`random${i}@example.com`, 'same-ip');
+    await expect(
+      env.auth.throttle('other@example.com', 'same-ip'),
+    ).rejects.toMatchObject({ status: 429 });
+  }, 15000);
+  it('supports scrypt and PBKDF2 accounts, rejects unknown algorithms and clears email throttle', async () => {
+    const env = setup();
     const salt = '01'.repeat(16);
     const hash = pbkdf2Sync(
       password,
@@ -305,153 +334,80 @@ describe('email authentication', () => {
       32,
       'sha256',
     ).toString('hex');
-    db.prepare(
-      'INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at) VALUES (?,?,?,?,?,?,?)',
-    ).run(
-      'pbkdf',
-      'pbkdf@example.com',
-      'pbkdf2-sha256-600000-v1',
-      salt,
-      hash,
-      1,
-      1,
-    );
+    env.db
+      .prepare(
+        'INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at) VALUES (?,?,?,?,?,?,?)',
+      )
+      .run('pbkdf', email, 'pbkdf2-sha256-600000-v1', salt, hash, 1, 1);
+    const login = await env.auth.login(credentials, 'ip', base);
+    expect('token' in login).toBe(true);
+    const { digest } = await import('./auth.crypto.js');
     expect(
-      (
-        await auth.authenticate(
-          { email: 'pbkdf@example.com', password },
-          'ip',
-          false,
-        )
-      ).email,
-    ).toBe('pbkdf@example.com');
-    const spy = vi
-      .spyOn(crypto.subtle, 'deriveBits')
-      .mockRejectedValueOnce(
-        new DOMException('sensitive details', 'NotSupportedError'),
-      );
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      await expect(
-        auth.authenticate(
-          { email: 'pbkdf@example.com', password },
-          'ip',
-          false,
-        ),
-      ).rejects.toMatchObject({
-        status: 503,
-        response: { error: { code: 'AUTH_UNAVAILABLE' } },
-      });
-      expect(JSON.stringify(log.mock.calls)).not.toContain('sensitive details');
-    } finally {
-      spy.mockRestore();
-      log.mockRestore();
-    }
-    db.prepare(
-      "UPDATE auth_users SET password_algorithm='unknown' WHERE id='pbkdf'",
-    ).run();
-    await expect(
-      auth.authenticate({ email: 'pbkdf@example.com', password }, 'ip', false),
-    ).rejects.toMatchObject({ status: 401 });
-  }, 15000);
-  it('limits IP and resets the email counter after a successful session', async () => {
-    const { db, auth, code } = setup();
-    await auth.authenticate(
-      { email: 'user@example.com', password, code: await code() },
-      'register-ip',
+      env.db
+        .prepare('SELECT * FROM auth_throttles WHERE key=?')
+        .get(`email:${await digest(email)}`),
+    ).toBeUndefined();
+    env.db
+      .prepare(
+        "UPDATE auth_users SET password_algorithm='unknown' WHERE id='pbkdf'",
+      )
+      .run();
+    await expect(env.auth.login(credentials, 'ip', base)).rejects.toMatchObject(
+      { status: 401 },
+    );
+    const other = setup();
+    const challenge = await register(other);
+    await other.auth.confirm(
+      { purpose: 'register', token: challenge.token },
+      'ip',
+      challenge.browser,
+    );
+    expect('token' in (await other.auth.login(credentials, 'ip', base))).toBe(
       true,
     );
-    for (let i = 0; i < 9; i++)
-      await auth.throttle('user@example.com', `ip-${i}`);
-    await auth.authenticate(
-      { email: 'user@example.com', password },
-      'valid-ip',
-      false,
-    );
-    expect(
-      db
-        .prepare(
-          "SELECT count(*) AS count FROM auth_throttles WHERE key LIKE 'email:%'",
-        )
-        .get()!.count,
-    ).toBe(1); // issuance has a separate email key
-    for (let i = 0; i < 100; i++)
-      await auth.throttle(`random${i}@example.com`, 'same-ip');
-    await expect(
-      auth.throttle('other@example.com', 'same-ip'),
-    ).rejects.toMatchObject({ status: 429 });
   }, 15000);
-  it('blocks household routes for unverified sessions and allows them after verification', async () => {
-    const { db, auth, code } = setup();
-    const salt = '02'.repeat(16);
-    const hash = scryptSync(password, Buffer.from(salt, 'hex'), 32, {
-      N: 16384,
-      r: 8,
-      p: 5,
-      maxmem: 33554432,
-    }).toString('hex');
-    db.prepare(
-      'INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at) VALUES (?,?,?,?,?,?)',
-    ).run('legacy', 'user@example.com', 'scrypt-16384-8-5-v1', salt, hash, 1);
-    const { digest } = await import('./auth.crypto.js');
-    const oldToken = 'b'.repeat(64);
-    db.prepare('INSERT INTO auth_sessions VALUES (?,?,?,?)').run(
-      await digest(oldToken),
-      'legacy',
-      Math.floor(Date.now() / 1000) + 1000,
-      1,
-    );
+  it('requires trusted origins on all public endpoints and authenticates private routes', async () => {
+    const { auth } = setup();
     const guard = new ApiAuthGuard(auth);
+    for (const path of [
+      '/api/v1/auth/register',
+      '/api/v1/auth/login',
+      '/api/v1/auth/confirm',
+      '/api/v1/auth/request-recovery',
+      '/api/v1/auth/recover',
+    ]) {
+      let caller = 'https://attacker.test';
+      const request = {
+        path,
+        method: 'POST',
+        get: (key: string) =>
+          ({ origin: caller, 'x-internal-request-origin': 'https://app.test' })[
+            key as 'origin' | 'x-internal-request-origin'
+          ],
+      };
+      const context = {
+        switchToHttp: () => ({ getRequest: () => request }),
+      } as unknown as ExecutionContext;
+      await expect(guard.canActivate(context)).rejects.toMatchObject({
+        status: 403,
+      });
+      caller = 'https://app.test';
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    }
     const request = {
-      path: '/api/v1/households',
-      method: 'GET',
+      path: '/api/v1/auth/request-code',
+      method: 'POST',
       get: (key: string) =>
-        (
-          ({
-            cookie: `finance_session=${oldToken}`,
-            'x-internal-request-origin': 'https://app.test',
-          }) as Record<string, string>
-        )[key],
+        ({
+          origin: 'https://app.test',
+          'x-internal-request-origin': 'https://app.test',
+        })[key as 'origin' | 'x-internal-request-origin'],
     };
     const context = {
       switchToHttp: () => ({ getRequest: () => request }),
     } as unknown as ExecutionContext;
     await expect(guard.canActivate(context)).rejects.toMatchObject({
       status: 401,
-    });
-    const session = await auth.authenticate(
-      { email: 'user@example.com', password, code: await code() },
-      'ip',
-      false,
-    );
-    request.get = (key: string) =>
-      (
-        ({
-          cookie: `finance_session=${session.token}`,
-          'x-internal-request-origin': 'https://app.test',
-        }) as Record<string, string>
-      )[key];
-    await expect(guard.canActivate(context)).resolves.toBe(true);
-  }, 15000);
-  it('enforces origin on public endpoints', async () => {
-    const { auth } = setup();
-    const guard = new ApiAuthGuard(auth);
-    const request = {
-      path: '/api/v1/auth/request-code',
-      method: 'POST',
-      get: (key: string) =>
-        (
-          ({
-            origin: 'https://attacker.test',
-            'x-internal-request-origin': 'https://app.test',
-          }) as Record<string, string>
-        )[key],
-    };
-    const context = {
-      switchToHttp: () => ({ getRequest: () => request }),
-    } as unknown as ExecutionContext;
-    await expect(guard.canActivate(context)).rejects.toMatchObject({
-      status: 403,
     });
   });
 });

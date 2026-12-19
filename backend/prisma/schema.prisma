@@ -290,8 +290,12 @@ model AuthSession {
 
 model AuthEmailChallenge {
   email String @id
-  codeHash String @map("code_hash")
+  tokenHash String @unique @map("token_hash")
+  purpose String @default("legacy")
   expiresAt Int @map("expires_at")
+  browserHash String? @map("browser_hash")
+  passwordSalt String? @map("password_salt")
+  passwordHash String? @map("password_hash")
   @@map("auth_email_challenges")
 }
 

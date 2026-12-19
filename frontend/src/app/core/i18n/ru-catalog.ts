@@ -196,15 +196,19 @@ export const ru = {
   'Reset password': 'Сбросить пароль',
   'Resetting password…': 'Сброс пароля…',
   'Forgot password?': 'Забыли пароль?',
-  'Send code': 'Отправить код',
-  'Resend code': 'Отправить код повторно',
-  'Sending code…': 'Отправка кода…',
-  'Email code': 'Код из письма',
-  'Paste the 32-character code from your email.': 'Вставьте код из 32 символов из письма.',
-  'If this email can be used, a code has been sent. Use the latest code within 10 minutes.':
-    'Если этот адрес можно использовать, код отправлен. Используйте последний код в течение 10 минут.',
-  'Invalid email, password, or code. Please try again.':
-    'Неверный адрес, пароль или код. Попробуйте снова.',
+  'Confirm email': 'Подтвердить адрес',
+  'Confirm that you want to use this email link.': 'Подтвердите использование ссылки из письма.',
+  'If this email can be used, a link has been sent. Use the latest link within 15 minutes. Submit again to resend; reenter your password if requested.':
+    'Если этот адрес можно использовать, ссылка отправлена. Используйте последнюю ссылку в течение 15 минут. Отправьте форму повторно и при необходимости введите пароль заново.',
+  'Original password': 'Первоначальный пароль',
+  'Enter the original password to confirm on this device.':
+    'Введите первоначальный пароль для подтверждения на этом устройстве.',
+  'This link is invalid or expired. Please start again to receive a new link.':
+    'Ссылка недействительна или срок её действия истёк. Начните заново, чтобы получить новую ссылку.',
+  'Password reset. Please sign in again.': 'Пароль изменён. Войдите снова.',
+  'Please wait…': 'Подождите…',
+  'Send recovery link': 'Отправить ссылку для восстановления',
+  'Start again': 'Начать заново',
   'Sign in': 'Войти',
   'Create account': 'Создать учётную запись',
   'Email address': 'Электронная почта',

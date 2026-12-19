@@ -7,9 +7,11 @@ finance tables and their constraints/indexes without changing the existing
 infrastructure table, migration `0001`, or stored records. It seeds no household
 or financial data and imports nothing from Notion or Supabase.
 
-Authentication migration `0015_email_verification.sql` adds nullable verification
-state and short-lived email challenges, plus a trigger that deletes all sessions
-after a password hash change. Before applying it or deploying dependent code,
+Authentication migrations `0015_email_verification.sql` and
+`0016_email_links.sql` add nullable verification state, transition legacy email
+code storage to purpose-bound one-use email link tokens, and add a trigger that
+deletes all sessions after a password hash change. Legacy codes are ineligible
+for the link flow. Before applying them or deploying dependent code,
 configure and verify `RESEND_API_KEY` and `AUTH_EMAIL_FROM` for the intended
 Worker environment; the sender must use a verified Resend domain. Verification
 has no bypass. Inaccessible legacy accounts or unsupported hash algorithms need

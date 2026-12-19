@@ -28,17 +28,22 @@ or algorithm exception before rollout, or defer rollout until a reviewed path
 exists. Do not normalize stored identities or change credentials as an
 unreviewed preflight fix.
 
-For delivery testing, first use isolated staging with migration `0015` applied
-and staging-specific Resend secrets. Verify code delivery and the full
-registration, verification and recovery flows there. Then configure the intended
-Worker secrets and confirm their values and verified sender readiness before
-applying the migration or deploying to that target. Do not deploy the new code
-to the test target merely to test delivery.
+For delivery testing, first use isolated staging with migrations `0015` and
+`0016` applied and staging-specific Resend secrets. Verify link delivery and
+the full registration, verification and recovery flows there. Then configure the
+intended Worker secrets and confirm their values and verified sender readiness
+before applying the migrations or deploying to that target. Resend must use a
+verified sending domain with click tracking disabled, so email links remain
+intact. Preflight delivery and configuration in staging; this documentation
+update did not test real email delivery. Do not deploy the new code to the test
+target merely to test delivery.
 
-Apply pending migrations, including additive `0015_email_verification.sql`, to
-the intended D1 target before deploying. Migration `0015` adds verification
-state and one-time email challenges and revokes every user session when a
-password hash changes. Existing accounts without `email_verified_at` are
+Apply pending migrations, including additive `0015_email_verification.sql` and
+`0016_email_links.sql`, to the intended D1 target before deploying. Migration
+`0015` adds verification state, legacy email-code challenges and revokes every
+user session when a password hash changes. Migration `0016` converts challenge
+storage to purpose-bound email links; legacy challenges are ineligible. Existing
+accounts without `email_verified_at` are
 unverified and cannot access household APIs until verified. Financial records
 and old identity subjects are not rewritten or automatically claimed.
 Use the [migration guide](database/migrations.md) and verify the selected target.
@@ -82,10 +87,11 @@ All application routes are under `/api/v1`. Auth/session responses use
 | Method/path | Request | Success |
 | --- | --- | --- |
 | GET `/auth/config` | None | 200 `{configured:true,signInUrl:null,signOutUrl:null}` |
-| POST `/auth/request-code` | `{email}` | 204 and emails a 32-character hexadecimal code valid for 10 minutes |
-| POST `/auth/register` | `{email,password,code}` | 201 `{user:{email}}`, verified account and new session cookie |
-| POST `/auth/login` | `{email,password}` (and `code` for an unverified legacy account) | 200 `{user:{email}}`, new session cookie |
-| POST `/auth/recover` | `{email,password,code}` | 200 `{user:{email}}`, password replaced and new session cookie |
+| POST `/auth/register` | `{email,password}` | 202 `{pending:true}`; starts registration and sets a 15-minute pending HttpOnly cookie |
+| POST `/auth/login` | `{email,password}` | 200 `{user:{email}}` and session cookie for verified account; 202 `{pending:true}` when an unverified account has the correct password |
+| POST `/auth/request-recovery` | `{email}` | 204 for all valid addresses; sends recovery link when eligible |
+| POST `/auth/confirm` | `{purpose,token,password?}` | 200 `{user:{email}}` and session cookie after registration or verification; 401 `INVALID_LINK` for invalid or expired tokens; 403 `PASSWORD_REQUIRED` when cookie and password are absent |
+| POST `/auth/recover` | `{token,password}` | 204; replaces password and revokes sessions, without signing in |
 | POST `/auth/logout` | Cookie, no required body | 204, session revoked and cookie expired |
 | GET `/session` | Session cookie | 200 `{user:{email},households:[...]}` |
 
@@ -94,11 +100,12 @@ addresses use a conventional ASCII local part and a dot-separated hostname.
 Internationalized addresses and domains without a dot are unsupported. Passwords
 must contain 12–128 characters. Angular checks confirmation but does not send it
 to the server. Unknown fields and malformed credentials are rejected with
-400 `INVALID_INPUT`. Failed login and duplicate registration share 401
-`INVALID_CREDENTIALS` with no database details. Missing, invalid, expired or
-revoked or unverified sessions return 401 `UNAUTHENTICATED`. After correct
-password entry, an unverified legacy account without a valid code receives
-403 `EMAIL_VERIFICATION_REQUIRED` from login.
+400 `INVALID_INPUT`. Failed login returns 401 `INVALID_CREDENTIALS` without
+database details. Registration returns a pending response for duplicate
+addresses, though timing may vary. Missing, invalid, expired or revoked or
+unverified sessions return 401 `UNAUTHENTICATED`. After correct
+password entry, an unverified account starts verification and receives a pending
+response instead of a session.
 
 Every state-changing request, including login, registration and logout, must
 have an `Origin` exactly equal to its original Worker request URL's origin.
@@ -117,8 +124,8 @@ with approximately 16 MiB of working memory. Rows record
 `scrypt-16384-8-5-v1`; plaintext passwords are never persisted.
 
 The previous `pbkdf2-sha256-600000-v1` format remains readable on runtimes that
-support it. An unverified legacy account must provide its existing password and
-a valid email code to finish verification. Deployed Cloudflare rejects PBKDF2
+support it. An unverified legacy account must provide its existing password and a valid
+email verification link to finish verification. Deployed Cloudflare rejects PBKDF2
 above 100,000 iterations even though local Workerd allows it; switching to Node PBKDF2 does not bypass the
 limit. A legacy hash is never reinterpreted as scrypt or silently downgraded.
 If such a legacy account exists on a restricted runtime, login returns
@@ -131,13 +138,14 @@ never raw errors, passwords, salts, hashes, tokens or SQL parameters.
 Sessions use independent random 32-byte tokens; D1 stores only their SHA-256
 hashes, user IDs and seven-day expiration timestamps. The browser receives
 `finance_session` with HttpOnly, SameSite=Lax, Path=/, Max-Age and Secure on HTTPS.
-Tokens and passwords are not stored in browser local/session storage or URLs.
-Only pending household invitation tokens are retained in session storage.
+Tokens and passwords are not persisted in browser storage or query strings. Auth
+link tokens arrive in the URL fragment and the app strips it after reading. Only
+pending household invitation tokens are retained in session storage.
 
 Each login creates a new session. Logout deletes the current session server-side;
 other sessions remain valid until their own logout/expiry. Password recovery changes
-the hash and the migration trigger deletes all existing sessions; recovery then
-issues one new session to the recovering browser. No session signing
+the hash and the migration trigger deletes all existing sessions. Recovery does
+not sign the browser in. No session signing
 secret or external identity-provider fetch is needed. Expired rows are cleaned
 up in bounded batches during subsequent authentication attempts.
 
@@ -164,13 +172,24 @@ households exist, migrate ownership only after verifying both identities and
 reviewing a targeted data migration. No such automatic or remote migration is
 part of this change.
 
-Code requests return the same empty 204 response for valid addresses. The UI
-uses a neutral “if this email can be used” notice. A resend replaces the prior
-code. Codes are one-use, expire in 10 minutes, and are stored only as SHA-256
-digests. Resend or configuration failures fail closed with
-`AUTH_UNAVAILABLE`; there is no bypass. Recovery applies only to existing
-verified accounts with a valid code. An invitation still requires
-its secret link and the matching account email.
+Registration and recovery use purpose-bound email links with random 256-bit
+tokens. The link token is sent in the URL fragment; the app reads it and strips
+the fragment from the visible URL. Merely opening the link takes no account
+action: the user must submit the confirmation or password form. Tokens are
+one-use, expire after 15 minutes, and only their SHA-256 digests are stored. A
+new request replaces the previous link. Registration and verification links
+can be bound to a 15-minute pending HttpOnly browser cookie; if it is unavailable, the
+user can enter the original password to confirm on that device. The UI uses a
+neutral “if this email can be used” notice. Recovery applies only to existing
+verified accounts; resetting a password revokes sessions and does not sign the
+browser in. Recovery requests return 204 for valid addresses, including when
+there is no eligible account or delivery fails. Missing email configuration
+returns 503 `AUTH_UNAVAILABLE`; registration and login link delivery failures
+remain pending. Invalid or expired confirmation tokens return 401 `INVALID_LINK`,
+and a required original password returns 403 `PASSWORD_REQUIRED`. There is no
+verification bypass. An invitation
+still requires its secret link and the matching account email. Legacy email
+codes are not accepted by the email-link flow.
 
 Legacy accounts that cannot log in because their email is lost or unreachable,
 or their recorded password algorithm is unsupported, remain blocked. Lost legacy

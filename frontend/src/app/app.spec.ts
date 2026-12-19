@@ -35,7 +35,7 @@ describe('household session', () => {
     expect(fixture.nativeElement.textContent).toContain('Sign-in is temporarily unavailable');
     expect(fixture.nativeElement.querySelector('a[href*="login"]')).toBeNull();
   });
-  it('registers with matching passwords and refreshes the session', async () => {
+  it('registers with matching passwords and shows the email instruction', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       if (String(url).endsWith('/auth/config'))
         return new Response(
@@ -96,7 +96,6 @@ describe('household session', () => {
     await fixture.whenStable();
     expect(confirmation.getAttribute('aria-invalid')).toBe('true');
     set('#auth-confirmation', 'longpassword123');
-    set('#auth-code', 'a'.repeat(32));
     await fixture.whenStable();
     expect(confirmation.getAttribute('aria-invalid')).toBe('false');
     expect(confirmation.hasAttribute('aria-describedby')).toBe(false);
@@ -109,12 +108,12 @@ describe('household session', () => {
       '/api/v1/auth/register',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ email: 'a@example.com', password: 'longpassword123', code: 'a'.repeat(32) }),
+        body: JSON.stringify({ email: 'a@example.com', password: 'longpassword123' }),
       }),
     );
-    expect(TestBed.inject(Api).session()?.user.email).toBe('a@example.com');
+    expect(TestBed.inject(Api).session()).toBeNull();
+    expect(element.textContent).toContain('15 minutes');
     expect(router.url).toBe('/accounts?create=1');
-    expect(document.activeElement?.textContent).toBe('Protected test page');
   });
   it('explains a session expiry once and restores the same route after signing in again', async () => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -486,6 +485,31 @@ describe('invitation links', () => {
       expect(request).not.toHaveBeenCalledWith('/api/v1/invitations/accept', expect.anything());
     },
   );
+
+  it('captures a recovery link with an existing session without submitting it', async () => {
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        async (url) =>
+          new Response(
+            JSON.stringify(
+              String(url).endsWith('/auth/config')
+                ? { configured: true }
+                : { user: { email: 'a@example.com' }, households: [] },
+            ),
+          ),
+      );
+    const token = 'a'.repeat(64);
+    history.replaceState({}, '', `/#auth=recover&token=${token}`);
+    TestBed.configureTestingModule({ imports: [App], providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    expect(location.hash).toBe('');
+    expect(fixture.nativeElement.querySelector('#auth-password')).not.toBeNull();
+    expect(sessionStorage.getItem('family-invite')).toBeNull();
+    expect(request).not.toHaveBeenCalledWith('/api/v1/auth/recover', expect.anything());
+    expect(request).not.toHaveBeenCalledWith('/api/v1/auth/confirm', expect.anything());
+  });
 
   it('preserves a valid cold invite and does not replace it with an invalid warm link', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(

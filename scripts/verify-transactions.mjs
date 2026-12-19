@@ -1,6 +1,7 @@
+import { verifiedUser } from "./verified-user-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer } from "node:net";
@@ -41,24 +42,10 @@ const fixturePassword = "Fixture-password-2026!";
 const tokens = new Map();
 async function token(user) {
   if (tokens.has(user)) return tokens.get(user);
-  const email = `${user}@example.invalid`;
-  const code = "a".repeat(32);
-  const hash = createHash("sha256").update(`${email.trim().toLowerCase()}:${code}`).digest("hex");
-  await query(`INSERT INTO auth_email_challenges (email,code_hash,expires_at) VALUES ('${email}','${hash}',unixepoch()+600)`);
-  const response = await fetch(base + "/api/v1/auth/register", {
-    method: "POST",
-    headers: { Origin: appOrigin, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email,
-      password: fixturePassword,
-      code,
-    }),
+  const value = await verifiedUser({
+    query, base, origin: appOrigin, email: `${user}@example.invalid`,
+    password: fixturePassword,
   });
-  assert.equal(response.status, 201, await response.clone().text());
-  const setCookie = response.headers.get("set-cookie");
-  assert.match(setCookie, /HttpOnly/i);
-  assert.match(setCookie, /SameSite=Lax/i);
-  const value = setCookie.split(";")[0].slice("finance_session=".length);
   tokens.set(user, value);
   return value;
 }
