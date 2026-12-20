@@ -142,8 +142,8 @@ The public site offers email/password registration and sign-in, with server-side
 sessions and live D1 household membership checks. No Cloudflare Access setup is
 required. See [authentication and rollout](docs/authentication.md), including
 removing any old dashboard Access policy. Registration requires email verification;
-verified accounts can request password recovery by email link. Configure and verify Resend
-before applying migrations `0015` and `0016` or deploying dependent code.
+verified accounts can request password recovery by email link. Configure and
+verify Resend before deployment.
 
 Owners can create an empty household, edit settings, share an email-bound
 invitation link, cancel invitations and revoke a member. Households have up to
