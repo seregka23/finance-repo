@@ -1,6 +1,10 @@
 import type { Message } from './ru-catalog';
 
 export const sr: Record<Message, string> = {
+  'Cookie notice': 'Obaveštenje o kolačićima',
+  'We use cookies': 'Koristimo kolačiće',
+  'Cookies keep you signed in and help confirm your email.': 'Kolačići održavaju vašu prijavu i pomažu pri potvrdi imejl adrese.',
+  'Got it': 'Razumem',
   Save: 'Sačuvaj',
   Delete: 'Obriši',
   'Search transactions': 'Pretraži transakcije',

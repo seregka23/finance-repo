@@ -637,3 +637,50 @@ describe('invitation links', () => {
     expect(location.hash).toBe('');
   });
 });
+
+describe('cookie notice', () => {
+  const key = 'family-finance-cookie-notice';
+  beforeEach(() => {
+    localStorage.removeItem(key);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ configured: false })),
+    );
+    TestBed.configureTestingModule({ imports: [App], providers: [provideRouter([])] });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.removeItem(key);
+  });
+
+  it('shows on first visit and remembers dismissal', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const notice = fixture.nativeElement.querySelector('.cookie-notice') as HTMLElement;
+    expect(notice.textContent).toContain('Cookies keep you signed in');
+    notice.querySelector('button')!.click();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.cookie-notice')).toBeNull();
+    expect(localStorage.getItem(key)).toBe('dismissed');
+    fixture.destroy();
+    const nextVisit = TestBed.createComponent(App);
+    await nextVisit.whenStable();
+    expect(nextVisit.nativeElement.querySelector('.cookie-notice')).toBeNull();
+  });
+
+  it('can be dismissed when local storage is blocked', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation((name) => {
+      if (name === key) throw new DOMException('Blocked');
+      return null;
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Blocked');
+    });
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const button = fixture.nativeElement.querySelector('.cookie-notice button') as HTMLButtonElement;
+    expect(button).not.toBeNull();
+    button.click();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.cookie-notice')).toBeNull();
+  });
+});

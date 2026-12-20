@@ -1,4 +1,8 @@
 export const ru = {
+  'Cookie notice': 'Уведомление о файлах cookie',
+  'We use cookies': 'Мы используем файлы cookie',
+  'Cookies keep you signed in and help confirm your email.': 'Они помогают подтвердить почту и оставаться в системе.',
+  'Got it': 'Понятно',
   Save: 'Сохранить',
   Delete: 'Удалить',
   'Search transactions': 'Поиск операций',

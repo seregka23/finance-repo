@@ -40,6 +40,24 @@ const INVITATION_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 })
 export class App {
   protected readonly i18n = inject(Localization);
+  protected readonly cookieNoticeVisible = signal(this.showCookieNotice());
+
+  private showCookieNotice(): boolean {
+    try {
+      return localStorage.getItem('family-finance-cookie-notice') !== 'dismissed';
+    } catch {
+      return true;
+    }
+  }
+
+  protected dismissCookieNotice(): void {
+    this.cookieNoticeVisible.set(false);
+    try {
+      localStorage.setItem('family-finance-cookie-notice', 'dismissed');
+    } catch {
+      // The notice stays dismissed for this visit when storage is unavailable.
+    }
+  }
   protected readonly api = inject(Api);
   protected readonly currentTitle = signal('Dashboard');
   protected readonly navigation = [

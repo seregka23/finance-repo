@@ -193,4 +193,15 @@
       }
     </div>
   </main>
+  @if (cookieNoticeVisible()) {
+    <aside class="cookie-notice" [attr.aria-label]="i18n.t('Cookie notice')">
+      <div>
+        <strong>{{ i18n.t('We use cookies') }}</strong>
+        <p>{{ i18n.t('Cookies keep you signed in and help confirm your email.') }}</p>
+      </div>
+      <button type="button" matButton="filled" (click)="dismissCookieNotice()">
+        {{ i18n.t('Got it') }}
+      </button>
+    </aside>
+  }
 </div>
