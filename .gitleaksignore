@@ -1,0 +1,2 @@
+# Historical false positive: a test asserts a public password algorithm identifier.
+820147ece32ac460dea4faa915099facbf66224c:backend/test/email-verification-migration.spec.ts:generic-api-key:217

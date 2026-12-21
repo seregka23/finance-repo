@@ -93,6 +93,7 @@ describe('email verification migration', () => {
     }
   });
   it('transfers only eligible live links while preserving users and sessions', () => {
+    const expectedAlgorithm = 'scrypt-16384-8-5-v1';
     const db = new DatabaseSync(':memory:');
     try {
       for (const migration of [
@@ -214,7 +215,7 @@ describe('email verification migration', () => {
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
       );
       expect(pending).toMatchObject({
-        password_algorithm: 'scrypt-16384-8-5-v1',
+        password_algorithm: expectedAlgorithm,
         created_at: now,
         registration_pending_since: now,
         token_hash: 'pending-token',
