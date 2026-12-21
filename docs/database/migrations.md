@@ -10,12 +10,20 @@ or financial data and imports nothing from Notion or Supabase.
 Authentication migrations `0015_email_verification.sql` and
 `0016_email_links.sql` add nullable verification state, transition legacy email
 code storage to purpose-bound one-use email link tokens, and add a trigger that
-deletes all sessions after a password hash change. Legacy codes are ineligible
-for the link flow. Before applying them or deploying dependent code,
-configure and verify `RESEND_API_KEY` and `AUTH_EMAIL_FROM` for the intended
-Worker environment; the sender must use a verified Resend domain. Verification
-has no bypass. Inaccessible legacy accounts or unsupported hash algorithms need
-manually reviewed recovery with independent proof of identity. See
+deletes all sessions after a password hash change. Migration
+`0017_pending_accounts.sql` moves eligible, unexpired registration challenges
+into `auth_users` as pending accounts, adds their 24-hour lifetime fields, and
+drops `auth_email_challenges`. It also preserves eligible active verification
+and recovery links for existing users. Expired or otherwise ineligible
+registration challenges are not migrated. New code creates pending accounts
+directly in `auth_users`.
+Because older Worker code still queries `auth_email_challenges`, migration
+`0017` makes it incompatible with the old Worker; coordinate the schema and
+Worker rollout. Before rollout, configure and verify `RESEND_API_KEY` and
+`AUTH_EMAIL_FROM` for the intended Worker environment; the sender must use a
+verified Resend domain. Verification has no bypass. Inaccessible legacy
+accounts or unsupported hash algorithms need manually reviewed recovery with
+independent proof of identity. See
 [authentication rollout](../authentication.md).
 
 Use native Wrangler migrations so D1 records which files have been applied.
@@ -59,17 +67,22 @@ directory, including SQLite sidecar files; do not copy a live SQLite file alone.
 
 No remote migration or production deployment is part of issue #4. The separate
 production target still needs a real database UUID and an agreed recovery plan.
-When a later task authorizes a remote migration:
+When a later task authorizes a remote migration, especially `0017`:
 
 1. Review the exact migration and target account/database/environment. Bindings
    are explicit per Wrangler environment; default/test do not mean production.
 2. Inspect existing migration history and schema for unexpected manual changes.
    Resolve drift first rather than deleting history or hiding it with `IF NOT EXISTS`.
-3. Rehearse the upgrade and relevant queries on a separate local or test database
-   with representative data, and run `PRAGMA foreign_key_check` afterwards.
+3. Rehearse the upgrade and relevant queries on isolated staging with
+   representative authentication data, and run `PRAGMA foreign_key_check`
+   afterwards. Confirm pending registrations with active links migrate as
+   expected and that legacy or expired challenges are not carried forward.
 4. Record a recoverable D1 Time Travel bookmark or a suitable backup under the
    target's retention policy, and have a tested recovery plan for that database.
-5. Apply migrations only with the intended explicit target, for example
+5. Coordinate deployment of the compatible Worker with the migration. For
+   `0017`, do not leave the old Worker running against the migrated schema:
+   it references `auth_email_challenges`, which the migration drops. Apply
+   migrations only with the intended explicit target, for example
    `npx wrangler d1 migrations apply DB --env test --remote` for the test tier.
    Production commands require separate authorization and real production config.
 6. Check migration history, scoped queries, record counts and relevant totals.

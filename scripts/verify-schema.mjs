@@ -387,6 +387,7 @@ async function verify() {
           "0014_refunds_without_rsd_conversion.sql",
           "0015_email_verification.sql",
           "0016_email_links.sql",
+          "0017_pending_accounts.sql",
         ],
       );
       assert.deepEqual(

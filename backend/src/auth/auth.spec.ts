@@ -11,7 +11,12 @@ import type { ExecutionContext } from '@nestjs/common';
 function setup(config = { apiKey: 'test-key', from: 'test@example.com' }) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys=ON');
-  for (const file of ['0005_native_auth.sql', '0015_email_verification.sql', '0016_email_links.sql'])
+  for (const file of [
+    '0005_native_auth.sql',
+    '0015_email_verification.sql',
+    '0016_email_links.sql',
+    '0017_pending_accounts.sql',
+  ])
     db.exec(
       readFileSync(
         new URL(`../../migrations/${file}`, import.meta.url),
@@ -118,14 +123,14 @@ describe('email authentication', () => {
   it('issues 15-minute purpose-bound links, replaces and consumes them once', async () => {
     const env = setup();
     const first = await register(env);
-    const stored = env.db.prepare('SELECT * FROM auth_email_challenges').get()!;
+    const stored = env.db.prepare('SELECT * FROM auth_users').get()!;
     expect(stored.token_hash).not.toBe(first.token);
     expect(stored.browser_hash).not.toBe(first.browser);
     expect(
-      Number(stored.expires_at) - Math.floor(Date.now() / 1000),
+      Number(stored.token_expires_at) - Math.floor(Date.now() / 1000),
     ).toBeGreaterThanOrEqual(899);
     expect(
-      Number(stored.expires_at) - Math.floor(Date.now() / 1000),
+      Number(stored.token_expires_at) - Math.floor(Date.now() / 1000),
     ).toBeLessThanOrEqual(900);
     expect(env.deliveries[0].text).toContain(
       `${base}/#auth=register&token=${first.token}`,
@@ -165,6 +170,102 @@ describe('email authentication', () => {
         status: 401,
       });
     } else throw new Error('Expected session');
+  }, 15000);
+  it('keeps pending accounts isolated and rotates credentials on re-registration', async () => {
+    const env = setup();
+    const first = await env.auth.register(
+      { email, password: 'attacker password' },
+      'ip1',
+      base,
+    );
+    const oldToken = env.link();
+    const pending = env.db
+      .prepare('SELECT * FROM auth_users WHERE email=?')
+      .get(email)!;
+    expect(pending.registration_pending_since).not.toBeNull();
+    expect(pending.email_verified_at).toBeNull();
+    expect(pending.token_purpose).toBe('register');
+    expect(
+      env.db.prepare('SELECT COUNT(*) AS n FROM auth_sessions').get()!.n,
+    ).toBe(0);
+    await env.auth.requestRecovery({ email }, 'ip2', base);
+    expect(env.deliveries).toHaveLength(1);
+    const login = await env.auth.login(
+      { email, password: 'attacker password' },
+      'ip3',
+      base,
+    );
+    expect(login).toHaveProperty('pending', true);
+    expect(env.deliveries.at(-1)!.text).toContain('#auth=register&');
+    expect(
+      env.db.prepare('SELECT COUNT(*) AS n FROM auth_sessions').get()!.n,
+    ).toBe(0);
+    await env.auth.register(credentials, 'ip4', base);
+    const token = env.link();
+    await expect(
+      env.auth.confirm({ purpose: 'register', token: oldToken }, 'ip5', first),
+    ).rejects.toMatchObject(invalid);
+    await expect(
+      env.auth.confirm(
+        { purpose: 'register', token, password: 'attacker password' },
+        'ip6',
+        'other',
+      ),
+    ).rejects.toMatchObject({ status: 401 });
+    const session = await env.auth.confirm(
+      { purpose: 'register', token, password },
+      'ip7',
+      'other',
+    );
+    expect(await env.auth.verify(session.token)).toMatchObject({ email });
+  }, 15000);
+  it('never overwrites legacy or verified accounts and enforces the pending lifetime', async () => {
+    const env = setup();
+    legacy(env.db);
+    const before = env.db.prepare('SELECT * FROM auth_users').get();
+    await env.auth.register(
+      { email, password: 'replacement password' },
+      'ip1',
+      base,
+    );
+    expect(env.db.prepare('SELECT * FROM auth_users').get()).toEqual(before);
+    expect(env.deliveries).toHaveLength(0);
+    const verified = setup();
+    const challenge = await register(verified);
+    await verified.auth.confirm(
+      { purpose: 'register', token: challenge.token },
+      'ip',
+      challenge.browser,
+    );
+    const saved = verified.db.prepare('SELECT * FROM auth_users').get();
+    await verified.auth.register(
+      { email, password: 'replacement password' },
+      'ip2',
+      base,
+    );
+    expect(verified.db.prepare('SELECT * FROM auth_users').get()).toEqual(
+      saved,
+    );
+    const expired = setup();
+    const pending = await register(expired);
+    expired.db
+      .prepare(
+        'UPDATE auth_users SET registration_pending_since=?, token_expires_at=?',
+      )
+      .run(
+        Math.floor(Date.now() / 1000) - 86400,
+        Math.floor(Date.now() / 1000) + 3600,
+      );
+    await expect(
+      expired.auth.confirm(
+        { purpose: 'register', token: pending.token },
+        'ip',
+        pending.browser,
+      ),
+    ).rejects.toMatchObject(invalid);
+    await expect(
+      expired.auth.login(credentials, 'ip2', base),
+    ).rejects.toMatchObject({ status: 401 });
   }, 15000);
   it('requires the originating browser or the correct password and rejects expiry', async () => {
     const env = setup();
@@ -208,7 +309,7 @@ describe('email authentication', () => {
     expect(await env.auth.verify(session.token)).toBeTruthy();
     const other = setup();
     const expired = await register(other);
-    other.db.prepare('UPDATE auth_email_challenges SET expires_at=1').run();
+    other.db.prepare('UPDATE auth_users SET token_expires_at=1').run();
     await expect(
       other.auth.confirm(
         { purpose: 'register', token: expired.token },
@@ -276,6 +377,23 @@ describe('email authentication', () => {
     await other.auth.requestRecovery({ email }, 'ip', base);
     expect(other.deliveries).toHaveLength(0);
   }, 15000);
+  it('rejects a recovery link after an independent password change', async () => {
+    const env = setup();
+    const challenge = await register(env);
+    await env.auth.confirm(
+      { purpose: 'register', token: challenge.token },
+      'ip',
+      challenge.browser,
+    );
+    await env.auth.requestRecovery({ email }, 'recovery-ip', base);
+    const token = env.link();
+    env.db
+      .prepare('UPDATE auth_users SET password_hash = ? WHERE email = ?')
+      .run('changed', email);
+    await expect(
+      env.auth.recover({ token, password: 'new secure password' }, 'ip'),
+    ).rejects.toMatchObject(invalid);
+  }, 15000);
   it('throttles requests and fails closed on delivery with a random pending cookie', async () => {
     const env = setup();
     await expect(
@@ -286,8 +404,8 @@ describe('email authentication', () => {
       /^[a-f0-9]{64}$/,
     );
     expect(
-      env.db.prepare('SELECT * FROM auth_email_challenges').get(),
-    ).toBeUndefined();
+      env.db.prepare('SELECT * FROM auth_users').get()!.token_hash,
+    ).toBeNull();
     vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 500 }));
     const headers: Record<string, string> = {};
     const req = {

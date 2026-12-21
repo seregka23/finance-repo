@@ -28,8 +28,8 @@ or algorithm exception before rollout, or defer rollout until a reviewed path
 exists. Do not normalize stored identities or change credentials as an
 unreviewed preflight fix.
 
-For delivery testing, first use isolated staging with migrations `0015` and
-`0016` applied and staging-specific Resend secrets. Verify link delivery and
+For delivery testing, first use isolated staging with migrations `0015` through
+`0017` applied and staging-specific Resend secrets. Verify link delivery and
 the full registration, verification and recovery flows there. Then configure the
 intended Worker secrets and confirm their values and verified sender readiness
 before applying the migrations or deploying to that target. Resend must use a
@@ -38,14 +38,19 @@ intact. Preflight delivery and configuration in staging; this documentation
 update did not test real email delivery. Do not deploy the new code to the test
 target merely to test delivery.
 
-Apply pending migrations, including additive `0015_email_verification.sql` and
-`0016_email_links.sql`, to the intended D1 target before deploying. Migration
-`0015` adds verification state, legacy email-code challenges and revokes every
-user session when a password hash changes. Migration `0016` converts challenge
-storage to purpose-bound email links; legacy challenges are ineligible. Existing
-accounts without `email_verified_at` are
-unverified and cannot access household APIs until verified. Financial records
-and old identity subjects are not rewritten or automatically claimed.
+Before applying `0017_pending_accounts.sql`, take a recoverable D1 backup or
+Time Travel bookmark and rehearse migrations `0015` through `0017` on isolated
+staging with representative auth data. Migration `0017` moves eligible active
+registration links into `auth_users` as pending accounts and drops
+`auth_email_challenges`. Coordinate migration and Worker rollout so the new
+code is ready with the schema: older Worker code still expects the dropped
+table and is incompatible. Apply pending migrations to the intended D1 target
+before deploying. Migrations `0015` and `0016` add verification state, transition
+legacy email-code storage to purpose-bound email links, and revoke every user
+session when a password hash changes; legacy challenges are ineligible.
+Existing accounts without `email_verified_at` are unverified and cannot access
+household APIs until verified. Financial records and old identity subjects are
+not rewritten or automatically claimed.
 Use the [migration guide](database/migrations.md) and verify the selected target.
 For the existing default Worker, whose database is `family-finance-test`, rollout
 requires the configured secrets to be available on that Worker:
@@ -177,13 +182,22 @@ tokens. The link token is sent in the URL fragment; the app reads it and strips
 the fragment from the visible URL. Merely opening the link takes no account
 action: the user must submit the confirmation or password form. Tokens are
 one-use, expire after 15 minutes, and only their SHA-256 digests are stored. A
-new request replaces the previous link. Registration and verification links
-can be bound to a 15-minute pending HttpOnly browser cookie; if it is unavailable, the
-user can enter the original password to confirm on that device. The UI uses a
-neutral “if this email can be used” notice. Recovery applies only to existing
-verified accounts; resetting a password revokes sessions and does not sign the
-browser in. Recovery requests return 204 for valid addresses, including when
-there is no eligible account or delivery fails. Missing email configuration
+new request replaces the previous link. Signup creates a pending account in
+`auth_users` immediately; it creates no session and grants no household access
+until email confirmation. Repeating signup for a pending address rotates its
+password and issues a fresh link in the same update, preserving that link while
+restarting the account's 24-hour pending lifetime. Any independent password
+change invalidates outstanding email links through a database trigger. A
+pending user who logs in with the correct password gets a replacement link,
+without extending that 24-hour lifetime. After 24 hours the pending account is
+expired; an hourly Worker cron removes expired pending accounts. Registration
+and verification links can be bound to a 15-minute pending HttpOnly browser
+cookie; if it is unavailable, the user can enter the original password to
+confirm on that device. The UI uses a neutral “if this email can be used”
+notice. Recovery applies only to existing verified accounts; resetting a
+password revokes sessions and does not sign the browser in. Recovery requests
+return 204 for valid addresses, including when there is no eligible account or
+delivery fails. Missing email configuration
 returns 503 `AUTH_UNAVAILABLE`; registration and login link delivery failures
 remain pending. Invalid or expired confirmation tokens return 401 `INVALID_LINK`,
 and a required original password returns 403 `PASSWORD_REQUIRED`. There is no

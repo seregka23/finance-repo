@@ -300,7 +300,7 @@ export default {
     const days = feedbackIssueState === 'open' ? 1 : 2;
     return worker.scheduled({
       cron: controller.cron,
-      scheduledTime: controller.scheduledTime + days * 86400000,
+      scheduledTime: controller.scheduledTime + (controller.cron === '0 3 * * *' ? days * 86400000 : 0),
       noRetry: () => controller.noRetry(),
     }, bindings, context);
   },
@@ -634,6 +634,10 @@ async function verify() {
       assert.deepEqual(await registered.clone().json(), { pending: true });
       const pending = registered.headers.get("set-cookie").split(";")[0];
       assert.match(pending, /^finance_pending=/);
+      for (const path of ["/api/v1/session", `/api/v1/households/${randomUUID()}`]) {
+        const response = await fetch(base + path, { headers: { Cookie: pending } });
+        assert.equal(response.status, 401, path);
+      }
       const link = await (await fetch(base + "/_verification/mailbox?email=" + encodeURIComponent(credentials.email))).json();
       const url = new URL(link);
       assert.match(url.hash, /^#auth=register&token=[a-f0-9]{64}$/);
@@ -701,6 +705,25 @@ async function verify() {
       await query("DELETE FROM auth_throttles");
     },
   );
+  await check("hourly cleanup removes only expired pending accounts", async () => {
+    await query(`INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at,registration_pending_since,token_expires_at)
+      SELECT 'cron-old','cron-old@example.invalid',password_algorithm,password_salt,password_hash,1,NULL,unixepoch()-86401,unixepoch()+3600 FROM auth_users WHERE email='auth-check@example.invalid'`);
+    await query(`INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at,registration_pending_since)
+      SELECT 'cron-fresh','cron-fresh@example.invalid',password_algorithm,password_salt,password_hash,1,NULL,unixepoch() FROM auth_users WHERE email='auth-check@example.invalid'`);
+    await query(`INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at,registration_pending_since)
+      SELECT 'cron-legacy','cron-legacy@example.invalid',password_algorithm,password_salt,password_hash,1,NULL,NULL FROM auth_users WHERE email='auth-check@example.invalid'`);
+    const url = new URL("/__scheduled", base);
+    url.searchParams.set("cron", "0 * * * *");
+    const response = await fetch(url);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "Ran scheduled event");
+    const rows = await query("SELECT id,email FROM auth_users WHERE id IN ('cron-old','cron-fresh','cron-legacy') OR email='auth-check@example.invalid' ORDER BY id");
+    assert.equal(rows.length, 3);
+    assert.ok(!rows.some((row) => row.id === "cron-old"));
+    assert.ok(rows.some((row) => row.id === "cron-fresh"));
+    assert.ok(rows.some((row) => row.id === "cron-legacy"));
+    assert.ok(rows.some((row) => row.email === "auth-check@example.invalid"));
+  });
   await check(
     "persistent email and network throttles reject excess attempts",
     async () => {

@@ -63,6 +63,8 @@ interface UserRow {
   passwordSalt: string;
   passwordHash: string;
   emailVerifiedAt: number | null;
+  registrationPendingSince: number | null;
+  tokenHash: string | null;
 }
 export const AUTH_EMAIL_CONFIG = Symbol('AUTH_EMAIL_CONFIG');
 export interface AuthEmailConfig {
@@ -154,6 +156,8 @@ export class AuthService {
     base: string,
     salt: string | null,
     hash: string | null,
+    expectedHash: string | null = hash,
+    expectedToken: string | null = null,
   ): Promise<string | null> {
     if (!this.emailConfig.apiKey || !this.emailConfig.from)
       throw apiError(503, 'AUTH_UNAVAILABLE', 'Authentication is unavailable');
@@ -163,18 +167,51 @@ export class AuthService {
     const browserHash = browser ? await digest(browser) : null;
     const now = Math.floor(Date.now() / 1000);
     try {
-      await this.db
-        .prepare(
-          'DELETE FROM auth_email_challenges WHERE email IN (SELECT email FROM auth_email_challenges WHERE expires_at<=? LIMIT 100)',
-        )
-        .bind(now)
-        .run();
-      await this.db
-        .prepare(
-          'INSERT INTO auth_email_challenges (email,token_hash,purpose,expires_at,browser_hash,password_salt,password_hash) VALUES (?,?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET token_hash=excluded.token_hash,purpose=excluded.purpose,expires_at=excluded.expires_at,browser_hash=excluded.browser_hash,password_salt=excluded.password_salt,password_hash=excluded.password_hash',
-        )
-        .bind(email, tokenHash, purpose, now + 900, browserHash, salt, hash)
-        .run();
+      const result =
+        purpose === 'register' && salt && hash
+          ? await this.db
+              .prepare(
+                `INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,registration_pending_since,token_hash,token_purpose,token_expires_at,browser_hash)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)
+             ON CONFLICT(email) DO UPDATE SET password_algorithm=excluded.password_algorithm,password_salt=excluded.password_salt,password_hash=excluded.password_hash,created_at=excluded.created_at,registration_pending_since=excluded.registration_pending_since,token_hash=excluded.token_hash,token_purpose=excluded.token_purpose,token_expires_at=excluded.token_expires_at,browser_hash=excluded.browser_hash
+             WHERE auth_users.email_verified_at IS NULL AND auth_users.registration_pending_since IS NOT NULL AND auth_users.password_hash=? AND auth_users.token_hash IS ?`,
+              )
+              .bind(
+                crypto.randomUUID(),
+                email,
+                algorithm,
+                salt,
+                hash,
+                now,
+                now,
+                tokenHash,
+                purpose,
+                now + 900,
+                browserHash,
+                expectedHash,
+                expectedToken,
+              )
+              .run()
+          : await this.db
+              .prepare(
+                `UPDATE auth_users SET token_hash=?,token_purpose=?,token_expires_at=?,browser_hash=?
+             WHERE email=? AND password_hash=? AND token_hash IS ? AND ((?='register' AND email_verified_at IS NULL AND registration_pending_since>? ) OR (?='verify' AND email_verified_at IS NULL AND registration_pending_since IS NULL) OR (?='recover' AND email_verified_at IS NOT NULL AND registration_pending_since IS NULL))`,
+              )
+              .bind(
+                tokenHash,
+                purpose,
+                now + 900,
+                browserHash,
+                email,
+                expectedHash,
+                expectedToken,
+                purpose,
+                now - 86400,
+                purpose,
+                purpose,
+              )
+              .run();
+      if (Number(result.meta?.changes ?? 0) !== 1) return null;
       const url = `${base}/#auth=${purpose}&token=${token}`;
       const safeUrl = url
         .replace(/&/g, '&amp;')
@@ -204,7 +241,7 @@ export class AuthService {
       try {
         await this.db
           .prepare(
-            'DELETE FROM auth_email_challenges WHERE email=? AND token_hash=?',
+            'UPDATE auth_users SET token_hash=NULL,token_purpose=NULL,token_expires_at=NULL,browser_hash=NULL WHERE email=? AND token_hash=?',
           )
           .bind(email, tokenHash)
           .run();
@@ -224,6 +261,8 @@ export class AuthService {
         passwordSalt: true,
         passwordHash: true,
         emailVerifiedAt: true,
+        registrationPendingSince: true,
+        tokenHash: true,
       },
     });
   }
@@ -248,7 +287,12 @@ export class AuthService {
       throw apiError(503, 'AUTH_UNAVAILABLE', 'Authentication is unavailable');
     try {
       const user = await this.user(email);
-      if (user) return randomHex(32);
+      if (
+        user &&
+        (user.emailVerifiedAt !== null ||
+          user.registrationPendingSince === null)
+      )
+        return randomHex(32);
       const salt = randomHex(16);
       return (
         (await this.issue(
@@ -257,6 +301,8 @@ export class AuthService {
           base,
           salt,
           await passwordHash(password, salt, algorithm),
+          user?.passwordHash ?? null,
+          user?.tokenHash ?? null,
         )) ?? randomHex(32)
       );
     } catch (e) {
@@ -285,17 +331,25 @@ export class AuthService {
         !equal(computed, user.passwordHash)
       )
         throw invalidCredentials();
-      if (user.emailVerifiedAt === null)
+      if (user.emailVerifiedAt === null) {
+        if (
+          user.registrationPendingSince !== null &&
+          user.registrationPendingSince <= Math.floor(Date.now() / 1000) - 86400
+        )
+          throw invalidCredentials();
         return {
           pending: true,
           browser: await this.issue(
             email,
-            'verify',
+            user.registrationPendingSince === null ? 'verify' : 'register',
             base,
-            user.passwordSalt,
+            null,
             user.passwordHash,
+            user.passwordHash,
+            user.tokenHash,
           ),
         };
+      }
       const token = randomHex(32);
       const now = Math.floor(Date.now() / 1000);
       const result = await this.db
@@ -339,7 +393,15 @@ export class AuthService {
     try {
       const user = await this.user(email);
       if (user?.emailVerifiedAt != null)
-        await this.issue(email, 'recover', base, null, user.passwordHash);
+        await this.issue(
+          email,
+          'recover',
+          base,
+          null,
+          user.passwordHash,
+          user.passwordHash,
+          user.tokenHash,
+        );
     } catch (e) {
       if (e instanceof HttpException) throw e;
       throw unavailable();
@@ -369,25 +431,27 @@ export class AuthService {
       const hash = await digest(input.token);
       const challenge = await this.db
         .prepare(
-          'SELECT email, browser_hash, password_salt, password_hash FROM auth_email_challenges WHERE token_hash=? AND purpose=? AND expires_at>?',
+          `SELECT id,email,browser_hash,password_salt,password_hash,password_algorithm FROM auth_users
+         WHERE token_hash=? AND token_purpose=? AND token_expires_at>? AND email_verified_at IS NULL
+           AND ((?='register' AND registration_pending_since>?) OR (?='verify' AND registration_pending_since IS NULL))`,
         )
-        .bind(hash, input.purpose, now)
+        .bind(
+          hash,
+          input.purpose,
+          now,
+          input.purpose,
+          now - 86400,
+          input.purpose,
+        )
         .first<{
+          id: string;
           email: string;
           browser_hash: string | null;
           password_salt: string;
           password_hash: string;
+          password_algorithm: string;
         }>();
       if (!challenge) throw invalidLink();
-      const user = await this.user(challenge.email);
-      if (
-        (input.purpose === 'register' && user) ||
-        (input.purpose === 'verify' &&
-          (!user ||
-            user.emailVerifiedAt !== null ||
-            user.passwordHash !== challenge.password_hash))
-      )
-        throw invalidLink();
       const browserMatches =
         /^[a-f0-9]{64}$/.test(browser) &&
         !!challenge.browser_hash &&
@@ -395,8 +459,7 @@ export class AuthService {
       if (!browserMatches) {
         if (input.password === undefined)
           throw apiError(403, 'PASSWORD_REQUIRED', 'Password required');
-        const selected =
-          input.purpose === 'register' ? algorithm : user!.passwordAlgorithm;
+        const selected = challenge.password_algorithm;
         if (
           ![algorithm, legacyAlgorithm].includes(selected) ||
           !equal(
@@ -410,49 +473,15 @@ export class AuthService {
         )
           throw invalidCredentials();
       }
-      const id = user?.id ?? crypto.randomUUID();
+      const id = challenge.id;
       const token = randomHex(32);
       const sessionHash = await digest(token);
-      const exists =
-        'EXISTS (SELECT 1 FROM auth_email_challenges WHERE email=? AND token_hash=? AND purpose=? AND expires_at>?)';
-      const change =
-        input.purpose === 'register'
-          ? this.db
-              .prepare(
-                `INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at) SELECT ?,?,?,?,?,?,? WHERE ${exists} AND NOT EXISTS (SELECT 1 FROM auth_users WHERE email=?)`,
-              )
-              .bind(
-                id,
-                challenge.email,
-                algorithm,
-                challenge.password_salt,
-                challenge.password_hash,
-                now,
-                now,
-                challenge.email,
-                hash,
-                input.purpose,
-                now,
-                challenge.email,
-              )
-          : this.db
-              .prepare(
-                `UPDATE auth_users SET email_verified_at=? WHERE id=? AND password_hash=? AND email_verified_at IS NULL AND ${exists}`,
-              )
-              .bind(
-                now,
-                id,
-                challenge.password_hash,
-                challenge.email,
-                hash,
-                input.purpose,
-                now,
-              );
       const results = await this.db.batch([
-        change,
         this.db
           .prepare(
-            `INSERT INTO auth_sessions (token_hash,user_id,expires_at,created_at) SELECT ?,id,?,? FROM auth_users WHERE id=? AND password_hash=? AND email_verified_at=? AND changes()=1 AND ${exists}`,
+            `INSERT INTO auth_sessions (token_hash,user_id,expires_at,created_at)
+           SELECT ?,id,?,? FROM auth_users WHERE id=? AND password_hash=? AND token_hash=? AND token_purpose=? AND token_expires_at>? AND email_verified_at IS NULL
+             AND ((?='register' AND registration_pending_since>?) OR (?='verify' AND registration_pending_since IS NULL))`,
           )
           .bind(
             sessionHash,
@@ -460,22 +489,24 @@ export class AuthService {
             now,
             id,
             challenge.password_hash,
-            now,
-            challenge.email,
             hash,
             input.purpose,
             now,
+            input.purpose,
+            now - 86400,
+            input.purpose,
           ),
         this.db
           .prepare(
-            "DELETE FROM auth_sessions WHERE user_id=? AND token_hash<>? AND ?='verify' AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash=?)",
+            `UPDATE auth_users SET email_verified_at=?,registration_pending_since=NULL,token_hash=NULL,token_purpose=NULL,token_expires_at=NULL,browser_hash=NULL
+           WHERE id=? AND password_hash=? AND token_hash=? AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash=?)`,
           )
-          .bind(id, sessionHash, input.purpose, sessionHash),
+          .bind(now, id, challenge.password_hash, hash, sessionHash),
         this.db
           .prepare(
-            'DELETE FROM auth_email_challenges WHERE email=? AND token_hash=? AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash=?)',
+            'DELETE FROM auth_sessions WHERE user_id=? AND token_hash<>? AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash=?)',
           )
-          .bind(challenge.email, hash, sessionHash),
+          .bind(id, sessionHash, sessionHash),
         this.db
           .prepare(
             'DELETE FROM auth_throttles WHERE key=? AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash=?)',
@@ -505,19 +536,14 @@ export class AuthService {
       const hash = await digest(input.token);
       const salt = randomHex(16);
       const newHash = await passwordHash(input.password, salt, algorithm);
-      const results = await this.db.batch([
-        this.db
-          .prepare(
-            "UPDATE auth_users SET password_algorithm=?,password_salt=?,password_hash=? WHERE email_verified_at IS NOT NULL AND EXISTS (SELECT 1 FROM auth_email_challenges c WHERE c.email=auth_users.email AND c.token_hash=? AND c.purpose='recover' AND c.expires_at>? AND c.password_hash=auth_users.password_hash)",
-          )
-          .bind(algorithm, salt, newHash, hash, now),
-        this.db
-          .prepare(
-            "DELETE FROM auth_email_challenges WHERE token_hash=? AND purpose='recover' AND EXISTS (SELECT 1 FROM auth_users WHERE email=auth_email_challenges.email AND password_hash=?)",
-          )
-          .bind(hash, newHash),
-      ]);
-      if (Number(results[0].meta?.changes ?? 0) !== 1) throw invalidLink();
+      const result = await this.db
+        .prepare(
+          `UPDATE auth_users SET password_algorithm=?,password_salt=?,password_hash=?,token_hash=NULL,token_purpose=NULL,token_expires_at=NULL,browser_hash=NULL
+           WHERE token_hash=? AND token_purpose='recover' AND token_expires_at>? AND email_verified_at IS NOT NULL AND registration_pending_since IS NULL`,
+        )
+        .bind(algorithm, salt, newHash, hash, now)
+        .run();
+      if (Number(result.meta?.changes ?? 0) !== 1) throw invalidLink();
     } catch (e) {
       if (e instanceof HttpException) throw e;
       throw unavailable();

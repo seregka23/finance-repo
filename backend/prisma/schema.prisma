@@ -275,7 +275,13 @@ model AuthUser {
   passwordHash String @map("password_hash")
   emailVerifiedAt Int? @map("email_verified_at")
   createdAt Int @map("created_at")
+  registrationPendingSince Int? @map("registration_pending_since")
+  tokenHash String? @unique @map("token_hash")
+  tokenPurpose String? @map("token_purpose")
+  tokenExpiresAt Int? @map("token_expires_at")
+  browserHash String? @map("browser_hash")
   sessions AuthSession[]
+  @@index([registrationPendingSince])
   @@map("auth_users")
 }
 
@@ -286,17 +292,6 @@ model AuthSession {
   createdAt Int @map("created_at")
   user AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@map("auth_sessions")
-}
-
-model AuthEmailChallenge {
-  email String @id
-  tokenHash String @unique @map("token_hash")
-  purpose String @default("legacy")
-  expiresAt Int @map("expires_at")
-  browserHash String? @map("browser_hash")
-  passwordSalt String? @map("password_salt")
-  passwordHash String? @map("password_hash")
-  @@map("auth_email_challenges")
 }
 
 model AuthThrottle {
