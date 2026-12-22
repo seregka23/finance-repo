@@ -1,120 +1,79 @@
-# D1 migration and recovery guidance
+# D1 migration and recovery guide
 
-## Scope
+## Creating migrations
 
-`0002_household_finance_schema.sql` is additive. It creates the 14 household
-finance tables and their constraints/indexes without changing the existing
-infrastructure table, migration `0001`, or stored records. It seeds no household
-or financial data and imports nothing from Notion or Supabase.
+Use versioned SQL files with Wrangler's native migration workflow so D1 records
+which files have been applied. Keep released migration files immutable. Do not
+run an applied file manually, erase migration history, or use automatic schema
+synchronization to conceal drift.
 
-Authentication migrations `0015_email_verification.sql` and
-`0016_email_links.sql` add nullable verification state, transition legacy email
-code storage to purpose-bound one-use email link tokens, and add a trigger that
-deletes all sessions after a password hash change. Migration
-`0017_pending_accounts.sql` moves eligible, unexpired registration challenges
-into `auth_users` as pending accounts, adds their 24-hour lifetime fields, and
-drops `auth_email_challenges`. It also preserves eligible active verification
-and recovery links for existing users. Expired or otherwise ineligible
-registration challenges are not migrated. New code creates pending accounts
-directly in `auth_users`.
-Because older Worker code still queries `auth_email_challenges`, migration
-`0017` makes it incompatible with the old Worker; coordinate the schema and
-Worker rollout. Before rollout, configure and verify `RESEND_API_KEY` and
-`AUTH_EMAIL_FROM` for the intended Worker environment; the sender must use a
-verified Resend domain. Verification has no bypass. Inaccessible legacy
-accounts or unsupported hash algorithms need manually reviewed recovery with
-independent proof of identity. See
-[authentication rollout](../authentication.md).
+Make changes additive where practical. Preserve existing records and constraints
+unless an approved data transformation requires otherwise. Keep schema changes
+and the Worker version that depends on them compatible during rollout. Document
+any period when old and new Worker versions cannot safely use the same schema.
 
-Use native Wrangler migrations so D1 records which files have been applied.
-Do not run an applied SQL file manually, edit it in place after release, erase
-migration history, or use automatic schema synchronization.
+## Local checks
 
-## Local verification
-
-From the repository root after `npm ci`:
+From the repository root, install dependencies and run both checks.
 
 ```sh
+npm ci
 npm run verify:schema
-```
-
-This creates a disposable local database, applies the original migration, saves
-an existing probe record, and upgrades using the real migration files. It checks
-all tables, scoped relationships, numeric and source constraints, simultaneous
-duplicate requests, and migration replay. Only owned temporary data is removed;
-it never runs a remote D1 command or touches your normal local store.
-
-The existing Worker check remains available:
-
-```sh
 npm run verify:local
 ```
 
-It applies all current migrations to its own disposable local database before
-verifying the NestJS-to-D1 round trip.
-
-For your regular local database:
+These verification commands use disposable local databases and do not migrate
+the regular local store or a remote database. To apply migrations to the actual
+local Worker database, run the following command.
 
 ```sh
 npm run db:migrate:local
 ```
 
-The database target is explicitly `--env local --local`. To preserve a local
-backup, stop all processes using that store and copy its complete persistence
-directory, including SQLite sidecar files; do not copy a live SQLite file alone.
+Before copying a local backup, stop processes using the database and copy the
+full persistence directory, including SQLite sidecar files.
 
-## Before a remote migration
+## Staging and remote rollout
 
-No remote migration or production deployment is part of issue #4. The separate
-production target still needs a real database UUID and an agreed recovery plan.
-When a later task authorizes a remote migration, especially `0017`:
+Before applying a remote migration, complete these checks.
 
-1. Review the exact migration and target account/database/environment. Bindings
-   are explicit per Wrangler environment; default/test do not mean production.
-2. Inspect existing migration history and schema for unexpected manual changes.
-   Resolve drift first rather than deleting history or hiding it with `IF NOT EXISTS`.
-3. Rehearse the upgrade and relevant queries on isolated staging with
-   representative authentication data, and run `PRAGMA foreign_key_check`
-   afterwards. Confirm pending registrations with active links migrate as
-   expected and that legacy or expired challenges are not carried forward.
-4. Record a recoverable D1 Time Travel bookmark or a suitable backup under the
-   target's retention policy, and have a tested recovery plan for that database.
-5. Coordinate deployment of the compatible Worker with the migration. For
-   `0017`, do not leave the old Worker running against the migrated schema:
-   it references `auth_email_challenges`, which the migration drops. Apply
-   migrations only with the intended explicit target, for example
-   `npx wrangler d1 migrations apply DB --env test --remote` for the test tier.
-   Production commands require separate authorization and real production config.
-6. Check migration history, scoped queries, record counts and relevant totals.
-   Code deployment does not itself apply database migrations.
+1. Review the SQL, target account, database and Wrangler environment. Confirm
+   the binding points to the intended database.
+2. Inspect migration history and the current schema. Resolve unexpected drift
+   before applying anything.
+3. Rehearse the migration with representative data in isolated staging. Check
+   affected queries, constraints, record counts and `PRAGMA foreign_key_check`.
+4. Make a recoverable D1 Time Travel bookmark or suitable backup and confirm the
+   recovery procedure for the target.
+5. Deploy and migrate in the order required by the compatibility window. This
+   command targets the test environment.
+
+   ```sh
+   npx wrangler d1 migrations apply DB --env test --remote
+   ```
+
+6. Verify migration history, application health and affected records before
+   reopening writes or moving traffic to the new version.
+
+Production migrations require explicit authorization and real production
+configuration. A Worker deployment does not apply D1 migrations. Keep readers
+and writers on a Worker version compatible with the current schema. For authentication schema changes, configure and verify mail delivery and follow the additional account
+preflight and rollout safeguards in [authentication rollout](../authentication.md).
 
 ## Failure and recovery
 
-Keep readers/writers on a compatible application version while investigating a
-migration or application failure. Inspect the actual D1 migration history and
-schema before retrying; do not assume a failed command advanced the history.
-An unchanged native migration replay should have no pending files after success.
+If a migration or application fails, inspect D1 migration history and schema
+before retrying. Do not assume a failed command left the database unchanged.
+Keep the application on a version compatible with the observed schema while
+investigating.
 
-Prefer a reviewed **forward migration** to correct a schema defect. For this
-additive migration, reverting application code can leave the unused tables in
-place; it does not require deleting them. Once records exist, dropping tables,
-recreating them, or deleting history as a casual rollback risks financial data.
-No destructive down migration is provided.
+Prefer a reviewed forward migration to correct a schema defect. Do not drop
+tables, recreate them or delete migration history as a routine rollback. Once
+records have been written, those actions can destroy data. Rolling back Worker
+code does not roll back D1 schema or data, and may make the Worker incompatible
+with the current schema.
 
-If forward correction cannot preserve integrity, follow the agreed backup/Time
-Travel recovery procedure for the exact database. Reconcile subsequent writes
-and external-source references before reopening writes. Worker code rollback
-does not roll back D1 data. Recovery on a real database must be authorized and
-verified separately; this document does not claim production recovery was tested.
-
-## Compatibility boundaries
-
-Money columns hold integer minor units within the JavaScript safe range; exact
-aggregates can be returned with `CAST(SUM(amount_minor) AS TEXT)`, still within
-SQLite's aggregate range. Rates and quantities use text. Dates and months are
-separate from audit timestamps; API code must validate calendar dates and zones.
-
-Foreign keys and unique constraints supply structural integrity, not membership
-authorization, current-balance checks, optimistic writes, refund limits, posting
-classification, or idempotency replay semantics. Later feature issues must add
-those workflow rules and atomic D1 batches, and may add focused migrations.
+If forward correction cannot preserve integrity, use the agreed backup or Time
+Travel recovery procedure for that database. Reconcile writes made after the
+recovery point before reopening access. Verify the restored schema, migration
+history and application behavior before resuming normal traffic.
