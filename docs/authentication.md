@@ -8,9 +8,12 @@ There is no team-domain, audience or OAuth client to set up.
 ## Deploying the change
 
 Configure and verify Resend before rollout. Set Worker secrets `RESEND_API_KEY`
-and `AUTH_EMAIL_FROM` (a sender on a verified Resend domain), then confirm
-successful delivery in isolated staging first. There is no verification bypass.
-Never commit these secrets.
+and `AUTH_EMAIL_FROM` with a sender on a verified Resend domain. Use
+staging-specific secrets to confirm delivery and test registration, verification
+and recovery flows. Disable click tracking so email links remain intact. Confirm
+secret values and sender readiness before rollout. There is no verification
+bypass. Never commit these secrets or use production secrets in local
+configuration.
 
 Before rollout, privately inventory existing auth user IDs, email formats and
 password algorithm labels. Compare each address with the exact validator used by
@@ -28,30 +31,12 @@ or algorithm exception before rollout, or defer rollout until a reviewed path
 exists. Do not normalize stored identities or change credentials as an
 unreviewed preflight fix.
 
-For delivery testing, first use isolated staging with migrations `0015` through
-`0017` applied and staging-specific Resend secrets. Verify link delivery and
-the full registration, verification and recovery flows there. Then configure the
-intended Worker secrets and confirm their values and verified sender readiness
-before applying the migrations or deploying to that target. Resend must use a
-verified sending domain with click tracking disabled, so email links remain
-intact. Preflight delivery and configuration in staging; this documentation
-update did not test real email delivery. Do not deploy the new code to the test
-target merely to test delivery.
-
-Before applying `0017_pending_accounts.sql`, take a recoverable D1 backup or
-Time Travel bookmark and rehearse migrations `0015` through `0017` on isolated
-staging with representative auth data. Migration `0017` moves eligible active
-registration links into `auth_users` as pending accounts and drops
-`auth_email_challenges`. Coordinate migration and Worker rollout so the new
-code is ready with the schema: older Worker code still expects the dropped
-table and is incompatible. Apply pending migrations to the intended D1 target
-before deploying. Migrations `0015` and `0016` add verification state, transition
-legacy email-code storage to purpose-bound email links, and revoke every user
-session when a password hash changes; legacy challenges are ineligible.
-Existing accounts without `email_verified_at` are unverified and cannot access
-household APIs until verified. Financial records and old identity subjects are
-not rewritten or automatically claimed.
-Use the [migration guide](database/migrations.md) and verify the selected target.
+Before changing a D1 database, take a recoverable backup or Time Travel
+bookmark, rehearse the migration and Worker rollout on isolated staging with
+representative authentication data, and verify the selected target. Consult the
+[migration guide](database/migrations.md) for the current migration procedure.
+Keep Worker code compatible with the resulting schema. Apply pending migrations
+to the intended target before deploying the compatible Worker.
 For the existing default Worker, whose database is `family-finance-test`, rollout
 requires the configured secrets to be available on that Worker:
 
@@ -61,28 +46,22 @@ npm run deploy
 ```
 
 These commands change the remote database/deployment; tests never run them.
-After `0015`, rolling back to an older Worker can reopen household access for
-unverified accounts because that code may not enforce verification. Migration
-history and schema are not reversed by rolling back Worker code. Keep compatible
-auth code and delivery available, and prefer a reviewed forward fix. Do not drop
-challenges, reset migration history, or clear verification state as rollback.
-For local development, put test-only `RESEND_API_KEY` and `AUTH_EMAIL_FROM`
-values in the local Worker secret configuration (`.dev.vars`, ignored by git),
-then use `npm run db:migrate:local` and `npm run dev:cloudflare`. Use a Resend
-verified test sender where real delivery is needed; never use production secrets
-in local config. The plain Node starter does not provide D1 authentication; use
-the local Worker for the full application.
+Rolling back Worker code does not reverse database schema or migration history.
+An older Worker may weaken verification or fail against the current schema.
+Keep compatible authentication code and email delivery available, and prefer a
+reviewed forward fix. Do not reset migration history or clear verification state
+as rollback. For local development, put test-only `RESEND_API_KEY` and
+`AUTH_EMAIL_FROM` values in the local Worker secret configuration (`.dev.vars`,
+ignored by git), then use `npm run db:migrate:local` and
+`npm run dev:cloudflare`. Use a Resend verified test sender where real delivery
+is needed. The plain Node starter does not provide D1 authentication; use the
+local Worker for the full application.
 
 If Cloudflare Access was enabled in the dashboard, remove its protection from
 this site's public hostname/Worker so visitors can reach registration. Existing
 account-wide Access policies can also apply. Removing repository Access
 variables does not modify dashboard policies. Ensure the public API and Angular
 assets are served from the same HTTPS origin.
-
-The three old `ACCESS_*` variables are no longer read. Configuration is removed
-from Wrangler to prevent the old setup screen. Historical issue verification
-records describe the Access implementation that existed at that time; this
-document supersedes those deployment instructions.
 
 ## API contract
 
@@ -135,7 +114,6 @@ above 100,000 iterations even though local Workerd allows it; switching to Node 
 limit. A legacy hash is never reinterpreted as scrypt or silently downgraded.
 If such a legacy account exists on a restricted runtime, login returns
 503 `AUTH_UNAVAILABLE`. A lost legacy password has no self-service reset path.
-The affected live database had zero users when this failure was investigated; do not assume that for other environments.
 
 Hashing failures return `AUTH_UNAVAILABLE`, distinct from D1 failures returning
 `DATABASE_UNAVAILABLE`. Logs contain only a diagnostic stage and error class,
@@ -149,7 +127,7 @@ pending household invitation tokens are retained in session storage.
 
 Each login creates a new session. Logout deletes the current session server-side;
 other sessions remain valid until their own logout/expiry. Password recovery changes
-the hash and the migration trigger deletes all existing sessions. Recovery does
+the hash and revokes all existing sessions. Recovery does
 not sign the browser in. No session signing
 secret or external identity-provider fetch is needed. Expired rows are cleaned
 up in bounded batches during subsequent authentication attempts.
@@ -237,6 +215,3 @@ and rollback. Its `--serve` mode adds private fixture-only shortcut routes for
 other browser regressions; those routes are never shipped in the application.
 The auth browser verifier uses the actual forms on desktop/mobile, including
 registration confirmation, persistence, wrong-password errors and logout.
-
-See the [UI surface brief](ui/authentication.md) and
-[acceptance record](verification/native-auth.md) for implementation evidence.
