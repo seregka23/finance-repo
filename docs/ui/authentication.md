@@ -1,83 +1,61 @@
-# Public welcome and native authentication
+# Public welcome and authentication
 
-Mode: **Operate**. This ordinary extension follows [DESIGN.md](../../DESIGN.md)
-and the preserved [Family Finance template](../design/family-finance-design.html).
-It adds public welcome, email/password registration, sign-in and sign-out within
-the existing shell. It does not establish a new visual identity or change the
-design reference. No `PRODUCT.md` is present; this brief records implemented
-surface behavior rather than inferred product strategy.
+The public welcome panel follows [DESIGN.md](../../DESIGN.md) and the saved
+[Family Finance design reference](../design/family-finance-design.html). It
+provides registration, sign-in, email confirmation and password recovery within
+the existing application shell. Signed-in navigation and Profile appear only
+with a valid session. Deployment and account security details are in the
+[authentication guide](../authentication.md).
 
-## Choices and forms
+## Forms and feedback
 
-The public panel presents “Family Finance”, a short household-finance description,
-primary **Sign in** and secondary **Create account** actions. Navigation and
-Profile appear only with a session. Choosing either form focuses Email address;
-the text action below the form switches modes and clears the previous auth error.
+The welcome panel offers **Sign in** and **Create account**. Forms use labeled
+email and password fields, native required and email validation, and browser
+autocomplete hints. Email is limited to 254 characters. Passwords allow 12 to
+128 characters for registration and recovery, and up to 128 characters for
+sign-in. Registration requires matching password confirmation. The password
+length hint is associated with its field for assistive technology.
 
-All modes have explicit Email address and Password labels, native required/email
-validation and autocomplete hints. Registration and recovery use email links that expire in 15 minutes. Users submit the confirmation form after opening a link; opening it alone does not change account state. Email accepts up to 254 characters. Registration
-adds Confirm password and the visible “Use 12 to 128 characters” hint. The password
-field references that hint through `aria-describedby`, keeping its accessible
-name simply “Password”. Registration fields require 12–128 characters; sign-in
-allows existing passwords up to 128 characters. Confirmation mismatch shows
-“Passwords do not match. Please check and try again.” before submission.
+Registration and recovery request an email link that expires after 15 minutes.
+Opening the link alone does not change account state. The user completes a
+confirmation or reset form. If the confirmation cookie is unavailable, the form
+asks for the original password. No session is created before registration or
+email confirmation completes, and pending accounts cannot use household
+features. Recovery requires an eligible verified account and a valid recovery
+link. It updates the password, revokes all existing sessions and does not
+automatically sign the user in.
 
-While a request is pending, the primary action shows “Please wait…” and is
-disabled. Authentication failures appear inside the form with
-`role="alert"`. Successful authentication clears the form and loads the session.
-Workspace loading has `role="status"`; broader load errors offer Retry and Reload
-page. A configuration failure presents a temporary-unavailability message and
-Try again, rather than identity-provider setup instructions.
+While a request is pending, the submit action is disabled and shows **Please
+wait…**. Authentication errors appear in the form with `role="alert"`. A
+session expiry clears the signed-in session and shows a sign-in notice. Broader
+workspace loading errors offer Retry and Reload page. Configuration errors show
+a temporary unavailability message and a retry action.
+
+## Sessions and invitations
+
+A valid session is restored after refresh. Sign out returns the user to the
+public welcome panel after success. If sign out fails, the error appears and the
+current UI is retained.
+
+An invitation link's token is removed from the URL and kept in session storage
+while the visitor signs in or registers. The panel asks the visitor to use the
+invited email. Signed-in visitors can accept or dismiss the invitation.
+Acceptance refreshes the selected household. Dismissal clears the invitation.
+Failures keep the invitation available and show an alert. Possession of the
+secret link and a matching account email are required.
 
 ## Visual and responsive behavior
 
-The panel retains white surfaces, pale paper background, navy text/sidebar,
-indigo actions, existing type and rounded geometry. Desktop centers a compact
-form in the content area; at 680px and below the panel uses 24px padding and 16px
-vertical margin within the shell's 15px side gutters. Forms stay in one column,
-with full-width fields and submit actions; the welcome choices wrap when needed.
-The existing narrow/mobile shell treatment remains in place.
+A nonblocking **We use cookies** notice explains that cookies keep users signed
+in and help confirm their email. **Got it** dismisses the notice. Dismissal is
+remembered in local storage when available.
 
-Keyboard focus uses the shared indigo outline (2px with 3px offset). Auth field
-boundaries use the existing muted color, scoped to the welcome form: the review
-record reports 6.48:1 against white after a low-contrast boundary finding. The
-six final captures show these darker boundaries and the focused email field.
-This targeted accessibility adjustment preserves the reference palette.
+The panel uses the existing white surfaces, pale background, navy text, indigo
+actions, typography and rounded geometry. On desktop it centers a compact form
+in the content area. At 680px and below, it uses 24px padding and 16px vertical
+margin within the shell's 15px side gutters. Forms remain single-column with
+full-width fields and submit actions. Welcome actions wrap when needed.
 
-## Session and invitation behavior
-
-Refresh restores an existing session. Signed-in navigation, household selection
-when applicable, email identity and the Profile menu return with it. Profile's
-Sign out returns to the public choices after success; a failed logout displays
-an error and retains the current UI. Account creation alone does not create or
-grant access to an existing household.
-
-A pending invitation adds a notice asking visitors to use the invited email.
-Its token is removed from the URL and retained through authentication in session
-storage. Signed-in visitors see their account email with Accept invitation and
-Dismiss actions. Acceptance displays “Accepting…”, then clears the invitation
-and refreshes the selected household; dismissal also clears it. Failures retain
-the invitation and show an alert. The secret link and matching account email
-remain required. Email-link verification and password recovery are exposed. Registration and verification links can use the pending HttpOnly browser cookie or ask for the original password. Recovery replaces the password and revokes existing sessions without signing the user in.
-
-## Evidence and boundaries
-
-Implementation inspected: `frontend/src/app/app.html`, `app.ts` and
-`frontend/src/styles.css`. This documentation pass inspected all six final PNGs
-under `.cloudflare/auth-verification/`: `desktop-welcome.png`,
-`desktop-login.png`, `desktop-register.png`, `mobile-welcome.png`,
-`mobile-login.png` and `mobile-register.png`, plus `results.json`.
-
-The [acceptance record](../verification/native-auth.md) reports four passing
-desktop/mobile browser groups, six axe WCAG A/AA scans without reported
-violations or horizontal overflow, no page errors, and 14 Angular unit tests.
-These are integration results, not tests rerun by this documentation pass.
-Screenshots establish visual states; the record supplies interaction evidence.
-The independent fix confirmation returned **ship**, with the input-boundary
-contrast finding resolved in all four recaptured form states. Its scope was
-that finding and those screens, not a new backend review.
-
-No additional design drift was identified in the inspected authentication
-surfaces. Existing shell conventions are preserved. Deployment, identity and
-security limitations remain in [authentication](../authentication.md); this
-brief does not redefine their contracts.
+Keyboard focus uses the shared indigo outline with a 2px stroke and 3px offset.
+Field boundaries use the welcome form's muted border color. Existing narrow
+screen shell behavior is retained.
