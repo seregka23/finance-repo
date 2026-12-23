@@ -473,9 +473,10 @@ it('validates transfer fields and asks before discarding an edited creation draf
 
 it('keeps expense drafts and requires confirmation of a revised reserve split', async () => {
   const { ApiError } = await import('../../core/api');
+  let available = '300';
   const request = vi.fn().mockImplementation((path: string, method?: string) => {
     if (method === 'POST')
-      return Promise.reject(new ApiError('RESERVE_INSUFFICIENT_FUNDS', 'shortage', 409, '250'));
+      return Promise.reject(new ApiError('RESERVE_INSUFFICIENT_FUNDS', 'shortage', 409, available));
     return Promise.resolve({ transactions: [], nextCursor: null });
   });
   TestBed.configureTestingModule({
@@ -523,7 +524,6 @@ it('keeps expense drafts and requires confirmation of a revised reserve split', 
     create(): void;
     form: FormGroup;
     save(): Promise<void>;
-    useRevisedAllocation(): void;
     revisedAllocation(): string | null;
   };
   c.create();
@@ -564,18 +564,39 @@ it('keeps expense drafts and requires confirmation of a revised reserve split', 
     reserveFunding: { reserveId: 'r', amountMinor: '400' },
   });
   expect(firstAttempt?.[3]).toEqual({ 'Idempotency-Key': expect.any(String) });
-  expect(c.revisedAllocation()).toBe('250');
+  expect(c.revisedAllocation()).toBe('300');
   expect(c.form.value.merchant).toBe('Draft');
   await save.click();
   const attempts = request.mock.calls.filter((call) => call[1] === 'POST');
   expect(attempts).toHaveLength(2);
   expect(attempts[1][3]).toEqual(firstAttempt?.[3]);
-  c.useRevisedAllocation();
+  const revisedButton = Array.from(overlay.querySelectorAll('button')).find((button) =>
+    button.textContent?.includes('Use revised allocation'),
+  )!;
+  revisedButton.focus();
+  expect(document.activeElement).toBe(revisedButton);
+  // A native button receives a click when activated with the keyboard in a browser.
+  revisedButton.click();
   await fixture.whenStable();
+  expect(document.activeElement).toBe(reserveAmount);
+  expect(revisedButton.isConnected).toBe(false);
   expect(reserveAmount.getAttribute('aria-invalid')).toBe('false');
-  expect(c.form.value.reserveAmount).toBe('2.50');
+  expect(c.form.value.reserveAmount).toBe('3.00');
   expect(c.revisedAllocation()).toBeNull();
   expect(request.mock.calls.filter((call) => call[1] === 'POST')).toHaveLength(2);
+
+  available = '0';
+  await save.click();
+  const zeroButton = Array.from(overlay.querySelectorAll('button')).find((button) =>
+    button.textContent?.includes('Use revised allocation'),
+  )!;
+  zeroButton.focus();
+  zeroButton.click();
+  await fixture.whenStable();
+  expect(document.activeElement).toBe(overlay.querySelector('#transaction-reserveId'));
+  expect(overlay.querySelector('#transaction-reserveAmount')).toBeNull();
+  expect(zeroButton.isConnected).toBe(false);
+  expect(request.mock.calls.filter((call) => call[1] === 'POST')).toHaveLength(3);
 });
 
 it('posts a native-currency transaction and retains an existing exchange rate on edit', async () => {
