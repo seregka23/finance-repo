@@ -817,6 +817,13 @@ export class Transactions {
       this.form.controls.reserveAmount.setValue(this.minorToDecimal(capped));
       this.revisedAllocation.set(null);
     }
+    afterNextRender(
+      () =>
+        document
+          .getElementById(capped === '0' ? 'transaction-reserveId' : 'transaction-reserveAmount')
+          ?.focus(),
+      { injector: this.injector },
+    );
     this.error.set('');
     this.fieldIssue.set(null);
   }
