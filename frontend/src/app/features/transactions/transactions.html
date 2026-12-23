@@ -211,7 +211,7 @@
             matButton
             class="row-link"
             [disabled]="busy() || editing()"
-            (click)="open(row)"
+            (click)="open(row, $event)"
           >
             {{ label(row) }}
           </button>
@@ -234,12 +234,7 @@
       <section class="panel detail">
         <div class="detail-head">
           <h2 tabindex="-1">{{ i18n.t('Transaction details') }}</h2>
-          <button
-            matButton="outlined"
-            type="button"
-            [disabled]="busy()"
-            (click)="selected.set(null)"
-          >
+          <button matButton="outlined" type="button" [disabled]="busy()" (click)="closeDetails()">
             {{ i18n.t('Close') }}
           </button>
         </div>
