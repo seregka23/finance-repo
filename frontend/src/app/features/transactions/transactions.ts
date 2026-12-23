@@ -263,6 +263,8 @@ export class Transactions {
       this.reserveLoadError.set(false);
       this.members.set([]);
       this.selected.set(null);
+      this.discardPrompt.set(false);
+      this.discardOpener = null;
       this.editing.set(false);
       this.error.set('');
       this.loadError.set('');
@@ -645,12 +647,37 @@ export class Transactions {
     if (this.dialogRef?.getState() === MatDialogState.OPEN) this.dialogRef.close();
     this.error.set('');
   }
+  protected cancelEdit(force = false): void {
+    if (this.busy() || !this.editing() || !this.selected()) return;
+    if (!force && this.form.dirty) {
+      this.discardOpener = document.activeElement as HTMLElement | null;
+      this.discardPrompt.set(true);
+      afterNextRender(() => document.getElementById('keep-edit-draft')?.focus(), {
+        injector: this.injector,
+      });
+      return;
+    }
+    this.discardPrompt.set(false);
+    this.discardOpener = null;
+    this.fieldIssue.set(null);
+    this.form.reset();
+    this.review.set(null);
+    this.error.set('');
+    this.editing.set(false);
+    afterNextRender(() => document.getElementById('edit-transaction')?.focus(), {
+      injector: this.injector,
+    });
+  }
   protected keepEditing() {
     this.discardPrompt.set(false);
     const opener = this.discardOpener;
     this.discardOpener = null;
     afterNextRender(
       () => {
+        if (this.selected()) {
+          if (!this.discardPrompt() && opener?.isConnected) opener.focus();
+          return;
+        }
         const heading = document.getElementById('create-transaction-heading');
         if (heading && !this.discardPrompt()) {
           const dialog = heading.closest('[role="dialog"]');

@@ -279,7 +279,13 @@
           </button>
         } @else if (row.status === 'posted') {
           <div class="actions">
-            <button matButton="outlined" type="button" [disabled]="busy()" (click)="edit(row)">
+            <button
+              matButton="outlined"
+              id="edit-transaction"
+              type="button"
+              [disabled]="busy()"
+              (click)="edit(row)"
+            >
               {{ i18n.t('Edit') }}</button><button
               matButton="outlined"
               type="button"
@@ -297,52 +303,72 @@
     <section class="panel detail">
       <div class="detail-head">
         <h2 tabindex="-1">{{ i18n.t(selected() ? 'Edit transaction' : 'Add transaction') }}</h2>
-        <button matButton="outlined" type="button" [disabled]="busy()" (click)="editing.set(false)">
+        <button
+          matButton="outlined"
+          type="button"
+          [disabled]="busy() || discardPrompt()"
+          (click)="cancelEdit()"
+        >
           {{ i18n.t('Close') }}
         </button>
       </div>
-      @if (review(); as current) {
+      @if (discardPrompt()) {
         <div class="notice" role="alert">
-          <p>
-            {{ i18n.t('This transaction changed. Review the current version before retrying.') }}
-          </p>
-          <p>
-            {{ current.transactionDate }} · {{ amount(current) }} · {{ i18n.t(current.status) }} ·
-            {{ i18n.t('Version') }} {{ current.version }}
-          </p>
-          <p>
-            {{ i18n.t('Account') }}: {{ account(current.accountId || current.fromAccountId)?.name }}
-            @if (current.toAccountId) {
-              → {{ account(current.toAccountId)?.name }}
-            }
-          </p>
-          <p>
-            {{ i18n.t('Category') }}: {{ category(current.categoryId) }} · {{ i18n.t('Merchant') }}:
-            {{ current.merchant || '—' }}
-          </p>
-          <p>{{ i18n.t('Note') }}: {{ current.note || '—' }}</p>
-          @if (current.exchangeRate) {
-            <p>
-              {{ i18n.t('Exchange rate') }}: {{ current.exchangeRate }} ·
-              {{ current.exchangeRateSource }}
-            </p>
-          }
-          @if (current.fee) {
-            <p>
-              {{ i18n.t('Fee amount (optional)') }}:
-              {{ money(current.fee.amountMinor, current.debitCurrency) }} ·
-              {{ category(current.fee.categoryId) }} · {{ current.fee.exchangeRate }}
-              {{ current.fee.exchangeRateSource }}
-            </p>
-          }
-          @if (current.status === 'posted') {
-            <button matButton="outlined" type="button" (click)="acknowledge()">
-              {{ i18n.t('I reviewed the current version') }}
+          <p>{{ i18n.t('Your unsaved changes will be lost.') }}</p>
+          <div class="actions">
+            <button matButton="filled" id="keep-edit-draft" type="button" (click)="keepEditing()">
+              {{ i18n.t('Keep editing') }}
             </button>
-          }
+            <button matButton="outlined" type="button" (click)="cancelEdit(true)">
+              {{ i18n.t('Discard draft') }}
+            </button>
+          </div>
         </div>
       }
-      <ng-container *ngTemplateOutlet="transactionForm" />
+      <div [hidden]="discardPrompt()">
+        @if (review(); as current) {
+          <div class="notice" role="alert">
+            <p>
+              {{ i18n.t('This transaction changed. Review the current version before retrying.') }}
+            </p>
+            <p>
+              {{ current.transactionDate }} · {{ amount(current) }} · {{ i18n.t(current.status) }} ·
+              {{ i18n.t('Version') }} {{ current.version }}
+            </p>
+            <p>
+              {{ i18n.t('Account') }}: {{ account(current.accountId || current.fromAccountId)?.name }}
+              @if (current.toAccountId) {
+                → {{ account(current.toAccountId)?.name }}
+              }
+            </p>
+            <p>
+              {{ i18n.t('Category') }}: {{ category(current.categoryId) }} · {{ i18n.t('Merchant') }}:
+              {{ current.merchant || '—' }}
+            </p>
+            <p>{{ i18n.t('Note') }}: {{ current.note || '—' }}</p>
+            @if (current.exchangeRate) {
+              <p>
+                {{ i18n.t('Exchange rate') }}: {{ current.exchangeRate }} ·
+                {{ current.exchangeRateSource }}
+              </p>
+            }
+            @if (current.fee) {
+              <p>
+                {{ i18n.t('Fee amount (optional)') }}:
+                {{ money(current.fee.amountMinor, current.debitCurrency) }} ·
+                {{ category(current.fee.categoryId) }} · {{ current.fee.exchangeRate }}
+                {{ current.fee.exchangeRateSource }}
+              </p>
+            }
+            @if (current.status === 'posted') {
+              <button matButton="outlined" type="button" (click)="acknowledge()">
+                {{ i18n.t('I reviewed the current version') }}
+              </button>
+            }
+          </div>
+        }
+        <ng-container *ngTemplateOutlet="transactionForm" />
+      </div>
     </section>
   }
 }

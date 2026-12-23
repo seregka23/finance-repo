@@ -812,3 +812,88 @@ it('shows signed posted amounts in the list and details while preserving transfe
     expect(fixture.nativeElement.querySelector('.detail').textContent).toContain(expected[i]);
   }
 });
+
+it('protects an inline edit draft on close and restores focus after either choice', async () => {
+  const row = {
+    id: 'one',
+    type: 'expense',
+    transactionDate: '2026-11-01',
+    status: 'posted',
+    version: 1,
+    authorMemberId: 'm',
+    merchant: 'Shop',
+    note: null,
+  };
+  const request = vi
+    .fn()
+    .mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith('/one') ? row : { transactions: [], nextCursor: null }),
+    );
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [{ id: 'h', timeZone: 'UTC' }] }),
+          request,
+          handleError: async () => 'error',
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: {
+          list: async () => ({ accounts: [] }),
+          members: async () => ({ members: [] }),
+        },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+      { provide: CategoriesService, useValue: { list: async () => ({ categories: [] }) } },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  const component = fixture.componentInstance as unknown as { edit(transaction: typeof row): void };
+  component.edit(row);
+  await fixture.whenStable();
+  const page = fixture.nativeElement as HTMLElement;
+  const note = page.querySelector<HTMLTextAreaElement>('[formControlName="note"]')!;
+  note.value = 'Draft note';
+  note.dispatchEvent(new Event('input', { bubbles: true }));
+  await fixture.whenStable();
+  const close = Array.from(page.querySelectorAll('button')).find(
+    (b) => b.textContent?.trim() === 'Close',
+  )!;
+  close.focus();
+  close.click();
+  await fixture.whenStable();
+  expect(document.activeElement?.id).toBe('keep-edit-draft');
+  page.querySelector<HTMLButtonElement>('#keep-edit-draft')!.click();
+  await fixture.whenStable();
+  expect(note.value).toBe('Draft note');
+  expect(document.activeElement).toBe(close);
+  close.click();
+  await fixture.whenStable();
+  Array.from(page.querySelectorAll('button'))
+    .find((b) => b.textContent?.trim() === 'Discard draft')!
+    .click();
+  await fixture.whenStable();
+  expect(page.querySelector('.detail h2')?.textContent).toContain('Transaction details');
+  expect(document.activeElement).toBe(page.querySelector('#edit-transaction'));
+  expect(request.mock.calls.some(([, method]) => method === 'PATCH')).toBe(false);
+  component.edit(row);
+  await fixture.whenStable();
+  expect(page.querySelector<HTMLTextAreaElement>('[formControlName="note"]')!.value).toBe('');
+  const cleanClose = Array.from(page.querySelectorAll('button')).find(
+    (button) => button.textContent?.trim() === 'Close',
+  )!;
+  cleanClose.focus();
+  cleanClose.click();
+  await fixture.whenStable();
+  expect(page.querySelector('#keep-edit-draft')).toBeNull();
+  expect(document.activeElement).toBe(page.querySelector('#edit-transaction'));
+  expect(request.mock.calls.some(([, method]) => method === 'PATCH')).toBe(false);
+});
