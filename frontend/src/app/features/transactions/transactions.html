@@ -216,7 +216,7 @@
             {{ label(row) }}
           </button>
           <p class="sub">
-            {{ row.transactionDate }} · {{ i18n.t(row.type) }} · {{ i18n.t(row.status) }} ·
+            {{ date(row.transactionDate) }} · {{ i18n.t(row.type) }} · {{ i18n.t(row.status) }} ·
             {{ account(row.accountId || row.fromAccountId)?.name }}
           </p>
         </div>
@@ -249,7 +249,7 @@
         <p>
           <strong>{{ label(row) }}</strong> · {{ i18n.t(row.type) }} · {{ i18n.t(row.status) }}
         </p>
-        <p>{{ row.transactionDate }} · {{ amount(row) }}</p>
+        <p>{{ date(row.transactionDate) }} · {{ amount(row) }}</p>
         <p>
           {{ i18n.t('Account') }}: {{ account(row.accountId || row.fromAccountId)?.name }}
           @if (row.toAccountId) {
@@ -335,7 +335,8 @@
               {{ i18n.t('This transaction changed. Review the current version before retrying.') }}
             </p>
             <p>
-              {{ current.transactionDate }} · {{ amount(current) }} · {{ i18n.t(current.status) }} ·
+              {{ date(current.transactionDate) }} · {{ amount(current) }} ·
+              {{ i18n.t(current.status) }} ·
               {{ i18n.t('Version') }} {{ current.version }}
             </p>
             <p>
@@ -473,7 +474,7 @@
             }
             @for (p of purchases(); track p.id) {
               <option [value]="p.id">
-                {{ p.transactionDate }} · {{ label(p) }} · {{ amount(p) }}
+                {{ date(p.transactionDate) }} · {{ label(p) }} · {{ amount(p) }}
               </option>
             }
           </select>

@@ -9,6 +9,7 @@ import { vi } from 'vitest';
 import { Transactions } from './transactions';
 import { Api } from '../../core/api';
 import { Workspace } from '../../core/workspace';
+import { Localization } from '../../core/i18n/localization';
 import { AccountsService } from '../accounts/accounts.service';
 import { ReservesService } from '../reserves/reserves.service';
 import { CategoriesService } from '../categories/categories.service';
@@ -571,6 +572,40 @@ async function setupExport() {
   };
   return { c, requestBlob, request, fixture };
 }
+
+it('updates journal and detail calendar dates when the language changes', async () => {
+  const { fixture } = await setupExport();
+  const row = {
+    id: 'date',
+    transactionDate: '2026-08-10',
+    type: 'expense',
+    status: 'posted',
+    merchant: 'Shop',
+    amountMinor: '100',
+    currency: 'RSD',
+  };
+  const component = fixture.componentInstance as unknown as {
+    rows: { set(value: unknown[]): void };
+    selected: { set(value: unknown): void };
+  };
+  component.rows.set([row]);
+  component.selected.set(row);
+  const i18n = TestBed.inject(Localization);
+  for (const [language, locale] of [
+    ['en', 'en-US'],
+    ['ru', 'ru-RU'],
+    ['sr', 'sr-Latn-RS'],
+  ] as const) {
+    const expected = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
+      new Date(2026, 7, 10),
+    );
+    i18n.language.set(language);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.transaction-row').textContent).toContain(expected);
+    expect(fixture.nativeElement.querySelector('.detail').textContent).toContain(expected);
+  }
+  expect(row.transactionDate).toBe('2026-08-10');
+});
 
 it('keeps export focused during a failed request and allows retry', async () => {
   const { ApiError } = await import('../../core/api');
