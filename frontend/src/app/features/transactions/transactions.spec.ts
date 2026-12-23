@@ -66,6 +66,81 @@ it('keeps pagination on applied filters and suppresses duplicate rows', async ()
   expect(component.rows().map((r) => r.id)).toEqual(['one', 'two']);
 });
 
+it('retries a failed filtered continuation with its cursor and keeps results focused', async () => {
+  const rows = Array.from({ length: 52 }, (_, index) => ({
+    id: `row-${index}`,
+    type: 'expense',
+    transactionDate: '2026-01-01',
+    status: 'posted',
+    merchant: `Transaction ${index}`,
+    amountMinor: '100',
+    currency: 'RSD',
+  }));
+  let continuationCalls = 0;
+  const request = vi.fn().mockImplementation((path: string) => {
+    if (!path.includes('cursor='))
+      return Promise.resolve({ transactions: rows.slice(0, 50), nextCursor: 'original-cursor' });
+    if (++continuationCalls === 1) return Promise.reject(new Error('503'));
+    return Promise.resolve({ transactions: rows.slice(50), nextCursor: null });
+  });
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [] }),
+          request,
+          handleError: async () => 'Service unavailable',
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: { list: async () => ({ accounts: [] }), members: async () => ({ members: [] }) },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+      { provide: CategoriesService, useValue: { list: async () => ({ categories: [] }) } },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  const component = fixture.componentInstance as unknown as {
+    filters: FormGroup;
+    load(): Promise<void>;
+  };
+  component.filters.patchValue({ search: 'filtered' });
+  await component.load();
+  fixture.detectChanges();
+  const element = fixture.nativeElement as HTMLElement;
+  const button = (text: string) =>
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === text)!;
+  const originalRows = Array.from(element.querySelectorAll('.transaction-row'));
+  expect(originalRows).toHaveLength(50);
+  button('Load more').focus();
+  button('Load more').click();
+  await fixture.whenStable();
+  expect(Array.from(element.querySelectorAll('.transaction-row'))).toEqual(originalRows);
+  const lastOriginal = originalRows[49].querySelector('button');
+  expect(document.activeElement).toBe(lastOriginal);
+  expect(element.textContent).toContain('Service unavailable');
+  button('Retry').focus();
+  button('Retry').click();
+  await fixture.whenStable();
+  const allRows = Array.from(element.querySelectorAll('.transaction-row'));
+  expect(allRows).toHaveLength(52);
+  expect(allRows.slice(0, 50)).toEqual(originalRows);
+  expect(new Set(allRows.map((row) => row.textContent)).size).toBe(52);
+  expect(document.activeElement).toBe(lastOriginal);
+  const calls = request.mock.calls.filter(([path]) => path.includes('cursor='));
+  expect(calls).toHaveLength(2);
+  expect(calls[0][0]).toContain('search=filtered');
+  expect(calls[0][0]).toContain('cursor=original-cursor');
+  expect(calls[1][0]).toBe(calls[0][0]);
+});
+
 it('rejects a reversed date range without changing applied export filters', async () => {
   const { c, requestBlob, request, fixture } = await setupExport();
   c.filters.patchValue({ search: 'valid' });

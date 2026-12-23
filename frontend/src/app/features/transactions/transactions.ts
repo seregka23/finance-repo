@@ -127,6 +127,7 @@ export class Transactions {
   protected readonly purchases = signal<Row[]>([]);
   protected readonly purchaseCursor = signal<string | null>(null);
   protected readonly loadError = signal('');
+  protected readonly continuationError = signal(false);
   protected readonly exportError = signal('');
   protected readonly exporting = signal(false);
   private readonly initializing = signal(false);
@@ -270,6 +271,7 @@ export class Transactions {
       this.editing.set(false);
       this.error.set('');
       this.loadError.set('');
+      this.continuationError.set(false);
       this.exportError.set('');
       this.exporting.set(false);
       this.initializing.set(false);
@@ -382,9 +384,15 @@ export class Transactions {
     }
     void this.load();
   }
-  protected async load(more = false, apply = !more) {
+  protected async load(more = false, apply = !more, event?: Event) {
     const id = this.api.selectedId();
     if (!id || (more && (!this.cursor() || this.loading()))) return;
+    if (more && event?.currentTarget instanceof HTMLElement) {
+      const rows = event.currentTarget
+        .closest('section')
+        ?.querySelectorAll<HTMLButtonElement>('.row-link');
+      rows?.item(rows.length - 1)?.focus({ preventScroll: true });
+    }
     if (apply) {
       const { dateFrom, dateTo } = this.filters.getRawValue();
       if (dateFrom && dateTo && dateFrom > dateTo) {
@@ -401,6 +409,7 @@ export class Transactions {
       n = ++this.listGeneration;
     this.listLoading.set(true);
     this.loadError.set('');
+    this.continuationError.set(false);
     if (apply) {
       const next = Object.fromEntries(
         Object.entries(this.filters.getRawValue())
@@ -430,7 +439,10 @@ export class Transactions {
     } catch (e) {
       if (this.current(id, g) && n === this.listGeneration) {
         const message = await this.api.handleError(e);
-        if (this.current(id, g) && n === this.listGeneration) this.loadError.set(message);
+        if (this.current(id, g) && n === this.listGeneration) {
+          this.continuationError.set(more);
+          this.loadError.set(message);
+        }
       }
     } finally {
       if (this.current(id, g) && n === this.listGeneration) this.listLoading.set(false);
