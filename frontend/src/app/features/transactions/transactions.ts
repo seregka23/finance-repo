@@ -97,6 +97,7 @@ export class Transactions {
   private readonly pageHeading = viewChild.required<ElementRef<HTMLElement>>('pageHeading');
   private readonly addButton = viewChild('addButton', { read: ElementRef<HTMLButtonElement> });
   private readonly filterDateFrom = viewChild<ElementRef<HTMLInputElement>>('filterDateFrom');
+  private readonly search = viewChild<ElementRef<HTMLInputElement>>('search');
   private dialogRef: MatDialogRef<unknown> | null = null;
   private readonly injector = inject(Injector);
   private discardOpener: HTMLElement | null = null;
@@ -224,6 +225,7 @@ export class Transactions {
   });
   private generation = 0;
   private detailGeneration = 0;
+  private detailOpener: HTMLButtonElement | null = null;
   private listGeneration = 0;
   private purchaseGeneration = 0;
   private lastPayload = '';
@@ -687,15 +689,34 @@ export class Transactions {
       { injector: this.injector },
     );
   }
-  protected async open(row: Row) {
+  protected closeDetails() {
+    this.detailGeneration++;
+    this.selected.set(null);
+    const opener = this.detailOpener;
+    this.detailOpener = null;
+    afterNextRender(
+      () => {
+        const target =
+          opener?.isConnected && !opener.disabled ? opener : this.search()?.nativeElement;
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView?.({ block: 'nearest' });
+      },
+      { injector: this.injector },
+    );
+  }
+  protected async open(row: Row, event?: Event) {
     if (this.busy() || this.editing()) return;
     const id = this.api.selectedId();
     if (!id) return;
+    const opener = event?.currentTarget;
     const g = this.generation,
       d = ++this.detailGeneration;
     try {
       const fresh = await this.api.request<Row>(`${this.base(id)}/${encodeURIComponent(row.id)}`);
       if (this.current(id, g) && d === this.detailGeneration) {
+        if (opener instanceof HTMLButtonElement) {
+          this.detailOpener = opener;
+        }
         this.selected.set(fresh);
         this.editing.set(false);
         this.review.set(null);

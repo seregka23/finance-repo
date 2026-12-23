@@ -897,3 +897,66 @@ it('protects an inline edit draft on close and restores focus after either choic
   expect(document.activeElement).toBe(page.querySelector('#edit-transaction'));
   expect(request.mock.calls.some(([, method]) => method === 'PATCH')).toBe(false);
 });
+
+it('returns focus to the originating row or the list search when details close', async () => {
+  const rows = Array.from({ length: 50 }, (_, i) => ({
+    id: String(i),
+    type: 'expense',
+    transactionDate: '2026-11-01',
+    status: 'posted',
+    version: 1,
+    authorMemberId: 'm',
+    merchant: `Shop ${i}`,
+    note: null,
+  }));
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [{ id: 'h', timeZone: 'UTC' }] }),
+          request: async (path: string) =>
+            path.endsWith('/0') ? rows[0] : { transactions: rows, nextCursor: null },
+          handleError: async () => 'error',
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: { list: async () => ({ accounts: [] }), members: async () => ({ members: [] }) },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+      { provide: CategoriesService, useValue: { list: async () => ({ categories: [] }) } },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  await (fixture.componentInstance as unknown as { load(): Promise<void> }).load();
+  await fixture.whenStable();
+  const page = fixture.nativeElement as HTMLElement;
+  const rowButton = page.querySelector<HTMLButtonElement>('.row-link')!;
+  const scroll = vi.fn();
+  rowButton.scrollIntoView = scroll;
+  rowButton.focus();
+  rowButton.click();
+  await fixture.whenStable();
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  expect(document.activeElement).toBe(page.querySelector('.detail h2'));
+  page.querySelector<HTMLButtonElement>('.detail-head button')!.click();
+  await fixture.whenStable();
+  expect(document.activeElement).toBe(rowButton);
+  expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+
+  rowButton.click();
+  await fixture.whenStable();
+  rowButton.remove();
+  const search = page.querySelector<HTMLInputElement>('[formControlName="search"]')!;
+  search.scrollIntoView = vi.fn();
+  page.querySelector<HTMLButtonElement>('.detail-head button')!.click();
+  await fixture.whenStable();
+  expect(document.activeElement).toBe(search);
+  expect(search.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+});
