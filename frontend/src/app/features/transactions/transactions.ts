@@ -1010,6 +1010,11 @@ export class Transactions {
     }
     const g = this.generation;
     const operation = this.operation;
+    const submit = document.getElementById(
+      row ? 'transaction-edit-save' : 'transaction-create-save',
+    );
+    const restoreFocus = document.activeElement === submit;
+    let failed = false;
     this.busy.set(true);
     this.error.set('');
     try {
@@ -1037,6 +1042,7 @@ export class Transactions {
       await this.load(false, false);
     } catch (e) {
       if (!this.current(id, g) || operation !== this.operation) return;
+      failed = true;
       if (
         e instanceof ApiError &&
         e.code === 'RESERVE_INSUFFICIENT_FUNDS' &&
@@ -1077,7 +1083,28 @@ export class Transactions {
         }
       } else await this.showError(e, id, g);
     } finally {
-      if (this.current(id, g) && operation === this.operation) this.busy.set(false);
+      if (this.current(id, g) && operation === this.operation) {
+        this.busy.set(false);
+        if (failed && restoreFocus && !this.fieldIssue()) {
+          afterNextRender(
+            () => {
+              if (
+                !this.current(id, g) ||
+                operation !== this.operation ||
+                !this.editing() ||
+                (document.activeElement !== document.body && document.activeElement !== submit)
+              )
+                return;
+              const target = this.review()
+                ? (document.getElementById('transaction-conflict-acknowledge') ??
+                  document.getElementById('transaction-conflict-review'))
+                : submit;
+              target?.focus();
+            },
+            { injector: this.injector },
+          );
+        }
+      }
     }
   }
   protected acknowledge() {

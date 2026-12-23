@@ -330,7 +330,7 @@
       }
       <div [hidden]="discardPrompt()">
         @if (review(); as current) {
-          <div class="notice" role="alert">
+          <div class="notice" role="alert" id="transaction-conflict-review" tabindex="-1">
             <p>
               {{ i18n.t('This transaction changed. Review the current version before retrying.') }}
             </p>
@@ -365,7 +365,12 @@
               </p>
             }
             @if (current.status === 'posted') {
-              <button matButton="outlined" type="button" (click)="acknowledge()">
+              <button
+                matButton="outlined"
+                type="button"
+                id="transaction-conflict-acknowledge"
+                (click)="acknowledge()"
+              >
                 {{ i18n.t('I reviewed the current version') }}
               </button>
             }
@@ -406,7 +411,13 @@
         <button matButton type="button" [disabled]="busy()" (click)="cancelCreate()">
           {{ i18n.t('Cancel') }}
         </button>
-        <button matButton="filled" type="submit" form="transaction-create-form" [disabled]="busy()">
+        <button
+          matButton="filled"
+          type="submit"
+          form="transaction-create-form"
+          id="transaction-create-save"
+          [disabled]="busy()"
+        >
           {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
         </button>
       </div>
@@ -840,7 +851,12 @@
     </ng-template>
 
     <ng-template #transactionSubmit>
-      <button matButton="filled" type="submit" [disabled]="busy() || !!review()">
+      <button
+        matButton="filled"
+        type="submit"
+        id="transaction-edit-save"
+        [disabled]="busy() || !!review()"
+      >
         {{ i18n.t(busy() ? 'Saving…' : 'Save') }}
       </button>
     </ng-template>

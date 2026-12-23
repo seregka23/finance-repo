@@ -7,7 +7,7 @@ import { MatDialogHarness } from '@angular/material/dialog/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { Transactions } from './transactions';
-import { Api } from '../../core/api';
+import { Api, ApiError } from '../../core/api';
 import { Workspace } from '../../core/workspace';
 import { Localization } from '../../core/i18n/localization';
 import { AccountsService } from '../accounts/accounts.service';
@@ -19,6 +19,176 @@ beforeEach(() => {
   TestBed.configureTestingModule({
     providers: [{ provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } }],
   });
+});
+
+async function setupSaveFocus(request: ReturnType<typeof vi.fn>) {
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [{ id: 'h', timeZone: 'UTC', memberId: 'm' }] }),
+          request,
+          handleError: async () => 'Unable to save. Please try again.',
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: {
+          list: async () => ({
+            accounts: [{ id: 'a', name: 'Cash', status: 'active', currency: 'RSD' }],
+          }),
+          members: async () => ({ members: [] }),
+        },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+      {
+        provide: CategoriesService,
+        useValue: {
+          list: async () => ({
+            categories: [{ id: 'c', name: 'Food', status: 'active', type: 'expense' }],
+          }),
+        },
+      },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  const c = fixture.componentInstance as unknown as {
+    create(): void;
+    edit(row: object): void;
+    form: FormGroup;
+  };
+  return { fixture, c };
+}
+
+it('keeps the creation save focused through a failed request and permits retry', async () => {
+  let reject!: (error: Error) => void;
+  const request = vi.fn().mockImplementation((_path: string, method?: string) =>
+    method === 'POST'
+      ? new Promise((_, fail) => {
+          reject = fail;
+        })
+      : Promise.resolve({ transactions: [], nextCursor: null }),
+  );
+  const { fixture, c } = await setupSaveFocus(request);
+  c.create();
+  c.form.patchValue({
+    transactionDate: '2026-11-01',
+    accountId: 'a',
+    categoryId: 'c',
+    amount: '5',
+    merchant: 'Draft',
+  });
+  await fixture.whenStable();
+  const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+  const save = overlay.querySelector<HTMLButtonElement>('button[form="transaction-create-form"]')!;
+  save.focus();
+  save.click();
+  await fixture.whenStable();
+  expect(save.disabled).toBe(true);
+  save.click();
+  expect(request.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(1);
+  save.blur();
+  reject(new ApiError('UNAVAILABLE', 'unavailable', 503));
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  await fixture.whenStable();
+  expect(document.activeElement).toBe(save);
+  expect(save.disabled).toBe(false);
+  expect(overlay.querySelector('[role="alert"]')?.textContent).toContain('Unable to save');
+  expect(c.form.value.merchant).toBe('Draft');
+  save.click();
+  expect(request.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(2);
+});
+
+it('focuses conflict review and requires acknowledgement before retrying with the current version', async () => {
+  let reject!: (error: Error) => void;
+  const row = {
+    id: 't',
+    type: 'expense',
+    transactionDate: '2026-11-01',
+    status: 'posted',
+    version: 4,
+    authorMemberId: 'm',
+    merchant: 'Original',
+    note: null,
+    accountId: 'a',
+    categoryId: 'c',
+    amountMinor: '500',
+    currency: 'RSD',
+  };
+  const fresh = { ...row, version: 5, merchant: 'Updated elsewhere' };
+  const request = vi.fn().mockImplementation((path: string, method?: string) => {
+    if (method === 'PATCH')
+      return new Promise((_, fail) => {
+        reject = fail;
+      });
+    if (path.endsWith('/t')) return Promise.resolve(fresh);
+    return Promise.resolve({ transactions: [], nextCursor: null });
+  });
+  const { fixture, c } = await setupSaveFocus(request);
+  c.edit(row);
+  c.form.patchValue({ merchant: 'My draft' });
+  await fixture.whenStable();
+  await new Promise(requestAnimationFrame);
+  const save = fixture.nativeElement.querySelector('#transaction-edit-save') as HTMLButtonElement;
+  save.focus();
+  save.click();
+  await fixture.whenStable();
+  expect(save.disabled).toBe(true);
+  save.blur();
+  reject(new ApiError('VERSION_CONFLICT', 'conflict', 409));
+  await vi.waitFor(() =>
+    expect(document.activeElement?.id).toBe('transaction-conflict-acknowledge'),
+  );
+  await fixture.whenStable();
+  expect(document.activeElement?.id).toBe('transaction-conflict-acknowledge');
+  expect(c.form.value.merchant).toBe('My draft');
+  save.click();
+  expect(request.mock.calls.filter(([, method]) => method === 'PATCH')).toHaveLength(1);
+  (document.activeElement as HTMLButtonElement).click();
+  await fixture.whenStable();
+  save.focus();
+  save.click();
+  const patches = request.mock.calls.filter(([, method]) => method === 'PATCH');
+  expect(patches).toHaveLength(2);
+  expect(patches[0][2]).toMatchObject({ version: 4, merchant: 'My draft' });
+  expect(patches[1][2]).toMatchObject({ version: 5, merchant: 'My draft' });
+});
+
+it('does not steal focus when the user moves elsewhere during a failed save', async () => {
+  let reject!: (error: Error) => void;
+  const request = vi.fn().mockImplementation((_path: string, method?: string) =>
+    method === 'POST'
+      ? new Promise((_, fail) => {
+          reject = fail;
+        })
+      : Promise.resolve({ transactions: [], nextCursor: null }),
+  );
+  const { fixture, c } = await setupSaveFocus(request);
+  c.create();
+  c.form.patchValue({
+    transactionDate: '2026-11-01',
+    accountId: 'a',
+    categoryId: 'c',
+    amount: '5',
+  });
+  await fixture.whenStable();
+  const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+  const save = overlay.querySelector<HTMLButtonElement>('#transaction-create-save')!;
+  save.focus();
+  save.click();
+  await fixture.whenStable();
+  const amount = overlay.querySelector<HTMLInputElement>('#transaction-amount')!;
+  amount.focus();
+  reject(new ApiError('UNAVAILABLE', 'unavailable', 503));
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  await fixture.whenStable();
+  expect(document.activeElement).toBe(amount);
 });
 
 it('keeps pagination on applied filters and suppresses duplicate rows', async () => {
