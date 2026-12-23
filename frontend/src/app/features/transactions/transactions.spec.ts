@@ -706,3 +706,109 @@ it('shows the complete selected category and keeps its id when selection changes
     expect(overlay.querySelector('.selected-category')?.textContent?.trim()).toBe(names[i]);
   }
 });
+
+it('shows signed posted amounts in the list and details while preserving transfer legs', async () => {
+  const base = {
+    transactionDate: '2026-11-01',
+    status: 'posted',
+    version: 1,
+    authorMemberId: 'm',
+    note: null,
+  };
+  const rows = [
+    {
+      ...base,
+      id: 'expense',
+      merchant: 'Expense',
+      type: 'expense',
+      amountMinor: '9876543210',
+      currency: 'RSD',
+    },
+    {
+      ...base,
+      id: 'income',
+      merchant: 'Income',
+      type: 'income',
+      amountMinor: '120345',
+      currency: 'EUR',
+    },
+    {
+      ...base,
+      id: 'refund',
+      merchant: 'Refund',
+      type: 'refund',
+      amountMinor: '123',
+      currency: 'EUR',
+    },
+    { ...base, id: 'fee', merchant: 'Fee', type: 'fee', amountMinor: '99', currency: 'RSD' },
+    {
+      ...base,
+      id: 'transfer',
+      merchant: 'Transfer',
+      type: 'transfer',
+      debitAmountMinor: '120345',
+      debitCurrency: 'EUR',
+      creditAmountMinor: '14000000',
+      creditCurrency: 'RSD',
+    },
+    {
+      ...base,
+      id: 'void',
+      merchant: 'Void',
+      type: 'expense',
+      status: 'void',
+      amountMinor: '100',
+      currency: 'RSD',
+    },
+  ];
+  const request = vi.fn().mockImplementation((path: string) => {
+    const row = rows.find((item) => path.endsWith(`/${item.id}`));
+    return Promise.resolve(row ?? { transactions: rows, nextCursor: null });
+  });
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [{ id: 'h', timeZone: 'UTC', memberId: 'm' }] }),
+          request,
+          handleError: async () => 'error',
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: { list: async () => ({ accounts: [] }), members: async () => ({ members: [] }) },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+      { provide: CategoriesService, useValue: { list: async () => ({ categories: [] }) } },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  await vi.waitFor(() => {
+    expect(fixture.nativeElement.querySelectorAll('.transaction-row')).toHaveLength(rows.length);
+  });
+  const expected = [
+    '−98,765,432.10 RSD',
+    '+1,203.45 EUR',
+    '+1.23 EUR',
+    '−0.99 RSD',
+    '1,203.45 EUR → 140,000.00 RSD',
+    '1.00 RSD',
+  ];
+  const rendered = fixture.nativeElement.querySelectorAll(
+    '.transaction-row',
+  ) as NodeListOf<HTMLElement>;
+  expect(Array.from(rendered, (row) => row.querySelector('strong')?.textContent?.trim())).toEqual(
+    expected,
+  );
+  for (let i = 0; i < rows.length; i++) {
+    rendered[i].querySelector('button')!.click();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.detail').textContent).toContain(expected[i]);
+  }
+});

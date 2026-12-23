@@ -523,9 +523,12 @@ export class Transactions {
     return row.merchant || this.category(row.categoryId) || this.i18n.t(row.type);
   }
   protected amount(row: Row) {
-    return row.type === 'transfer'
-      ? `${this.money(row.debitAmountMinor, row.debitCurrency)} → ${this.money(row.creditAmountMinor, row.creditCurrency)}`
-      : this.money(row.amountMinor, row.currency);
+    if (row.type === 'transfer') {
+      return `${this.money(row.debitAmountMinor, row.debitCurrency)} → ${this.money(row.creditAmountMinor, row.creditCurrency)}`;
+    }
+    const amount = this.money(row.amountMinor, row.currency);
+    if (row.status !== 'posted' || amount === '—') return amount;
+    return `${row.type === 'expense' || row.type === 'fee' ? '−' : '+'}${amount}`;
   }
   private focusPanel() {
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.detail h2')?.focus());
