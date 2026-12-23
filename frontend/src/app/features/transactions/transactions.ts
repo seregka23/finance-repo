@@ -30,7 +30,7 @@ import { CategoriesService, Category } from '../categories/categories.service';
 import { Reserve, ReservesService } from '../reserves/reserves.service';
 import { NgTemplateOutlet } from '@angular/common';
 import { type FieldIssue } from '../../shared/ui/field-validation';
-import { decimalToMinor, formatMinor } from '../../shared/formatters/formatters';
+import { decimalToMinor, formatCalendarDate, formatMinor } from '../../shared/formatters/formatters';
 
 type Kind = 'expense' | 'income' | 'transfer' | 'refund' | 'fee';
 interface Row {
@@ -534,6 +534,9 @@ export class Transactions {
     if (!value) return '';
     const s = value.padStart(3, '0');
     return `${s.slice(0, -2)}.${s.slice(-2)}`;
+  }
+  protected date(value: string) {
+    return formatCalendarDate(value, this.i18n.locale());
   }
   protected label(row: Row) {
     return row.merchant || this.category(row.categoryId) || this.i18n.t(row.type);
