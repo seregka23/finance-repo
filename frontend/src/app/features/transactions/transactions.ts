@@ -885,6 +885,16 @@ export class Transactions {
     const amount = (s: string) => decimalToMinor(s, false, this.i18n.locale());
     const positive = (s: string | null) =>
       s !== null && BigInt(s) > 0n && BigInt(s) <= BigInt(Number.MAX_SAFE_INTEGER);
+    const rate = (value: string) => {
+      const normalized = /^(ru|sr)(-|$)/i.test(this.i18n.locale())
+        ? value.trim().replace(',', '.')
+        : value.trim();
+      return normalized.length <= 80 &&
+        /^\d+(?:\.\d+)?$/.test(normalized) &&
+        /[1-9]/.test(normalized)
+        ? normalized
+        : null;
+    };
     const account = this.account(v.accountId),
       from = this.account(v.fromAccountId),
       to = this.account(v.toAccountId);
@@ -914,6 +924,7 @@ export class Transactions {
           'creditAmount',
           'For a same-currency transfer, enter the same debit and credit amounts.',
         );
+      const feeRate = from.currency === 'RSD' ? null : rate(v.feeRate);
       if (v.feeAmount) {
         if (!positive(f))
           return this.invalid('feeAmount', 'Enter a valid fee amount greater than zero.');
@@ -921,8 +932,15 @@ export class Transactions {
           return this.invalid('feeCategoryId', 'Choose an active fee category.');
         if (from.currency !== 'RSD') {
           if (!v.feeRate.trim()) return this.invalid('feeRate', 'Enter the fee exchange rate.');
+          if (!feeRate)
+            return this.invalid(
+              'feeRate',
+              'Enter a valid exchange rate greater than zero, up to 80 characters.',
+            );
           if (!v.feeRateSource.trim())
             return this.invalid('feeRateSource', 'Enter the rate source.');
+          if (v.feeRateSource.trim().length > 200)
+            return this.invalid('feeRateSource', 'Enter a rate source up to 200 characters.');
         }
       }
       body = {
@@ -938,7 +956,7 @@ export class Transactions {
           ? {
               amountMinor: f,
               categoryId: v.feeCategoryId,
-              exchangeRate: from.currency === 'RSD' ? null : v.feeRate.trim(),
+              exchangeRate: feeRate,
               exchangeRateSource: from.currency === 'RSD' ? null : v.feeRateSource.trim(),
             }
           : null,
@@ -968,13 +986,21 @@ export class Transactions {
       if (!positive(a)) return this.invalid('amount', 'Enter a valid amount greater than zero.');
       if (!this.eligible(v.type).some((x) => x.id === v.categoryId))
         return this.invalid('categoryId', 'Choose an active category.');
-      const exchangeRate = account.currency === 'RSD' ? null : v.exchangeRate.trim() || null;
+      const rawRate = account.currency === 'RSD' ? '' : v.exchangeRate.trim();
+      const exchangeRate = rawRate ? rate(rawRate) : null;
       const exchangeRateSource =
         account.currency === 'RSD' ? null : v.exchangeRateSource.trim() || null;
-      if (exchangeRateSource && !exchangeRate)
+      if (rawRate && !exchangeRate)
+        return this.invalid(
+          'exchangeRate',
+          'Enter a valid exchange rate greater than zero, up to 80 characters.',
+        );
+      if (exchangeRateSource && !rawRate)
         return this.invalid('exchangeRate', 'Enter the exchange rate.');
       if (exchangeRate && !exchangeRateSource)
         return this.invalid('exchangeRateSource', 'Enter the rate source.');
+      if (exchangeRateSource && exchangeRateSource.length > 200)
+        return this.invalid('exchangeRateSource', 'Enter a rate source up to 200 characters.');
       let funding: { reserveId: string; amountMinor: string } | undefined;
       if (v.type === 'expense' && v.reserveId) {
         const f = amount(v.reserveAmount);

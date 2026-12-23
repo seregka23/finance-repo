@@ -22,6 +22,10 @@ export const ru = {
   'Enter a valid fee amount greater than zero.': 'Введите сумму комиссии больше нуля.',
   'Choose an active fee category.': 'Выберите активную категорию для комиссии.',
   'Enter the fee exchange rate.': 'Введите курс для комиссии.',
+  'Enter a valid exchange rate greater than zero, up to 80 characters.':
+    'Введите корректный курс больше нуля, не более 80 символов.',
+  'Enter a rate source up to 200 characters.':
+    'Укажите источник курса длиной не более 200 символов.',
   'Enter the rate source.': 'Укажите источник курса.',
   'Choose a posted purchase.': 'Выберите проведённую покупку.',
   'Choose an active account.': 'Выберите активный счёт.',

@@ -25,6 +25,9 @@ export const sr: Record<Message, string> = {
   'Enter a valid fee amount greater than zero.': 'Unesite ispravan iznos naknade veći od nule.',
   'Choose an active fee category.': 'Izaberite aktivnu kategoriju naknade.',
   'Enter the fee exchange rate.': 'Unesite kurs za naknadu.',
+  'Enter a valid exchange rate greater than zero, up to 80 characters.':
+    'Unesite ispravan kurs veći od nule, do 80 znakova.',
+  'Enter a rate source up to 200 characters.': 'Unesite izvor kursa do 200 znakova.',
   'Enter the rate source.': 'Unesite izvor kursa.',
   'Choose a posted purchase.': 'Izaberite knjiženu kupovinu.',
   'Choose an active account.': 'Izaberite aktivan račun.',

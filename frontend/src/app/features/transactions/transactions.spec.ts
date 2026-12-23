@@ -1240,3 +1240,109 @@ it('returns focus to the originating row or the list search when details close',
   expect(document.activeElement).toBe(search);
   expect(search.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
 });
+
+it('validates and serializes localized exchange rates without losing precision', async () => {
+  const request = vi.fn(async (_path: string, method?: string, _body?: object) =>
+    method === 'POST' ? {} : { transactions: [], nextCursor: null },
+  );
+  TestBed.configureTestingModule({
+    imports: [Transactions],
+    providers: [
+      provideRouter([]),
+      {
+        provide: Api,
+        useValue: {
+          selectedId: () => 'h',
+          session: () => ({ households: [{ id: 'h', timeZone: 'UTC' }] }),
+          request,
+        },
+      },
+      { provide: Workspace, useValue: { load: vi.fn() } },
+      {
+        provide: AccountsService,
+        useValue: {
+          list: async () => ({
+            accounts: [
+              { id: 'a', status: 'active', currency: 'EUR' },
+              { id: 'b', status: 'active', currency: 'USD' },
+            ],
+          }),
+          members: async () => ({ members: [] }),
+        },
+      },
+      {
+        provide: CategoriesService,
+        useValue: {
+          list: async () => ({ categories: [{ id: 'c', status: 'active', type: 'expense' }] }),
+        },
+      },
+      { provide: ReservesService, useValue: { list: async () => ({ reserves: [] }) } },
+    ],
+  });
+  const fixture = TestBed.createComponent(Transactions);
+  await fixture.whenStable();
+  const component = fixture.componentInstance as unknown as {
+    create(): void;
+    form: FormGroup;
+    save(): Promise<void>;
+  };
+  const localization = TestBed.inject(Localization);
+  localization.set('ru');
+  component.create();
+  component.form.patchValue({
+    type: 'expense',
+    transactionDate: '2026-11-19',
+    accountId: 'a',
+    categoryId: 'c',
+    amount: '5',
+    exchangeRateSource: 'Manual',
+  });
+  for (const value of ['0', '1,2,3', '1e2', '1'.repeat(81)]) {
+    component.form.patchValue({ exchangeRate: value });
+    await component.save();
+    await fixture.whenStable();
+    const input = TestBed.inject(OverlayContainer)
+      .getContainerElement()
+      .querySelector<HTMLInputElement>('#transaction-exchangeRate')!;
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toContain('transaction-exchangeRate-error');
+    expect(document.getElementById('transaction-exchangeRate-error')?.textContent).toContain(
+      'курс',
+    );
+  }
+  expect(request.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
+  component.form.patchValue({ exchangeRate: ' 120,120000000000000001 ' });
+  await component.save();
+  expect(request.mock.calls.find(([, method]) => method === 'POST')?.[2]).toMatchObject({
+    exchangeRate: '120.120000000000000001',
+  });
+
+  localization.set('sr');
+  component.create();
+  component.form.patchValue({
+    type: 'transfer',
+    transactionDate: '2026-11-19',
+    fromAccountId: 'a',
+    toAccountId: 'b',
+    debitAmount: '5',
+    creditAmount: '5',
+    feeAmount: '1',
+    feeCategoryId: 'c',
+    feeRate: '0,00',
+    feeRateSource: 'Manual',
+  });
+  await component.save();
+  await fixture.whenStable();
+  const feeInput = TestBed.inject(OverlayContainer)
+    .getContainerElement()
+    .querySelector<HTMLInputElement>('#transaction-feeRate')!;
+  expect(feeInput.getAttribute('aria-invalid')).toBe('true');
+  expect(feeInput.getAttribute('aria-describedby')).toContain('transaction-feeRate-error');
+  expect(document.getElementById('transaction-feeRate-error')?.textContent).toContain('kurs');
+  component.form.patchValue({ feeRate: '120,12' });
+  await component.save();
+  expect(request.mock.calls.filter(([, method]) => method === 'POST').at(-1)?.[2]).toMatchObject({
+    fee: { exchangeRate: '120.12' },
+  });
+  localization.set('en');
+});
