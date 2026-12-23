@@ -33,7 +33,7 @@
       {{ i18n.t(error()) }}
     </div>
   }
-  @if (loadError()) {
+  @if (loadError() && !continuationError()) {
     <div class="alert" role="alert">
       {{ i18n.t(loadError()) }}
       <button matButton type="button" (click)="retry()">{{ i18n.t('Retry') }}</button>
@@ -223,9 +223,17 @@
         <strong>{{ amount(row) }}</strong>
       </div>
     }
+    @if (continuationError()) {
+      <div class="alert" role="alert">{{ i18n.t(loadError()) }}</div>
+    }
     @if (cursor()) {
-      <button matButton="outlined" type="button" [disabled]="loading()" (click)="load(true)">
-        {{ i18n.t('Load more') }}
+      <button
+        matButton="outlined"
+        type="button"
+        [disabled]="loading()"
+        (click)="load(true, false, $event)"
+      >
+        {{ i18n.t(continuationError() ? 'Retry' : 'Load more') }}
       </button>
     }
   </section>
