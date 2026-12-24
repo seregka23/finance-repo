@@ -273,8 +273,15 @@ model AuthUser {
   passwordAlgorithm String @map("password_algorithm")
   passwordSalt String @map("password_salt")
   passwordHash String @map("password_hash")
+  emailVerifiedAt Int? @map("email_verified_at")
   createdAt Int @map("created_at")
+  registrationPendingSince Int? @map("registration_pending_since")
+  tokenHash String? @unique @map("token_hash")
+  tokenPurpose String? @map("token_purpose")
+  tokenExpiresAt Int? @map("token_expires_at")
+  browserHash String? @map("browser_hash")
   sessions AuthSession[]
+  @@index([registrationPendingSince])
   @@map("auth_users")
 }
 

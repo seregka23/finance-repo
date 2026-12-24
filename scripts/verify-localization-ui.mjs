@@ -187,6 +187,7 @@ async function smokeAuth(page, base) {
           await axe(page, t("Sign in"));
           await page.keyboard.press("Tab");
           await tabToAuthButton(page, t("Sign in"));
+          await tabToAuthButton(page, t("Forgot password?"));
           await tabToAuthButton(page, t("Need an account? Create account"));
           await page.keyboard.press("Enter");
           await page

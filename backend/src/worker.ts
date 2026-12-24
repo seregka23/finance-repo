@@ -68,6 +68,16 @@ function initialize(): Promise<INestApplication> {
             : null,
       },
       feedbackToken(env),
+      {
+        apiKey:
+          'RESEND_API_KEY' in env && typeof env.RESEND_API_KEY === 'string'
+            ? env.RESEND_API_KEY
+            : null,
+        from:
+          'AUTH_EMAIL_FROM' in env && typeof env.AUTH_EMAIL_FROM === 'string'
+            ? env.AUTH_EMAIL_FROM
+            : null,
+      },
     ),
     {
       logger: nestLogger,
@@ -125,6 +135,15 @@ function initialize(): Promise<INestApplication> {
 export default {
   scheduled(controller, bindings) {
     return withTraceId(randomUUID(), async () => {
+      if (controller.cron === '0 * * * *') {
+        await bindings.DB.prepare(
+          'DELETE FROM auth_users WHERE registration_pending_since IS NOT NULL AND email_verified_at IS NULL AND registration_pending_since<=?',
+        )
+          .bind(Math.floor(controller.scheduledTime / 1000) - 86400)
+          .run();
+        return;
+      }
+      if (controller.cron !== '0 3 * * *') return;
       const prisma = new PrismaService(bindings.DB);
       const cleanup = new FeedbackScreenshotCleanupService(
         prisma,
