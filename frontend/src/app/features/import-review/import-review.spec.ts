@@ -5,7 +5,7 @@ import { MatButtonHarness } from '@angular/material/button/testing';
 import { MatCheckboxHarness } from '@angular/material/checkbox/testing';
 import { MatInputHarness, MatNativeSelectHarness } from '@angular/material/input/testing';
 import { MatRadioButtonHarness } from '@angular/material/radio/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { vi } from 'vitest';
 import { Api } from '../../core/api';
 import { Localization } from '../../core/i18n/localization';
@@ -221,4 +221,105 @@ it('retries the original source after recognition fails', async () => {
   );
   const calls = request.mock.calls.filter(([path]) => path.endsWith('/preview'));
   expect(calls[1][2]).toEqual({ sourceType: 'sms', text: 'First message' });
+});
+
+it('retains review corrections through account creation and revalidates stale choices', async () => {
+  const { fixture, component } = await setup();
+  component.source.patchValue({ sourceType: 'sms', text: 'Receipt' });
+  await component.preview();
+  component.form.patchValue({
+    merchant: 'Corrected shop',
+    note: 'My note',
+    confirmationMode: 'post',
+    accountId: 'a',
+  });
+  const router = TestBed.inject(Router);
+  const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+  const review = component as unknown as {
+    addAccount(): Promise<void>;
+    returnedReview: unknown;
+    populate(value: unknown): void;
+    restoreReview(value: unknown, household: string): void;
+    form: { getRawValue(): Record<string, unknown> };
+  };
+  await review.addAccount();
+  const saved = navigate.mock.calls[0][1]?.info;
+  review.returnedReview = saved;
+  review.populate(draft);
+  review.restoreReview(draft, 'h');
+  expect(review.form.getRawValue()).toMatchObject({
+    merchant: 'Corrected shop',
+    note: 'My note',
+    confirmationMode: 'post',
+    accountId: 'a',
+  });
+  review.populate(draft);
+  review.restoreReview(
+    { ...draft, possibleDuplicates: [{ ...draft.possibleDuplicates[0], amountMinor: '1300' }] },
+    'h',
+  );
+  expect(review.form.getRawValue()).toMatchObject({
+    merchant: 'Corrected shop',
+    note: 'My note',
+    confirmationMode: '',
+  });
+  review.populate(draft);
+  review.restoreReview({ ...draft, suggestedAccountId: 'usd' }, 'h');
+  expect(review.form.getRawValue()).toMatchObject({ accountId: 'a' });
+  review.returnedReview = {
+    ...(saved as object),
+    form: { ...(saved as { form: object }).form, accountId: 'archived' },
+  };
+  review.populate(draft);
+  review.restoreReview(draft, 'h');
+  expect(review.form.getRawValue()).toMatchObject({ accountId: '' });
+  review.populate(draft);
+  review.restoreReview({ ...draft, id: 'another-draft' }, 'h');
+  expect(review.form.getRawValue()).toMatchObject({ merchant: 'Shop', note: '' });
+  review.populate(draft);
+  review.restoreReview(draft, 'other-household');
+  expect(review.form.getRawValue()).toMatchObject({
+    merchant: 'Shop',
+    note: '',
+    confirmationMode: '',
+  });
+  fixture.destroy();
+});
+
+it('restores a returned review after a failed draft load only once', async () => {
+  const { component, request } = await setup();
+  component.source.patchValue({ sourceType: 'sms', text: 'Receipt' });
+  await component.preview();
+  component.form.patchValue({
+    merchant: 'Corrected shop',
+    note: 'My note',
+    confirmationMode: 'post',
+  });
+  const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+  const review = component as unknown as {
+    addAccount(): Promise<void>;
+    open(id: string): Promise<void>;
+    returnedReview: unknown;
+    form: { getRawValue(): Record<string, unknown> };
+  };
+  await review.addAccount();
+  review.returnedReview = navigate.mock.calls[0][1]?.info;
+  request.mockImplementationOnce(async () => {
+    throw new Error('offline');
+  });
+  await review.open('draft');
+  request.mockImplementationOnce(async () => draft);
+  await review.open('draft');
+  expect(review.form.getRawValue()).toMatchObject({
+    merchant: 'Corrected shop',
+    note: 'My note',
+    confirmationMode: 'post',
+  });
+  request.mockImplementationOnce(async () => draft);
+  await review.open('draft');
+  expect(review.form.getRawValue()).toMatchObject({
+    merchant: 'Shop',
+    note: '',
+    confirmationMode: '',
+  });
 });

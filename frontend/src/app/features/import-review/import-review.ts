@@ -180,6 +180,7 @@ export class ImportReview {
   private generation = 0;
   private pendingDraft = this.route.snapshot.queryParamMap.get('draft');
   private readonly intentHousehold = this.api.selectedId();
+  private returnedReview = this.router.currentNavigation()?.extras.info as unknown;
   constructor() {
     const accountId = this.form.controls.accountId;
     let previousAccountId = accountId.value;
@@ -198,7 +199,10 @@ export class ImportReview {
     effect((cleanup) => {
       const id = this.api.selectedId();
       const g = ++this.generation;
-      if (this.pendingDraft && id !== this.intentHousehold) this.pendingDraft = null;
+      if (id !== this.intentHousehold) {
+        this.pendingDraft = null;
+        this.returnedReview = undefined;
+      }
       cleanup(() => {
         this.generation++;
       });
@@ -395,7 +399,10 @@ export class ImportReview {
     this.success.set('');
     try {
       const d = await this.api.request<Draft>(`${this.base(id)}/${encodeURIComponent(draftId)}`);
-      if (this.valid(id, g)) this.populate(d);
+      if (this.valid(id, g)) {
+        this.populate(d);
+        if (this.restoreReview(d, id)) this.returnedReview = undefined;
+      }
     } catch (e) {
       if (this.valid(id, g)) await this.report(e, id, g);
     } finally {
@@ -451,6 +458,59 @@ export class ImportReview {
     this.items.clear();
     for (const item of x.items) this.items.push(this.itemGroup(item));
     this.focusReviewHeading(d.id);
+  }
+  protected async addAccount(): Promise<void> {
+    const householdId = this.api.selectedId();
+    const draft = this.current();
+    if (!householdId || !draft || this.busy()) return;
+    const review = this.snapshot(householdId, draft);
+    try {
+      const navigated = await this.router.navigate(['/accounts'], {
+        queryParams: { create: 1, importDraft: draft.id },
+        info: review,
+      });
+      if (!navigated) this.error.set('Something went wrong. Please try again.');
+    } catch {
+      this.error.set('Something went wrong. Please try again.');
+    }
+  }
+  private snapshot(householdId: string, draft: Draft) {
+    return {
+      householdId,
+      draftId: draft.id,
+      duplicates: JSON.stringify(draft.possibleDuplicates),
+      form: this.form.getRawValue(),
+      items: this.items.getRawValue(),
+    };
+  }
+  private restoreReview(draft: Draft, householdId: string): boolean {
+    const review = this.returnedReview as ReturnType<ImportReview['snapshot']> | undefined;
+    if (!review || review.householdId !== householdId || review.draftId !== draft.id) return false;
+    if (draft.status !== 'pending') return true;
+    const form = { ...review.form };
+    if (!form.accountId && draft.suggestedAccountId && this.account(draft.suggestedAccountId)) {
+      form.accountId = draft.suggestedAccountId;
+    }
+    for (const field of ['accountId', 'fromAccountId', 'toAccountId'] as const) {
+      if (form[field] && !this.account(form[field])) form[field] = '';
+    }
+    if (review.duplicates !== JSON.stringify(draft.possibleDuplicates)) {
+      form.confirmationMode = draft.possibleDuplicates.length ? '' : 'post';
+      form.existingExpenseId = '';
+    } else if (
+      form.existingExpenseId &&
+      !this.attachmentOptions().some((item) => item.id === form.existingExpenseId)
+    ) {
+      form.existingExpenseId = '';
+    }
+    this.form.reset(form);
+    this.items.clear();
+    for (const item of review.items) {
+      const group = this.itemGroup();
+      group.setValue(item);
+      this.items.push(group);
+    }
+    return true;
   }
   private focusReviewHeading(id: string) {
     afterNextRender(
