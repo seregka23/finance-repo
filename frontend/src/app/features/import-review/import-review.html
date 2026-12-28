@@ -624,9 +624,9 @@
                   ? !form.controls.fromAccountId.value
                   : !form.controls.accountId.value)
               ) {
-                <a routerLink="/accounts" [queryParams]="{ create: 1, importDraft: d.id }">{{
-                  i18n.t('Add account and return to draft')
-                }}</a>
+                <button matButton type="button" (click)="addAccount()">
+                  {{ i18n.t('Add account and return to draft') }}
+                </button>
               }
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>{{ i18n.t('Merchant') }}</mat-label>

@@ -77,6 +77,8 @@ export class Accounts {
   protected readonly editorMode = signal<'create' | 'edit' | null>(null);
   protected readonly editing = computed(() => this.editorMode() === 'edit');
   private pendingCreate = this.route.snapshot.queryParamMap.has('create');
+  private importReview = this.router.currentNavigation()?.extras.info;
+  private readonly importHousehold = this.api.selectedId();
   protected readonly rows = signal<Account[]>([]);
   protected readonly members = signal<Members['members']>([]);
   protected readonly selected = signal<Account | null>(null);
@@ -211,6 +213,7 @@ export class Accounts {
     this.destroyRef.onDestroy(() => this.closeEditor());
     effect((onCleanup) => {
       const id = this.api.selectedId();
+      if (id !== this.importHousehold) this.importReview = undefined;
       const generation = ++this.generation;
       onCleanup(() => {
         this.generation++;
@@ -504,7 +507,10 @@ export class Accounts {
         this.success.set(row ? 'Account updated.' : 'Account created.');
         const resume = this.route.snapshot.queryParamMap.get('importDraft');
         if (!row && resume)
-          void this.router.navigate(['/transactions/import'], { queryParams: { draft: resume } });
+          void this.router.navigate(['/transactions/import'], {
+            queryParams: { draft: resume },
+            info: this.importReview,
+          });
         void this.open(saved);
       },
       (e) => {
