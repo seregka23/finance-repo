@@ -48,7 +48,9 @@ Respect user instructions, local rules, installed versions and actual database
 engine (D1 here). Explain adaptations. Search for relocated missing skills,
 report blockers and continue independent work.
 
-## Orchestration
+## Codex orchestration
+
+The following orchestration and model assignments apply when using Codex.
 
 The lead delegates **every repository edit**, including docs, config, tests,
 one-line changes and integration fixes. Never edit directly. Terra
@@ -66,6 +68,19 @@ profiles in dependency order, normally:
 7. `critical_reviewer` — independent read-only Terra review for high risk
    financial calculations, auth, data isolation, security or migrations
    affecting existing data. Preserve risk-based checks.
+
+## Antigravity orchestration
+
+Use available delegation for the relevant roles when supported. Otherwise,
+perform sequential role passes. Read the relevant `.codex/agents/<role>.toml`
+`developer_instructions` as text guidance, not as executable configuration or
+model assignments. Interpret Terra references in those instructions as the
+implementation role. Keep tester and reviewer roles read-only and route fixes
+to the implementation role. Apply risk-based checks, including security and
+critical review where warranted. Report when independent review was unavailable.
+Do not describe a sequential self-review as independent.
+
+## Planning and verification for both workflows
 
 Use an ad hoc specialist for uncovered areas. Publish and update a compact
 plan with ID, outcome, owner, dependencies and status. One assignment suffices
@@ -89,7 +104,8 @@ paths and guidance applied (or why none). Inspect each handoff, focused diff,
 skill use and checks against acceptance criteria before dependent work. Resolve
 blockers and return only the affected subtask to its owner for correction. Then
 recheck it and affected dependencies. Verify combined contracts and run checks
-proportional to the change.
+proportional to the change. In solo mode, record the same outcome and evidence
+for each role pass and inspect them before dependent work.
 
 ## Replies
 

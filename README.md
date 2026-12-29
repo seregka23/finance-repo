@@ -311,6 +311,21 @@ npm --prefix frontend start
 NestJS listens on port 3000 and Angular on port 4200. Angular's development proxy
 forwards `/api/**` to port 3000. The D1 health route belongs to the Worker runtime.
 
+## Antigravity setup
+
+Open this repository's root directory in Antigravity. The always-on
+[finance rule](.agents/rules/finance.md) points agents to the shared project
+instructions in `AGENTS.md`. For a smoke check, ask Antigravity which project
+rule applies and confirm it identifies the finance rule. If the rule is not
+loaded, reference `.agents/rules/finance.md` directly in the prompt.
+
+Reuse the shared guidance in `.agents/skills/` and role instructions in
+`.codex/agents/`. Antigravity does not automatically import Codex configuration
+as MCP configuration. The frontend Angular CLI MCP server is configured in
+[`.antigravity/mcp.json`](.antigravity/mcp.json). See the
+[Angular MCP reference](.agents/skills/angular-developer/references/mcp.md)
+for details.
+
 ## Prisma database access
 
 The backend uses Prisma's D1 adapter for typed user/session, household and probe

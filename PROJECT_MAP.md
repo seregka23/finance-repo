@@ -13,6 +13,8 @@ Paths are relative to the repository root.
 
 ## Agents
 
+- `.antigravity/mcp.json` — Angular CLI MCP server configuration for Antigravity.
+- `.agents/rules/finance.md` — always-on Antigravity rule for repository guidance.
 - `.codex/agents/backend.toml` — implements NestJS backend features, API endpoints and business logic.
 - `.codex/agents/critical_reviewer.toml` — independently reviews high-risk changes.
 - `.codex/agents/database.toml` — implements database schema, migrations, queries and data integrity changes.
