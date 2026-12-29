@@ -311,6 +311,38 @@ npm --prefix frontend start
 NestJS listens on port 3000 and Angular on port 4200. Angular's development proxy
 forwards `/api/**` to port 3000. The D1 health route belongs to the Worker runtime.
 
+## Antigravity setup
+
+Open this repository's root directory in Antigravity. The always-on
+[finance rule](.agents/rules/finance.md) points agents to the shared project
+instructions in `AGENTS.md`. If the rule is not loaded, reference
+`.agents/rules/finance.md` directly in the prompt.
+
+Reuse shared skill guidance in `.agents/skills/` and the eight project roles in
+`.agents/roles/`. When workflow commands are offered, use `/implement`, `/test`,
+`/review`, `/security-review` or `/design-review`. Otherwise follow the matching
+file in `.agents/workflows/`.
+
+These files provide guidance and do not natively register agents or assign
+models. Delegate when supported, or perform sequential role passes. The five
+Impeccable profiles under `.agents/skills/impeccable/agents/` are selected by
+applicable playbooks. If an Impeccable profile cannot be delegated, map its name
+to `.agents/skills/impeccable/reference/degraded/`: drop `impeccable_` and
+replace underscores with hyphens, so `impeccable_motion_reviewer` maps to
+`motion-reviewer.md`.
+
+Optional model preferences when available are Pro for lead, implementation,
+critical and security reviews, assets and design reviews, and Flash for docs,
+testing, routine review and manual edits. These do not assign models.
+
+The frontend Angular CLI MCP server is configured in
+[`.antigravity/mcp.json`](.antigravity/mcp.json). See the
+[Angular MCP reference](.agents/skills/angular-developer/references/mcp.md).
+
+Smoke check by asking Antigravity to name the finance rule and resolve
+`impeccable_motion_reviewer` to `motion-reviewer.md` under the degraded
+reference directory.
+
 ## Prisma database access
 
 The backend uses Prisma's D1 adapter for typed user/session, household and probe

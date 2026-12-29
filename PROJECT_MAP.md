@@ -13,14 +13,28 @@ Paths are relative to the repository root.
 
 ## Agents
 
-- `.codex/agents/backend.toml` — implements NestJS backend features, API endpoints and business logic.
-- `.codex/agents/critical_reviewer.toml` — independently reviews high-risk changes.
-- `.codex/agents/database.toml` — implements database schema, migrations, queries and data integrity changes.
-- `.codex/agents/documentation.toml` — maintains routine documentation and this project map.
-- `.codex/agents/frontend.toml` — implements Angular features, user interfaces and client-side behavior.
-- `.codex/agents/reviewer.toml` — reviews changes for correctness, security, integration risks and maintainability.
-- `.codex/agents/security_reviewer.toml` — conducts independent defensive security reviews.
-- `.codex/agents/tester.toml` — runs routine read-only validation, reproductions and diff triage.
+- `.antigravity/mcp.json` — Angular CLI MCP server configuration for Antigravity.
+- `.agents/rules/finance.md` — always-on Antigravity rule for repository guidance.
+- `.agents/roles/backend.md` — backend implementation, API and business logic. Codex profile `.codex/agents/backend.toml`.
+- `.agents/roles/critical-reviewer.md` — independent high-risk review. Codex profile `.codex/agents/critical_reviewer.toml`.
+- `.agents/roles/database.md` — schema, migrations, queries and data integrity. Codex profile `.codex/agents/database.toml`.
+- `.agents/roles/documentation.md` — routine documentation and project map. Codex profile `.codex/agents/documentation.toml`.
+- `.agents/roles/frontend.md` — Angular UI and client behavior. Codex profile `.codex/agents/frontend.toml`.
+- `.agents/roles/reviewer.md` — correctness, security, integration and maintainability review. Codex profile `.codex/agents/reviewer.toml`.
+- `.agents/roles/security-reviewer.md` — independent defensive security review. Codex profile `.codex/agents/security_reviewer.toml`.
+- `.agents/roles/tester.md` — read-only validation, reproductions and diff triage. Codex profile `.codex/agents/tester.toml`.
+- `.agents/workflows/design-review.md` — invokes the Impeccable design review workflow.
+- `.agents/workflows/implement.md` — invokes scoped implementation workflow.
+- `.agents/workflows/review.md` — invokes routine change review workflow.
+- `.agents/workflows/security-review.md` — invokes security review workflow.
+- `.agents/workflows/test.md` — invokes validation workflow.
+- `.agents/skills/impeccable/agents/impeccable_asset_producer.toml` — produces reusable raster assets from approved references.
+- `.agents/skills/impeccable/agents/impeccable_documenter.toml` — documents a finished design system from the shipped build.
+- `.agents/skills/impeccable/agents/impeccable_finish_reviewer.toml` — reviews a finished build against its direction and approved comp.
+- `.agents/skills/impeccable/agents/impeccable_manual_edit_applier.toml` — applies approved live copy edits to source.
+- `.agents/skills/impeccable/agents/impeccable_motion_reviewer.toml` — reviews captured motion and reduced-motion behavior.
+
+For Impeccable fallback guidance, drop the `impeccable_` prefix from the profile name and replace underscores with hyphens. For example, `impeccable_motion_reviewer` maps to `.agents/skills/impeccable/reference/degraded/motion-reviewer.md`.
 
 ## Skills
 
