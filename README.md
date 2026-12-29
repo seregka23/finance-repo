@@ -318,19 +318,30 @@ Open this repository's root directory in Antigravity. The always-on
 instructions in `AGENTS.md`. If the rule is not loaded, reference
 `.agents/rules/finance.md` directly in the prompt.
 
-Reuse the shared guidance in `.agents/skills/` and role instructions in
-`.codex/agents/`. The eight project profiles and five Impeccable profiles are
-guidance files, not natively registered agents. Use an Impeccable role only when
-the applicable playbook selects it. Delegate when supported, or perform
-sequential role passes. The frontend Angular CLI MCP server is configured in
-[`.antigravity/mcp.json`](.antigravity/mcp.json). See the
-[Angular MCP reference](.agents/skills/angular-developer/references/mcp.md)
-for details.
+Reuse shared skill guidance in `.agents/skills/` and the eight project roles in
+`.agents/roles/`. When workflow commands are offered, use `/implement`, `/test`,
+`/review`, `/security-review` or `/design-review`. Otherwise follow the matching
+file in `.agents/workflows/`.
 
-For a smoke check, ask Antigravity to name the always-on finance rule, the
-project roles and the Impeccable fallback path for `impeccable_motion_reviewer`. It should
-identify `.agents/rules/finance.md`, eight project profiles and
-`.agents/skills/impeccable/reference/degraded/motion-reviewer.md`.
+These files provide guidance and do not natively register agents or assign
+models. Delegate when supported, or perform sequential role passes. The five
+Impeccable profiles under `.agents/skills/impeccable/agents/` are selected by
+applicable playbooks. If an Impeccable profile cannot be delegated, map its name
+to `.agents/skills/impeccable/reference/degraded/`: drop `impeccable_` and
+replace underscores with hyphens, so `impeccable_motion_reviewer` maps to
+`motion-reviewer.md`.
+
+Optional model preferences when available are Pro for lead, implementation,
+critical and security reviews, assets and design reviews, and Flash for docs,
+testing, routine review and manual edits. These do not assign models.
+
+The frontend Angular CLI MCP server is configured in
+[`.antigravity/mcp.json`](.antigravity/mcp.json). See the
+[Angular MCP reference](.agents/skills/angular-developer/references/mcp.md).
+
+Smoke check by asking Antigravity to name the finance rule and resolve
+`impeccable_motion_reviewer` to `motion-reviewer.md` under the degraded
+reference directory.
 
 ## Prisma database access
 

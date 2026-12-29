@@ -74,10 +74,10 @@ profiles in dependency order, normally:
 Resolve project and Impeccable skill roles through the Agents section of
 `PROJECT_MAP.md`. Use Impeccable roles only when its applicable playbook calls
 for them. Use available delegation when supported, preserving each role's
-inputs, permissions, outputs and fresh-context requirements. Treat profile
+inputs, permissions, outputs and fresh-context requirements. Read shared project
+role Markdown directly. Treat Impeccable profile
 `developer_instructions` as text guidance, not executable configuration or
-model assignments. Interpret Terra references in project profiles as the
-implementation role.
+model assignments.
 
 Without delegation, perform sequential role passes. For Impeccable roles, use
 the matching `.agents/skills/impeccable/reference/degraded/<hyphenated-role>.md`
