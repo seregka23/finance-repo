@@ -315,16 +315,22 @@ forwards `/api/**` to port 3000. The D1 health route belongs to the Worker runti
 
 Open this repository's root directory in Antigravity. The always-on
 [finance rule](.agents/rules/finance.md) points agents to the shared project
-instructions in `AGENTS.md`. For a smoke check, ask Antigravity which project
-rule applies and confirm it identifies the finance rule. If the rule is not
-loaded, reference `.agents/rules/finance.md` directly in the prompt.
+instructions in `AGENTS.md`. If the rule is not loaded, reference
+`.agents/rules/finance.md` directly in the prompt.
 
 Reuse the shared guidance in `.agents/skills/` and role instructions in
-`.codex/agents/`. Antigravity does not automatically import Codex configuration
-as MCP configuration. The frontend Angular CLI MCP server is configured in
+`.codex/agents/`. The eight project profiles and five Impeccable profiles are
+guidance files, not natively registered agents. Use an Impeccable role only when
+the applicable playbook selects it. Delegate when supported, or perform
+sequential role passes. The frontend Angular CLI MCP server is configured in
 [`.antigravity/mcp.json`](.antigravity/mcp.json). See the
 [Angular MCP reference](.agents/skills/angular-developer/references/mcp.md)
 for details.
+
+For a smoke check, ask Antigravity to name the always-on finance rule, the
+project roles and the Impeccable fallback path for `impeccable_motion_reviewer`. It should
+identify `.agents/rules/finance.md`, eight project profiles and
+`.agents/skills/impeccable/reference/degraded/motion-reviewer.md`.
 
 ## Prisma database access
 

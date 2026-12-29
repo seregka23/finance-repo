@@ -71,14 +71,20 @@ profiles in dependency order, normally:
 
 ## Antigravity orchestration
 
-Use available delegation for the relevant roles when supported. Otherwise,
-perform sequential role passes. Read the relevant `.codex/agents/<role>.toml`
-`developer_instructions` as text guidance, not as executable configuration or
-model assignments. Interpret Terra references in those instructions as the
-implementation role. Keep tester and reviewer roles read-only and route fixes
-to the implementation role. Apply risk-based checks, including security and
-critical review where warranted. Report when independent review was unavailable.
-Do not describe a sequential self-review as independent.
+Resolve project and Impeccable skill roles through the Agents section of
+`PROJECT_MAP.md`. Use Impeccable roles only when its applicable playbook calls
+for them. Use available delegation when supported, preserving each role's
+inputs, permissions, outputs and fresh-context requirements. Treat profile
+`developer_instructions` as text guidance, not executable configuration or
+model assignments. Interpret Terra references in project profiles as the
+implementation role.
+
+Without delegation, perform sequential role passes. For Impeccable roles, use
+the matching `.agents/skills/impeccable/reference/degraded/<hyphenated-role>.md`
+and disclose the substitution. Keep tester and reviewer roles read-only and
+route fixes to the implementation role. Apply risk-based checks, including
+security and critical review where warranted. Report when independent review
+was unavailable. Do not describe a sequential self-review as independent.
 
 ## Planning and verification for both workflows
 

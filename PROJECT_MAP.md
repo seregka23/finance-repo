@@ -23,6 +23,13 @@ Paths are relative to the repository root.
 - `.codex/agents/reviewer.toml` — reviews changes for correctness, security, integration risks and maintainability.
 - `.codex/agents/security_reviewer.toml` — conducts independent defensive security reviews.
 - `.codex/agents/tester.toml` — runs routine read-only validation, reproductions and diff triage.
+- `.agents/skills/impeccable/agents/impeccable_asset_producer.toml` — produces reusable raster assets from approved references.
+- `.agents/skills/impeccable/agents/impeccable_documenter.toml` — documents a finished design system from the shipped build.
+- `.agents/skills/impeccable/agents/impeccable_finish_reviewer.toml` — reviews a finished build against its direction and approved comp.
+- `.agents/skills/impeccable/agents/impeccable_manual_edit_applier.toml` — applies approved live copy edits to source.
+- `.agents/skills/impeccable/agents/impeccable_motion_reviewer.toml` — reviews captured motion and reduced-motion behavior.
+
+For Impeccable fallback guidance, drop the `impeccable_` prefix from the profile name and replace underscores with hyphens. For example, `impeccable_motion_reviewer` maps to `.agents/skills/impeccable/reference/degraded/motion-reviewer.md`.
 
 ## Skills
 
