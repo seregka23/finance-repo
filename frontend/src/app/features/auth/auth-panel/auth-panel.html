@@ -9,7 +9,10 @@
       {{ i18n.t('You have an invitation. Sign in with the invited email address to review it.') }}
     </p>
   }
-  @if (!authMode()) {
+  @if (recovered()) {
+    <p class="notice" role="status">{{ i18n.t('Password reset. Please sign in again.') }}</p>
+  }
+  @if (!authMode() && !authLink()) {
     <div class="actions auth-choices">
       <button type="button" matButton="filled" (click)="chooseAuth('login')">
         {{ i18n.t('Sign in') }}
@@ -19,40 +22,61 @@
       </button>
     </div>
   } @else {
-    <h2>{{ authMode() === 'login' ? i18n.t('Sign in') : i18n.t('Create account') }}</h2>
+    <h2>{{ i18n.t(heading()) }}</h2>
+    @if (authLink() && authLink()!.purpose !== 'recover') {
+      <p>{{ i18n.t('Confirm that you want to use this email link.') }}</p>
+    }
+    @if (emailSent() && !authLink()) {
+      <p class="notice" role="status">
+        {{
+          i18n.t(
+            'If this email can be used, a link has been sent. Use the latest link within 15 minutes. Submit again to resend; reenter your password if requested.'
+          )
+        }}
+      </p>
+    }
     <form ngNativeValidate (submit)="authenticate($event)">
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>{{ i18n.t('Email address') }}</mat-label>
-        <input
-          #emailField
-          matInput
-          id="auth-email"
-          name="email"
-          type="email"
-          autocomplete="email"
-          required
-          maxlength="254"
-        />
-      </mat-form-field>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>{{ i18n.t('Password') }}</mat-label>
-        <input
-          #passwordField
-          matInput
-          id="auth-password"
-          name="password"
-          type="password"
-          [attr.autocomplete]="authMode() === 'login' ? 'current-password' : 'new-password'"
-          [attr.minlength]="authMode() === 'register' ? 12 : null"
-          maxlength="128"
-          required
-          (input)="checkPasswordMatch()"
-        />
-        @if (authMode() === 'register') {
-          <mat-hint id="auth-password-hint">{{ i18n.t('Use 12 to 128 characters.') }}</mat-hint>
-        }
-      </mat-form-field>
-      @if (authMode() === 'register') {
+      @if (!authLink()) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ i18n.t('Email address') }}</mat-label>
+          <input
+            #emailField
+            matInput
+            id="auth-email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            required
+            maxlength="254"
+            [readonly]="authPending()"
+          />
+        </mat-form-field>
+      }
+      @if (needsPassword()) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{
+            passwordRequired() && authLink()?.purpose !== 'recover'
+              ? i18n.t('Original password')
+              : i18n.t('Password')
+          }}</mat-label>
+          <input
+            #passwordField
+            matInput
+            id="auth-password"
+            name="password"
+            type="password"
+            [attr.autocomplete]="needsNewPassword() ? 'new-password' : 'current-password'"
+            [attr.minlength]="needsNewPassword() ? 12 : null"
+            maxlength="128"
+            required
+            (input)="checkPasswordMatch()"
+          />
+          @if (needsNewPassword()) {
+            <mat-hint>{{ i18n.t('Use 12 to 128 characters.') }}</mat-hint>
+          }
+        </mat-form-field>
+      }
+      @if (needsNewPassword()) {
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>{{ i18n.t('Confirm password') }}</mat-label>
           <input
@@ -76,35 +100,60 @@
           }
         </mat-form-field>
       }
+      @if (passwordRequired() && authLink()?.purpose !== 'recover') {
+        <p #passwordPrompt tabindex="-1">
+          {{ i18n.t('Enter the original password to confirm on this device.') }}
+        </p>
+      }
       @if (authError()) {
         <div #submitError id="auth-submit-error" class="alert" role="alert" tabindex="-1">
           {{ i18n.t(authError()) }}
         </div>
       }
-      <button matButton="filled" type="submit" [disabled]="authPending()">
-        {{
-          authPending()
-            ? authMode() === 'login'
-              ? i18n.t('Signing in…')
-              : i18n.t('Creating account…')
-            : authMode() === 'login'
-              ? i18n.t('Sign in')
-              : i18n.t('Create account')
-        }}
+      <button
+        matButton="filled"
+        type="submit"
+        [disabled]="authPending() || (authLink() && !authLink()!.token)"
+      >
+        {{ i18n.t(submitLabel()) }}
       </button>
     </form>
-    <button
-      type="button"
-      matButton
-      class="auth-switch"
-      [disabled]="authPending()"
-      (click)="chooseAuth(authMode() === 'login' ? 'register' : 'login')"
-    >
-      {{
-        authMode() === 'login'
-          ? i18n.t('Need an account? Create account')
-          : i18n.t('Already have an account? Sign in')
-      }}
-    </button>
+    @if (authLink()) {
+      <button
+        type="button"
+        matButton
+        class="auth-switch"
+        [disabled]="authPending()"
+        (click)="startOver()"
+      >
+        {{ i18n.t('Start again') }}
+      </button>
+    } @else {
+      @if (authMode() === 'login') {
+        <button
+          id="auth-forgot-password"
+          type="button"
+          matButton
+          class="auth-switch"
+          [disabled]="authPending()"
+          (click)="chooseAuth('recover')"
+        >
+          {{ i18n.t('Forgot password?') }}
+        </button>
+      }
+      <button
+        type="button"
+        matButton
+        class="auth-switch"
+        [disabled]="authPending()"
+        (click)="chooseAuth(authMode() === 'login' ? 'register' : 'login')"
+      >
+        {{
+          authMode() === 'login'
+            ? i18n.t('Need an account? Create account')
+            : i18n.t('Already have an account? Sign in')
+        }}
+      </button>
+    }
   }
 </section>

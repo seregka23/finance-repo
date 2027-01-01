@@ -1,4 +1,8 @@
 export const ru = {
+  'Cookie notice': 'Уведомление о файлах cookie',
+  'We use cookies': 'Мы используем файлы cookie',
+  'Cookies keep you signed in and help confirm your email.': 'Они помогают подтвердить почту и оставаться в системе.',
+  'Got it': 'Понятно',
   Save: 'Сохранить',
   Delete: 'Удалить',
   'Search transactions': 'Поиск операций',
@@ -197,6 +201,22 @@ export const ru = {
   'A shared place for your household finances.': 'Общее пространство для финансов вашей семьи.',
   'You have an invitation. Sign in with the invited email address to review it.':
     'У вас есть приглашение. Войдите с адресом электронной почты, на который оно отправлено.',
+  'Reset password': 'Сбросить пароль',
+  'Resetting password…': 'Сброс пароля…',
+  'Forgot password?': 'Забыли пароль?',
+  'Confirm email': 'Подтвердить адрес',
+  'Confirm that you want to use this email link.': 'Подтвердите использование ссылки из письма.',
+  'If this email can be used, a link has been sent. Use the latest link within 15 minutes. Submit again to resend; reenter your password if requested.':
+    'Если этот адрес можно использовать, ссылка отправлена. Используйте последнюю ссылку в течение 15 минут. Отправьте форму повторно и при необходимости введите пароль заново.',
+  'Original password': 'Первоначальный пароль',
+  'Enter the original password to confirm on this device.':
+    'Введите первоначальный пароль для подтверждения на этом устройстве.',
+  'This link is invalid or expired. Please start again to receive a new link.':
+    'Ссылка недействительна или срок её действия истёк. Начните заново, чтобы получить новую ссылку.',
+  'Password reset. Please sign in again.': 'Пароль изменён. Войдите снова.',
+  'Please wait…': 'Подождите…',
+  'Send recovery link': 'Отправить ссылку для восстановления',
+  'Start again': 'Начать заново',
   'Sign in': 'Войти',
   'Create account': 'Создать учётную запись',
   'Email address': 'Электронная почта',

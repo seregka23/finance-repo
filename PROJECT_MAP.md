@@ -37,7 +37,7 @@ Paths are relative to the repository root.
 ### Domains
 
 - `backend/src/accounts/` — account API and storage.
-- `backend/src/auth/` — authentication and API guards.
+- `backend/src/auth/` — email-link registration and verification, sign-in, password recovery, sessions and API guards.
 - `backend/src/categories/` — transaction categories.
 - `backend/src/database/` — database bindings and Prisma service.
 - `backend/src/decisions/` — category selection rules.
@@ -65,7 +65,7 @@ Paths are relative to the repository root.
 ### Features
 
 - `frontend/src/app/features/accounts/` — account list and forms.
-- `frontend/src/app/features/auth/` — authentication panel.
+- `frontend/src/app/features/auth/` — email-link registration, sign-in, verification and password-recovery panel.
 - `frontend/src/app/features/budgets/` — budget screen.
 - `frontend/src/app/features/categories/` — category management.
 - `frontend/src/app/features/feedback/` — feedback form.

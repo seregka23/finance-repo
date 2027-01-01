@@ -1,3 +1,4 @@
+import { verifiedUser } from "./verified-user-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -41,19 +42,10 @@ const fixturePassword = "Fixture-password-2026!";
 const tokens = new Map();
 async function token(user) {
   if (tokens.has(user)) return tokens.get(user);
-  const response = await fetch(base + "/api/v1/auth/register", {
-    method: "POST",
-    headers: { Origin: appOrigin, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: `${user}@example.invalid`,
-      password: fixturePassword,
-    }),
+  const value = await verifiedUser({
+    query, base, origin: appOrigin, email: `${user}@example.invalid`,
+    password: fixturePassword,
   });
-  assert.equal(response.status, 201, await response.clone().text());
-  const setCookie = response.headers.get("set-cookie");
-  assert.match(setCookie, /HttpOnly/i);
-  assert.match(setCookie, /SameSite=Lax/i);
-  const value = setCookie.split(";")[0].slice("finance_session=".length);
   tokens.set(user, value);
   return value;
 }

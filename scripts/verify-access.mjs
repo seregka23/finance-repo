@@ -46,19 +46,30 @@ const fixturePassword = "Fixture-password-2026!";
 const tokens = new Map();
 async function token(user) {
   if (tokens.has(user)) return tokens.get(user);
+  const email = `${user}@example.invalid`;
   const response = await fetch(base + "/api/v1/auth/register", {
     method: "POST",
     headers: { Origin: appOrigin, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: `${user}@example.invalid`,
-      password: fixturePassword,
-    }),
+    body: JSON.stringify({ email, password: fixturePassword }),
   });
-  assert.equal(response.status, 201, await response.clone().text());
-  const setCookie = response.headers.get("set-cookie");
+  assert.equal(response.status, 202, await response.clone().text());
+  assert.deepEqual(await response.json(), { pending: true });
+  const pending = response.headers.get("set-cookie").split(";")[0];
+  assert.match(pending, /^finance_pending=/);
+  const link = await (await fetch(base + "/_verification/mailbox?email=" + encodeURIComponent(email))).json();
+  const url = new URL(link);
+  assert.match(url.hash, /^#auth=register&token=[a-f0-9]{64}$/);
+  const token = new URLSearchParams(url.hash.slice(1)).get("token");
+  const confirmed = await fetch(base + "/api/v1/auth/confirm", {
+    method: "POST",
+    headers: { Origin: appOrigin, "Content-Type": "application/json", Cookie: pending },
+    body: JSON.stringify({ purpose: "register", token }),
+  });
+  assert.equal(confirmed.status, 200, await confirmed.clone().text());
+  const setCookie = confirmed.headers.get("set-cookie");
   assert.match(setCookie, /HttpOnly/i);
   assert.match(setCookie, /SameSite=Lax/i);
-  const value = setCookie.split(";")[0].slice("finance_session=".length);
+  const value = setCookie.match(/finance_session=([^;,]+)/)[1];
   tokens.set(user, value);
   return value;
 }
@@ -190,6 +201,7 @@ crypto.subtle.deriveBits = (algorithm, ...args) => {
 const prisma = new PrismaService(env.DB);
 const auth = new AuthService(env.DB,prisma);
 const browserTokens = {};
+const mailbox = {};
 let recognitionCalls = 0;
 let categoryCalls = 0;
 let feedbackIssueBody = '';
@@ -197,6 +209,13 @@ let feedbackIssueState = 'open';
 const originalFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (target, options) => {
   const address = typeof target === 'string' ? target : target instanceof URL ? target.href : target.url;
+  if (address === 'https://api.resend.com/emails') {
+    const body = JSON.parse(options.body);
+    const link = body.text.match(/https?:\\/\\/[^\\s]+/)?.[0];
+    if (!link || !body.to?.[0]) return new Response(null, {status:400});
+    mailbox[body.to[0]] = link;
+    return Response.json({id:'fixture-email'});
+  }
   if (new URL(address).hostname === 'api.github.com') {
     const headers = new Headers(options.headers);
     if (address === 'https://api.github.com/repos/seregka23/finance-repo/issues/42' &&
@@ -281,12 +300,13 @@ export default {
     const days = feedbackIssueState === 'open' ? 1 : 2;
     return worker.scheduled({
       cron: controller.cron,
-      scheduledTime: controller.scheduledTime + days * 86400000,
+      scheduledTime: controller.scheduledTime + (controller.cron === '0 3 * * *' ? days * 86400000 : 0),
       noRetry: () => controller.noRetry(),
     }, bindings, context);
   },
   async fetch(request,bindings,context) {
   const url = new URL(request.url);
+  if (url.pathname === '/_verification/mailbox') return Response.json(mailbox[url.searchParams.get('email')] || null);
   if (url.pathname === '/_verification/recognition-calls') return Response.json(recognitionCalls);
   if (url.pathname === '/_verification/category-calls') return Response.json(categoryCalls);
   if (url.pathname === '/_verification/feedback-issue-body') return Response.json(feedbackIssueBody);
@@ -363,6 +383,8 @@ export default {
       name: "finance-access-verification",
       main: join(temporary, "worker.mjs"),
       vars: {
+        RESEND_API_KEY: "fixture-only-resend-key",
+        AUTH_EMAIL_FROM: "Fixture <fixture@example.invalid>",
         OPENAI_API_KEY: "fixture-only-no-live-provider",
         GEMINI_API_KEY: "fixture-only-no-live-provider",
         CATEGORY_DECISION_PROVIDER: categoryProvider,
@@ -608,12 +630,26 @@ async function verify() {
         assert.equal(response.status, expected, await response.clone().text());
         return response;
       };
-      const registered = await post("register", credentials, 201);
-      const cookie = registered.headers.get("set-cookie").split(";")[0];
-      assert.match(
-        registered.headers.get("set-cookie"),
-        /HttpOnly.*SameSite=Lax.*Path=\//,
-      );
+      const registered = await post("register", credentials, 202);
+      assert.deepEqual(await registered.clone().json(), { pending: true });
+      const pending = registered.headers.get("set-cookie").split(";")[0];
+      assert.match(pending, /^finance_pending=/);
+      for (const path of ["/api/v1/session", `/api/v1/households/${randomUUID()}`]) {
+        const response = await fetch(base + path, { headers: { Cookie: pending } });
+        assert.equal(response.status, 401, path);
+      }
+      const link = await (await fetch(base + "/_verification/mailbox?email=" + encodeURIComponent(credentials.email))).json();
+      const url = new URL(link);
+      assert.match(url.hash, /^#auth=register&token=[a-f0-9]{64}$/);
+      const linkToken = new URLSearchParams(url.hash.slice(1)).get("token");
+      const confirm = { purpose: "register", token: linkToken };
+      await post("confirm", { ...confirm, token: linkToken === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64) }, 401, { Cookie: pending });
+      const missing = await post("confirm", confirm, 403);
+      assert.equal((await missing.json()).error.code, "PASSWORD_REQUIRED");
+      const confirmed = await post("confirm", confirm, 200, { Cookie: pending });
+      const cookie = confirmed.headers.get("set-cookie").match(/finance_session=[^;,]+/)[0];
+      assert.match(confirmed.headers.get("set-cookie"), /HttpOnly.*SameSite=Lax.*Path=\//);
+      await post("confirm", confirm, 401, { Cookie: pending });
       const stored = await query(
         "SELECT email,password_algorithm,password_salt,password_hash FROM auth_users WHERE email='auth-check@example.invalid'",
       );
@@ -628,7 +664,7 @@ async function verify() {
         { ...credentials, password: "Incorrect-password!" },
         401,
       );
-      await post("register", credentials, 401);
+      await post("register", credentials, 202);
       await post(
         "register",
         { ...credentials, email: "short@example.invalid", password: "short" },
@@ -653,7 +689,7 @@ async function verify() {
       await api("/api/v1/session", cookie.slice("finance_session=".length), {
         status: 401,
       });
-      for (const path of ["register", "login", "logout"]) {
+      for (const path of ["register", "confirm", "login", "logout"]) {
         await post(path, credentials, 403, {
           Origin: "https://evil.invalid",
           "x-internal-request-origin": "https://evil.invalid",
@@ -669,6 +705,25 @@ async function verify() {
       await query("DELETE FROM auth_throttles");
     },
   );
+  await check("hourly cleanup removes only expired pending accounts", async () => {
+    await query(`INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at,registration_pending_since,token_expires_at)
+      SELECT 'cron-old','cron-old@example.invalid',password_algorithm,password_salt,password_hash,1,NULL,unixepoch()-86401,unixepoch()+3600 FROM auth_users WHERE email='auth-check@example.invalid'`);
+    await query(`INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at,registration_pending_since)
+      SELECT 'cron-fresh','cron-fresh@example.invalid',password_algorithm,password_salt,password_hash,1,NULL,unixepoch() FROM auth_users WHERE email='auth-check@example.invalid'`);
+    await query(`INSERT INTO auth_users (id,email,password_algorithm,password_salt,password_hash,created_at,email_verified_at,registration_pending_since)
+      SELECT 'cron-legacy','cron-legacy@example.invalid',password_algorithm,password_salt,password_hash,1,NULL,NULL FROM auth_users WHERE email='auth-check@example.invalid'`);
+    const url = new URL("/__scheduled", base);
+    url.searchParams.set("cron", "0 * * * *");
+    const response = await fetch(url);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "Ran scheduled event");
+    const rows = await query("SELECT id,email FROM auth_users WHERE id IN ('cron-old','cron-fresh','cron-legacy') OR email='auth-check@example.invalid' ORDER BY id");
+    assert.equal(rows.length, 3);
+    assert.ok(!rows.some((row) => row.id === "cron-old"));
+    assert.ok(rows.some((row) => row.id === "cron-fresh"));
+    assert.ok(rows.some((row) => row.id === "cron-legacy"));
+    assert.ok(rows.some((row) => row.email === "auth-check@example.invalid"));
+  });
   await check(
     "persistent email and network throttles reject excess attempts",
     async () => {

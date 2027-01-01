@@ -34,12 +34,30 @@ const INVITATION_TOKEN = /^[A-Za-z0-9_-]{43}$/;
   imports: [RouterOutlet, RouterLink, RouterLinkActive, MatButton, MatRipple, AuthPanel, Feedback],
   templateUrl: './app.html',
   host: {
-    '(window:hashchange)': 'captureInvitation()',
+    '(window:hashchange)': 'captureFragment()',
     '(document:click)': 'closeProfileOnOutsideClick($event)',
   },
 })
 export class App {
   protected readonly i18n = inject(Localization);
+  protected readonly cookieNoticeVisible = signal(this.showCookieNotice());
+
+  private showCookieNotice(): boolean {
+    try {
+      return localStorage.getItem('family-finance-cookie-notice') !== 'dismissed';
+    } catch {
+      return true;
+    }
+  }
+
+  protected dismissCookieNotice(): void {
+    this.cookieNoticeVisible.set(false);
+    try {
+      localStorage.setItem('family-finance-cookie-notice', 'dismissed');
+    } catch {
+      // The notice stays dismissed for this visit when storage is unavailable.
+    }
+  }
   protected readonly api = inject(Api);
   protected readonly currentTitle = signal('Dashboard');
   protected readonly navigation = [
@@ -113,6 +131,10 @@ export class App {
   protected readonly loading = signal(true);
   protected readonly error = signal('');
   protected readonly invite = signal('');
+  protected readonly authLink = signal<{
+    purpose: 'register' | 'verify' | 'recover';
+    token: string;
+  } | null>(null);
   protected readonly invalidInvitation = signal(false);
   protected readonly accepting = signal(false);
   constructor() {
@@ -121,7 +143,7 @@ export class App {
       if (INVITATION_TOKEN.test(storedInvitation)) this.invite.set(storedInvitation);
       else sessionStorage.removeItem('family-invite');
     }
-    this.captureInvitation();
+    this.captureFragment();
     inject(DestroyRef).onDestroy(() => {
       this.pendingResultFocus?.release();
       this.clearInvitationStatus();
@@ -152,13 +174,35 @@ export class App {
           if (this.api.session()) document.querySelector<HTMLElement>('.content h1')?.focus();
         });
         const [url, fragment] = event.urlAfterRedirects.split('#');
-        if (new URLSearchParams(fragment).has('invite')) {
-          this.captureInvitation();
+        if (
+          new URLSearchParams(fragment).has('invite') ||
+          new URLSearchParams(fragment).has('auth')
+        ) {
+          this.captureFragment();
           void this.router.navigateByUrl(url, { replaceUrl: true });
         }
       }
     });
     void this.load();
+  }
+  protected captureFragment(): void {
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (params.has('auth')) {
+      const purpose = params.get('auth');
+      const token = params.get('token');
+      history.replaceState(history.state, '', location.pathname + location.search);
+      if (
+        (purpose === 'register' || purpose === 'verify' || purpose === 'recover') &&
+        token &&
+        /^[0-9a-f]{64}$/.test(token)
+      ) {
+        this.authLink.set({ purpose, token });
+      } else {
+        this.authLink.set({ purpose: 'verify', token: '' });
+      }
+      return;
+    }
+    this.captureInvitation();
   }
   protected captureInvitation(): void {
     const invitation = new URLSearchParams(location.hash.slice(1)).get('invite');

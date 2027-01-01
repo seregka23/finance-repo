@@ -25,3 +25,7 @@ form button[type='submit']:focus-visible,
   white-space: normal;
   text-align: start;
 }
+
+mat-error {
+  color: #892f20;
+}

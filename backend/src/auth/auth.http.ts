@@ -10,6 +10,15 @@ export function cookieToken(req: Request): string {
     ? cookies[0].slice('finance_session='.length)
     : '';
 }
+export function pendingCookie(req: Request): string {
+  const cookies = (req.get('cookie') ?? '')
+    .split(';')
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith('finance_pending='));
+  return cookies.length === 1
+    ? cookies[0].slice('finance_pending='.length)
+    : '';
+}
 export function origin(req: Request): URL {
   try {
     const raw = req.get('x-internal-request-origin') ?? '';
